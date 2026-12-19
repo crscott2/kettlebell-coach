@@ -3,8 +3,8 @@
  * Imported by the app and by scripts/self-check.mjs.
  */
 
-export const VERSION = "1.3.0";
-export const CACHE_NAME = "kb-coach-v5";
+export const VERSION = "1.3.1";
+export const CACHE_NAME = "kb-coach-v6";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -311,8 +311,11 @@ export function angleFor(pattern, pose) {
 export function assessForm(pose, pattern, ctx = {}) {
   const tuned = thresholdBag(pattern, ctx.exerciseId);
   const midlineSpine = pattern === "row" || pattern === "plank";
+  const baseline = ctx.calibration || pose.calibration || null;
   const spineValue = midlineSpine && Number.isFinite(pose.spineAngleMidline) ? pose.spineAngleMidline : pose.spineAngle;
-  const spineCut = tuned.spineFailBelow ?? (midlineSpine ? 140 : 150);
+  const spineCut = baseline && Number.isFinite(baseline.spineAngle)
+    ? Math.min(tuned.spineFailBelow ?? (midlineSpine ? 140 : 150), baseline.spineAngle - 16)
+    : (tuned.spineFailBelow ?? (midlineSpine ? 140 : 150));
   const checks = {
     spine: spineValue < spineCut ? "fail" : "pass",
     depth: "pending",
@@ -331,12 +334,12 @@ export function assessForm(pose, pattern, ctx = {}) {
         ? (tuned.pullDetectElbowBelow ?? 145)
         : (tuned.depthCutHipAngle ?? 120);
   const lockCut = pattern === "squat"
-    ? (tuned.lockCutKneeAngle ?? 158)
+    ? (baseline && Number.isFinite(baseline.kneeAngle) ? Math.min(tuned.lockCutKneeAngle ?? 158, baseline.kneeAngle - 8) : (tuned.lockCutKneeAngle ?? 158))
     : pattern === "row"
       ? (tuned.lockCutElbowAngle ?? 150)
       : pattern === "plank"
         ? (tuned.resetCountElbowAbove ?? 165)
-        : (tuned.lockCutHipAngle ?? 158);
+        : (baseline && Number.isFinite(baseline.hipAngle) ? Math.min(tuned.lockCutHipAngle ?? 158, baseline.hipAngle - 8) : (tuned.lockCutHipAngle ?? 158));
 
   if (pattern === "march" || pattern === "halo") {
     const tall = tuned.torsoFromHorizontalMin ?? 75;
@@ -471,8 +474,13 @@ export function createRepCounter(pattern, exerciseId) {
 
     const angle = pattern === "row" && Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : angleFor(pattern, pose);
     const tuned = thresholdBag(pattern, exerciseId);
+    const baseline = pose.calibration || null;
     const depth = pattern === "squat" ? (tuned.depthCutKneeAngle ?? 110) : pattern === "row" ? (tuned.depthCutElbowAngle ?? 95) : (tuned.depthCutHipAngle ?? 120);
-    const lock = pattern === "row" ? (tuned.lockCutElbowAngle ?? 150) : pattern === "squat" ? (tuned.lockCutKneeAngle ?? 158) : (tuned.lockCutHipAngle ?? 158);
+    const lock = pattern === "row"
+      ? (tuned.lockCutElbowAngle ?? 150)
+      : pattern === "squat"
+        ? (baseline && Number.isFinite(baseline.kneeAngle) ? Math.min(tuned.lockCutKneeAngle ?? 158, baseline.kneeAngle - 8) : (tuned.lockCutKneeAngle ?? 158))
+        : (baseline && Number.isFinite(baseline.hipAngle) ? Math.min(tuned.lockCutHipAngle ?? 158, baseline.hipAngle - 8) : (tuned.lockCutHipAngle ?? 158));
 
     if (phase === "top" && angle < depth + 30) phase = "down";
     if ((phase === "down" || phase === "top") && angle <= depth) {
@@ -678,7 +686,29 @@ export function demoPose(tMs, options = {}) {
   return pose;
 }
 
-export function poseFromLandmarks(landmarks) {
+export function framingParts(landmarks) {
+  if (!landmarks || landmarks.length < 29) {
+    return { head: false, hips: false, ankles: false, full: false };
+  }
+  const vis = (p) => (p ? (p.visibility ?? p.presence ?? 0) : 0);
+  const head = vis(landmarks[0]) > 0.45 || vis(landmarks[7]) > 0.45 || vis(landmarks[8]) > 0.45;
+  const hips = vis(landmarks[23]) > 0.4 && vis(landmarks[24]) > 0.4;
+  const ankles = vis(landmarks[27]) > 0.4 && vis(landmarks[28]) > 0.4;
+  return { head, hips, ankles, full: head && hips && ankles };
+}
+
+function wristIsRaised(wrist, shoulder, nose, ear, baseline) {
+  const vis = (p) => (p ? (p.visibility ?? p.presence ?? 0) : 0);
+  if (vis(wrist) < 0.4) return false;
+  const reach = baseline && Number.isFinite(baseline.shoulderWrist) ? baseline.shoulderWrist : 0.2;
+  const cut = Math.max(0.045, Math.min(0.08, reach * 0.28));
+  if (vis(shoulder) > 0.3 && wrist.y < shoulder.y - cut) return true;
+  if (vis(nose) > 0.35 && wrist.y < nose.y) return true;
+  if (vis(ear) > 0.35 && wrist.y < ear.y) return true;
+  return false;
+}
+
+export function poseFromLandmarks(landmarks, calibration = null) {
   if (!landmarks || landmarks.length < 29) {
     return demoPose(0, { out: true, pin: { inFrame: false, visibility: 0, source: "camera" } });
   }
@@ -726,13 +756,17 @@ export function poseFromLandmarks(landmarks) {
   const shoulderLevel = Math.abs(lShoulder.y - rShoulder.y);
   const wristHeight = clamp((hip.y - wrist.y) / (Math.abs(shoulder.y - hip.y) || 0.2), 0, 1.4);
   const otherWrist = side === "left" ? g(16) : g(15);
+  const otherShoulder = side === "left" ? rShoulder : lShoulder;
+  const otherEar = side === "left" ? g(8) : g(7);
   const handRaised =
-    (vis(wrist) > 0.45 && wrist.y < shoulder.y - 0.06) ||
-    (vis(otherWrist) > 0.45 && otherWrist.y < (side === "left" ? rShoulder.y : lShoulder.y) - 0.06);
+    wristIsRaised(wrist, shoulder, nose, ear, calibration) ||
+    wristIsRaised(otherWrist, otherShoulder, nose, otherEar, calibration);
+  const parts = framingParts(landmarks);
   const keyVis = [nose, lShoulder, rShoulder, lHip, rHip, lAnkle, rAnkle].filter((p) => vis(p) > 0.5).length;
-  const inFrame = keyVis >= 5 && vis(shoulder) > 0.4 && vis(hip) > 0.4;
+  const inFrame = (keyVis >= 5 && vis(shoulder) > 0.4 && vis(hip) > 0.4) || parts.full;
   const visibility = clamp(keyVis / 7, 0, 1);
   const haloAngle = Math.atan2(wrist.y - nose.y, wrist.x - nose.x);
+  const bodyLocked = !!(inFrame && parts.full);
   return {
     inFrame,
     hipAngle,
@@ -753,6 +787,9 @@ export function poseFromLandmarks(landmarks) {
     source: "camera",
     landmarks,
     haloAngle,
+    framing: parts,
+    bodyLocked,
+    calibration,
   };
 }
 
@@ -774,13 +811,133 @@ export function torsoAngle(shoulder, hip) {
   return fromHorizontal;
 }
 
-export function handHold(prev, pose, now, holdMs = 800) {
-  const up = !!(pose && pose.handRaised && pose.inFrame);
-  if (!up) return { since: null, fired: false, justFired: false };
+export function handHold(prev, pose, now, holdMs = 750, cooldownMs = 1500) {
+  const coolUntil = prev && prev.coolUntil ? prev.coolUntil : 0;
+  if (coolUntil && now < coolUntil) {
+    return { since: null, fired: false, justFired: false, progress: 0, coolUntil };
+  }
+  const locked = !!(pose && (pose.bodyLocked || (pose.source === "demo" && pose.inFrame)));
+  const up = !!(pose && pose.handRaised && pose.inFrame && locked);
+  if (!up) return { since: null, fired: false, justFired: false, progress: 0, coolUntil: 0 };
   const since = prev && prev.since != null ? prev.since : now;
-  const ready = now - since >= holdMs;
+  const held = now - since;
+  const ready = held >= holdMs;
   const justFired = ready && !(prev && prev.fired);
-  return { since, fired: ready, justFired };
+  return {
+    since,
+    fired: ready,
+    justFired,
+    progress: Math.max(0, Math.min(1, held / holdMs)),
+    coolUntil: justFired ? now + cooldownMs : 0,
+  };
+}
+
+export function createCalibration() {
+  return {
+    step: "frame",
+    frames: [],
+    holdSince: null,
+    baseline: null,
+    progress: 0,
+  };
+}
+
+function landmarkVisible(landmark, min = 0.4) {
+  return !!(landmark && (landmark.visibility ?? landmark.presence ?? 0) > min);
+}
+
+export function sampleCalibrationFrame(pose) {
+  const landmarks = pose && pose.landmarks;
+  if (!landmarks || !pose.inFrame) return null;
+  const parts = pose.framing || framingParts(landmarks);
+  if (!parts.full) return null;
+  const nose = landmarks[0];
+  const lAnkle = landmarks[27];
+  const rAnkle = landmarks[28];
+  const lHip = landmarks[23];
+  const rHip = landmarks[24];
+  const lShoulder = landmarks[11];
+  const rShoulder = landmarks[12];
+  const lWrist = landmarks[15];
+  const rWrist = landmarks[16];
+  if (![nose, lAnkle, rAnkle, lHip, rHip, lShoulder, rShoulder].every((item) => landmarkVisible(item, 0.35))) return null;
+  const ankleY = (lAnkle.y + rAnkle.y) / 2;
+  const hipX = (lHip.x + rHip.x) / 2;
+  const hipY = (lHip.y + rHip.y) / 2;
+  const shoulderY = (lShoulder.y + rShoulder.y) / 2;
+  const height = Math.abs(ankleY - nose.y);
+  const shoulderWrist = (
+    Math.hypot(lWrist.x - lShoulder.x, lWrist.y - lShoulder.y) +
+    Math.hypot(rWrist.x - rShoulder.x, rWrist.y - rShoulder.y)
+  ) / 2;
+  return {
+    height,
+    centerX: hipX,
+    centerY: hipY,
+    shoulderY,
+    spineAngle: pose.spineAngleMidline || pose.spineAngle,
+    hipAngle: pose.hipAngle,
+    kneeAngle: pose.kneeAngle,
+    shoulderWrist,
+    torsoFromHorizontal: pose.torsoFromHorizontal,
+  };
+}
+
+function median(values) {
+  const list = values.filter((value) => Number.isFinite(value)).slice().sort((a, b) => a - b);
+  if (!list.length) return 0;
+  const mid = Math.floor(list.length / 2);
+  return list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2;
+}
+
+export function finishCalibration(frames) {
+  const list = frames || [];
+  if (list.length < 8) return null;
+  return {
+    height: median(list.map((item) => item.height)),
+    centerX: median(list.map((item) => item.centerX)),
+    centerY: median(list.map((item) => item.centerY)),
+    shoulderY: median(list.map((item) => item.shoulderY)),
+    spineAngle: median(list.map((item) => item.spineAngle)),
+    hipAngle: median(list.map((item) => item.hipAngle)),
+    kneeAngle: median(list.map((item) => item.kneeAngle)),
+    shoulderWrist: median(list.map((item) => item.shoulderWrist)),
+    torsoFromHorizontal: median(list.map((item) => item.torsoFromHorizontal)),
+    samples: list.length,
+  };
+}
+
+export function standingTall(pose, baseline) {
+  if (!pose || !pose.inFrame) return false;
+  const spine = pose.spineAngleMidline || pose.spineAngle || 0;
+  const hip = pose.hipAngle || 0;
+  const knee = pose.kneeAngle || 0;
+  const spineMin = baseline && Number.isFinite(baseline.spineAngle) ? baseline.spineAngle - 12 : 152;
+  return spine >= spineMin && hip >= 150 && knee >= 150 && (pose.torsoFromHorizontal || 0) >= 68;
+}
+
+export function updateCalibration(calib, pose, now, holdMs = 1500, targetFrames = 28) {
+  const state = calib || createCalibration();
+  if (state.baseline) {
+    return { ...state, step: "ready", progress: 1 };
+  }
+  const parts = (pose && pose.framing) || framingParts(pose && pose.landmarks);
+  if (!pose || !parts.full) {
+    return { ...state, step: "frame", frames: [], holdSince: null, progress: 0 };
+  }
+  if (!standingTall(pose)) {
+    return { ...state, step: "hold", frames: state.frames.length && state.holdSince ? state.frames : [], holdSince: null, progress: 0 };
+  }
+  const sample = sampleCalibrationFrame(pose);
+  const frames = sample ? state.frames.concat(sample).slice(-36) : state.frames;
+  const holdSince = state.holdSince == null ? now : state.holdSince;
+  const elapsed = now - holdSince;
+  const progress = Math.max(0, Math.min(1, Math.min(elapsed / holdMs, frames.length / targetFrames)));
+  if (elapsed >= holdMs && frames.length >= Math.min(25, targetFrames)) {
+    const baseline = finishCalibration(frames);
+    if (baseline) return { step: "ready", frames, holdSince, baseline, progress: 1 };
+  }
+  return { ...state, step: "hold", frames, holdSince, progress };
 }
 
 export function framePause(prev, inFrame, now, awayMs = 2000, backMs = 400) {

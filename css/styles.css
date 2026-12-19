@@ -623,6 +623,96 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
   border: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 14px;
 }
+.do-now {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  width: min(680px, 78%);
+  text-align: center;
+  padding: 7px 14px 8px;
+  border-radius: 16px;
+  background: rgba(6, 10, 16, 0.78);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.do-now-kicker {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  font-weight: 700;
+  color: #8ff0c8;
+}
+.do-now-move {
+  margin-top: 1px;
+  font-size: 20px;
+  font-weight: 680;
+  letter-spacing: -0.03em;
+}
+.do-now-copy {
+  margin-top: 1px;
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 560;
+  color: #f3f6f8;
+}
+.do-now-side {
+  margin-top: 4px;
+  font-size: 14px;
+  color: #8fd0ff;
+  font-weight: 620;
+}
+.do-now.is-warmup { border-color: rgba(70, 183, 255, 0.5); }
+.hand-meter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.hand-ring {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at center, rgba(6, 10, 16, 0.95) 58%, transparent 59%),
+    conic-gradient(#10b981 calc(var(--p, 0) * 1%), rgba(255, 255, 255, 0.12) 0);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.18);
+}
+.hand-ring-fill { width: 0; height: 0; }
+.hand-meter-label {
+  font-size: 16px;
+  font-weight: 650;
+  color: #d9fff0;
+}
+.hand-meter.is-holding .hand-meter-label { color: #8ff0c8; }
+.hand-meter.is-done .hand-ring {
+  box-shadow: 0 0 22px rgba(16, 185, 129, 0.55);
+}
+.frame-chips { display: flex; gap: 8px; justify-content: center; }
+.frame-chip {
+  border-radius: 999px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 620;
+}
+.frame-chip.is-on {
+  color: #04140c;
+  background: #10b981;
+  border-color: #10b981;
+}
+.quiet-tap { opacity: 0.72; font-size: 13px; }
+.guide-hand {
+  margin: 0;
+  color: #8ff0c8;
+  font-weight: 650;
+  font-size: 15px;
+}
 .cue-banner {
   display: none;
   width: 100%;
@@ -1051,6 +1141,11 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   .veil-actions { margin-top: 2px; gap: 6px; }
   .veil-actions .ghost-btn, .veil-actions .text-btn { padding: 7px 10px; font-size: 13px; }
   .cue-pill { font-size: 12px; padding: 6px 10px; }
+  .do-now { top: 8px; padding: 6px 10px 8px; width: min(640px, 90%); }
+  .do-now-move { font-size: 16px; }
+  .do-now-copy { font-size: 13px; }
+  .hand-ring { width: 56px; height: 56px; }
+  .hand-meter-label { font-size: 13px; }
   .guide-modal { padding: 8px; }
   .guide-sheet {
     height: calc(100dvh - 16px);

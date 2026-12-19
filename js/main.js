@@ -19,6 +19,9 @@ import {
   demoPose,
   handHold,
   framePause,
+  createCalibration,
+  updateCalibration,
+  framingParts,
   parseRepo,
   parseToken,
   buildEntry,
@@ -518,7 +521,8 @@ async function start(kind, forceDemo) {
     express: kind === "express",
     index: 0,
     block: 0,
-    phase: "gate",
+    phase: forceDemo ? "gate" : "calibrate",
+    calib: forceDemo ? { step: "ready", frames: [], holdSince: null, baseline: null, progress: 1 } : createCalibration(),
     warmupIndex: 0,
     warmupLeft: WARMUP[0].seconds * 1000,
     restLeft: 0,
@@ -527,7 +531,7 @@ async function start(kind, forceDemo) {
     counter: createRepCounter(plan.exercises[0].pattern, plan.exercises[0].id),
     pausedManual: false,
     frame: { paused: false, awaySince: null, backSince: null },
-    hand: { since: null, fired: false },
+    hand: { since: null, fired: false, progress: 0, coolUntil: 0 },
     frozen: false,
     formMode: "good",
     tone: "good",
@@ -565,7 +569,7 @@ async function start(kind, forceDemo) {
   summary = null;
   view = "live";
   render();
-  pose.setOptions({ pattern: current().pattern, exerciseId: current().id, form: "good", out: false, hand: false, speed: 1, frozen: false, pin: null });
+  pose.setOptions({ pattern: current().pattern, exerciseId: current().id, form: "good", out: false, hand: false, speed: 1, frozen: false, pin: null, calibration: null });
   if (session.input === "demo") pose.startDemo();
   else await enableCamera();
   booting = false;
@@ -648,7 +652,9 @@ function advanceAfterSet() {
     maybeBanter();
     return;
   }
-  completeWorkout();
+  session.phase = "finish";
+  session.promptedFor = "";
+  audio.cue("prompt");
 }
 
 function onCounted(result) {
@@ -773,9 +779,54 @@ async function pushSummary() {
   render();
 }
 
+function skipCalibration() {
+  if (!session) return;
+  session.calib = { step: "ready", frames: [], holdSince: null, baseline: session.calib && session.calib.baseline, progress: 1 };
+  session.phase = "gate";
+  session.promptedFor = "";
+  pose.setOptions({ calibration: session.calib.baseline || null });
+  paint(session.lastPose);
+}
+
+function finishCalibrationReady() {
+  if (!session || !session.calib) return;
+  session.phase = "gate";
+  session.promptedFor = "";
+  pose.setOptions({ calibration: session.calib.baseline || null });
+}
+
 function onHand() {
+  if (!session) return;
+  if (guideOpen) {
+    closeGuide();
+    return;
+  }
+  if (session.pausedManual) {
+    session.pausedManual = false;
+    paint(session.lastPose);
+    return;
+  }
+  if (session.phase === "calibrate") {
+    if (session.calib && session.calib.step === "ready") {
+      finishCalibrationReady();
+      beginWarmup();
+    }
+    return;
+  }
   if (session.phase === "gate") beginWarmup();
   else if (session.phase === "ready" || session.phase === "rest") beginSet();
+  else if (session.phase === "finish") completeWorkout();
+}
+
+function gateOpen() {
+  if (!session) return false;
+  if (guideOpen || session.pausedManual) return true;
+  if (session.phase === "calibrate") return session.calib && session.calib.step === "ready";
+  return session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || session.phase === "finish";
+}
+
+function handProgress() {
+  return session && session.hand && Number.isFinite(session.hand.progress) ? session.hand.progress : 0;
 }
 
 function held() {
@@ -785,7 +836,7 @@ function held() {
 function syncForm(poseFrame) {
   const exercise = current();
   const snap = session.counter.snapshot();
-  const assessed = assessForm(poseFrame, exercise.pattern, { phase: snap.phase, reachedDepth: snap.reachedDepth, exerciseId: exercise.id });
+  const assessed = assessForm(poseFrame, exercise.pattern, { phase: snap.phase, reachedDepth: snap.reachedDepth, exerciseId: exercise.id, calibration: session.calib && session.calib.baseline });
   session.checks = assessed;
   if (session.frozen) {
     session.primary = assessed.primary;
@@ -821,17 +872,28 @@ function onFrame(poseFrame, now) {
     const dt = session.lastFrame ? Math.min(80, now - session.lastFrame) : 0;
     session.lastFrame = now;
     session.frame = framePause(session.frame, poseFrame.inFrame, now);
-    const paused = session.pausedManual || session.frame.paused || session.guideOpen || guideOpen;
-    if (!paused && (session.phase === "gate" || session.phase === "ready" || session.phase === "rest")) {
-      session.hand = handHold(session.hand, poseFrame, now, 800);
+    if (session.input === "camera" && session.phase === "calibrate") {
+      session.calib = updateCalibration(session.calib, poseFrame, now);
+      if (session.calib.baseline) pose.setOptions({ calibration: session.calib.baseline });
+    }
+    const lockedPose = {
+      ...poseFrame,
+      bodyLocked: session.input === "demo" ? !!poseFrame.inFrame : !!(poseFrame.bodyLocked && poseFrame.inFrame),
+      calibration: session.calib && session.calib.baseline,
+    };
+    if (gateOpen() && !session.frame.paused) {
+      session.hand = handHold(session.hand, lockedPose, now, 750, 1500);
       if (session.hand.justFired) {
-        session.hand = { since: null, fired: false };
+        const coolUntil = session.hand.coolUntil;
+        session.hand = { since: null, fired: false, progress: 1, coolUntil };
         pose.setOptions({ hand: false });
+        audio.chime("complete");
         onHand();
       }
     } else if (!poseFrame.handRaised) {
-      session.hand = { since: null, fired: false };
+      session.hand = { since: null, fired: false, progress: 0, coolUntil: session.hand && session.hand.coolUntil };
     }
+    const paused = session.pausedManual || session.frame.paused || session.guideOpen || guideOpen;
     if (!paused) {
       session.elapsed += dt;
       if (session.phase === "warmup") {
@@ -866,7 +928,7 @@ function onFrame(poseFrame, now) {
             enterCelebrate();
           }
         } else {
-          const result = session.counter.update(poseFrame, now);
+          const result = session.counter.update({ ...poseFrame, calibration: session.calib && session.calib.baseline }, now);
           if (result.counted) onCounted(result);
         }
       }
@@ -922,8 +984,23 @@ function renderLive() {
     of: el("div", { class: "big-of", text: "/ 10" }),
     pill: el("div", { class: "cue-pill" }, [el("span", { class: "mark" }), el("span", { class: "pill-text" })]),
     veil: el("div", { class: "veil" }),
-    veilTitle: el("h2", { class: "veil-title", text: "Raise a hand to start" }),
+    veilTitle: el("h2", { class: "veil-title", text: "✋ Raise a hand to continue" }),
     veilCopy: el("p", { class: "veil-copy", text: "Stand where the camera can see your whole body." }),
+    handMeter: el("div", { class: "hand-meter", "aria-hidden": "true" }, [
+      el("div", { class: "hand-ring" }, [el("div", { class: "hand-ring-fill" })]),
+      el("div", { class: "hand-meter-label", text: "✋ Raise a hand to continue" }),
+    ]),
+    frameChips: el("div", { class: "frame-chips" }, [
+      el("span", { class: "frame-chip", "data-part": "head", text: "Head" }),
+      el("span", { class: "frame-chip", "data-part": "hips", text: "Hips" }),
+      el("span", { class: "frame-chip", "data-part": "ankles", text: "Ankles" }),
+    ]),
+    doNow: el("div", { class: "do-now is-hidden" }, [
+      el("div", { class: "do-now-kicker", text: "DO NOW" }),
+      el("div", { class: "do-now-move", text: "" }),
+      el("div", { class: "do-now-copy", text: "" }),
+      el("div", { class: "do-now-side", text: "" }),
+    ]),
     cameraVeil: el("div", { class: "camera-veil is-hidden" }),
     cameraTitle: el("h2", { class: "veil-title", text: "Enable Camera to Track Your Form" }),
     cameraCopy: el("p", { class: "veil-copy", text: "KB Coach watches your body on this phone. Video never leaves the device." }),
@@ -931,6 +1008,10 @@ function renderLive() {
       el("div", { class: "pause-card" }, [
         el("h2", { text: "Paused — step back in frame" }),
         el("p", { class: "veil-copy", text: "Timers and rep counting are held. They resume when you're fully back." }),
+        el("div", { class: "hand-meter pause-hand is-hidden" }, [
+          el("div", { class: "hand-ring" }, [el("div", { class: "hand-ring-fill" })]),
+          el("div", { class: "hand-meter-label", text: "✋ Raise a hand to continue" }),
+        ]),
       ]),
     ]),
     pauseTitle: null,
@@ -977,14 +1058,20 @@ function renderLive() {
     session.peekGuide = !session.peekGuide;
     paint(session.lastPose);
   });
-  const tap = el("button", { class: "ghost-btn", type: "button", onClick: () => onHand() }, "Tap to start");
-  const skip = el("button", { class: "text-btn", type: "button", onClick: () => beginReady() }, "Skip warm-up");
+  const tap = el("button", { class: "text-btn quiet-tap", type: "button", onClick: () => onHand() }, "Tap to continue");
+  const skip = el("button", { class: "text-btn", type: "button", onClick: () => {
+    if (!session) return;
+    if (session.phase === "calibrate") skipCalibration();
+    else beginReady();
+  } }, "Skip warm-up");
   liveRefs.tap = tap;
   liveRefs.skip = skip;
   liveRefs.veil.append(
     el("div", { class: "veil-card" }, [
       liveRefs.veilTitle,
       liveRefs.veilCopy,
+      liveRefs.frameChips,
+      liveRefs.handMeter,
       el("div", { class: "veil-actions" }, [tap, skip]),
     ]),
   );
@@ -1016,6 +1103,7 @@ function renderLive() {
     liveRefs.corner,
     liveRefs.formDots,
     liveRefs.repDock = el("div", { class: "rep-dock" }, [liveRefs.big, liveRefs.of]),
+    liveRefs.doNow,
     el("div", { class: "cue-stack" }, [liveRefs.pill]),
     liveRefs.veil,
     liveRefs.cameraVeil,
@@ -1063,6 +1151,10 @@ function enterDemoMode() {
   session.cameraState = "demo";
   session.cameraError = "";
   session.wasLocked = false;
+  if (session.phase === "calibrate") {
+    session.phase = "gate";
+    session.calib = { step: "ready", frames: [], holdSince: null, baseline: null, progress: 1 };
+  }
   pose.startDemo();
   paint(session.lastPose);
 }
@@ -1095,9 +1187,13 @@ function stageExpanded() {
 function paint(poseFrame) {
   if (view !== "live" || !session || !liveRefs.stage) return;
   const exercise = current();
-  const warmup = session.phase === "gate" || session.phase === "warmup";
+  const warmup = session.phase === "gate" || session.phase === "warmup" || session.phase === "calibrate";
   const working = session.phase === "work" || session.phase === "celebrate";
-  liveRefs.title.textContent = warmup ? (session.phase === "warmup" ? WARMUP[session.warmupIndex].name : "Warm-up") : exercise.name;
+  liveRefs.title.textContent = session.phase === "calibrate"
+    ? "Camera setup"
+    : warmup
+      ? (session.phase === "warmup" ? WARMUP[session.warmupIndex].name : "Warm-up")
+      : exercise.name;
   liveRefs.pause.textContent = session.pausedManual ? "Resume" : "Pause";
   liveRefs.audio.textContent = "Voice";
   liveRefs.feed.classList.toggle("is-on", state.settings.cameraFeed !== false);
@@ -1136,11 +1232,14 @@ function paint(poseFrame) {
   }
 
   const fault = working ? session.primary : null;
-  const cue = warmup ? WARMUP[session.warmupIndex].cue : (fault ? exercise.cues[fault] || exercise.cues.spine : exercise.cues.good);
+  const cue = working
+    ? (fault ? exercise.cues[fault] || exercise.cues.spine : exercise.cues.good)
+    : (session.phase === "warmup" ? (inFramePreview(poseFrame) ? "Full body in view — easy pace" : "Keep your whole body in frame") : exercise.cues.good);
   liveRefs.pill.querySelector(".pill-text").textContent = cue;
   const mark = liveRefs.pill.querySelector(".mark");
   mark.classList.toggle("bad", !!fault);
   mark.textContent = fault ? "×" : "✓";
+  paintDoNow(exercise, snap, working);
 
   const inFrame = !poseFrame || poseFrame.inFrame !== false;
   const stageOn = (working || session.phase === "warmup") && inFrame && (demo || pill.id === "locked");
@@ -1166,40 +1265,68 @@ function paint(poseFrame) {
     liveRefs.cameraCopy.textContent = "KB Coach watches your body on this phone. Video never leaves the device.";
   }
 
-  const lockConfirm = !demo && session.lockConfirmUntil && performance.now() < session.lockConfirmUntil;
-  const showVeil = !showCameraCard && (session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || lockConfirm);
+  const lockConfirm = !demo && session.phase !== "calibrate" && session.lockConfirmUntil && performance.now() < session.lockConfirmUntil;
+  const showVeil = !showCameraCard && (session.phase === "calibrate" || session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || session.phase === "finish" || lockConfirm);
   liveRefs.veil.classList.toggle("is-hidden", !showVeil);
-  liveRefs.skip.classList.toggle("is-hidden", session.phase !== "gate" || lockConfirm);
-  if (lockConfirm) {
+  liveRefs.skip.classList.toggle("is-hidden", !(session.phase === "gate" || session.phase === "calibrate") || lockConfirm);
+  liveRefs.skip.textContent = session.phase === "calibrate" ? "Skip calibration" : "Skip warm-up";
+  liveRefs.frameChips.classList.toggle("is-hidden", session.phase !== "calibrate");
+  paintHandMeter(liveRefs.handMeter, showVeil);
+  paintFramingChips(poseFrame);
+  if (session.phase === "calibrate") {
+    const step = (session.calib && session.calib.step) || "frame";
+    if (step === "frame") {
+      liveRefs.veilTitle.textContent = "Step back until your whole body fits in frame";
+      liveRefs.veilCopy.textContent = "Head, hips, and ankles all need to be visible.";
+    } else if (step === "hold") {
+      liveRefs.veilTitle.textContent = "Hold still — calibrating to your height & camera angle…";
+      liveRefs.veilCopy.textContent = "Stand tall for a moment so coaching matches this camera setup.";
+      paintHandMeter(liveRefs.handMeter, true, session.calib.progress || 0, "Hold still…");
+    } else {
+      liveRefs.veilTitle.textContent = "Calibrated! ✋ Raise a hand to start warm-up";
+      liveRefs.veilCopy.textContent = "Body locked. Raise either hand and hold — no need to walk back to the phone.";
+    }
+    liveRefs.tap.textContent = "Tap to continue";
+  } else if (lockConfirm) {
     liveRefs.veilTitle.textContent = "Body locked — raise a hand to start";
     liveRefs.veilCopy.textContent = "The skeleton is tracking your body. Raise a hand when you are ready.";
-    liveRefs.tap.textContent = "Tap to start";
+    liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "gate") {
-    liveRefs.veilTitle.textContent = pill.id === "locked" ? "Body locked — raise a hand to start" : "Raise a hand to start";
-    liveRefs.veilCopy.textContent = pill.id === "locked"
-      ? "Two easy minutes: hinges, shoulders, hamstrings. Skip if you're already warm."
-      : "Step into view so the camera can see your whole body.";
-    liveRefs.tap.textContent = "Tap to start warm-up";
+    liveRefs.veilTitle.textContent = pill.id === "locked" || demo ? "✋ Raise a hand to continue" : "Step into view";
+    liveRefs.veilCopy.textContent = pill.id === "locked" || demo
+      ? "Two easy minutes: hip hinges, arm circles, hamstring sweeps."
+      : "Step back until your whole body fits in frame.";
+    liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "ready") {
     const side = exercise.perSide ? (session.block % 2 === 0 ? " — left side" : " — right side") : "";
-    liveRefs.veilTitle.textContent = `Raise a hand to start${side}`;
+    liveRefs.veilTitle.textContent = `✋ Raise a hand to continue${side}`;
     liveRefs.veilCopy.textContent = exercise.name;
-    liveRefs.tap.textContent = "Tap to start";
+    liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "rest") {
     liveRefs.veilTitle.textContent = clock(session.restLeft);
-    liveRefs.veilCopy.textContent = "Rest. Raise a hand when you want the next set.";
-    liveRefs.tap.textContent = "Tap to start";
+    liveRefs.veilCopy.textContent = "Rest. ✋ Raise a hand to continue to the next set.";
+    liveRefs.tap.textContent = "Tap to continue";
+  } else if (session.phase === "finish") {
+    liveRefs.veilTitle.textContent = "Workout complete";
+    liveRefs.veilCopy.textContent = "✋ Raise a hand to continue to your summary.";
+    liveRefs.tap.textContent = "Tap to continue";
   }
 
   const framePaused = session.frame.paused && !session.pausedManual;
   const manual = session.pausedManual;
   liveRefs.pauseVeil.classList.toggle("is-hidden", !framePaused && !manual);
+  const pauseHand = liveRefs.pauseVeil.querySelector(".pause-hand");
   if (framePaused) {
     liveRefs.pauseTitle.textContent = "Paused — step back in frame";
     liveRefs.pauseVeil.querySelector("p").textContent = "Timers and rep counting are held. They resume when you're fully back.";
+    if (pauseHand) pauseHand.classList.add("is-hidden");
   } else if (manual) {
     liveRefs.pauseTitle.textContent = "Paused";
-    liveRefs.pauseVeil.querySelector("p").textContent = "Tap Resume when you want the clock to move again.";
+    liveRefs.pauseVeil.querySelector("p").textContent = "✋ Raise a hand to continue. You can also tap Resume.";
+    if (pauseHand) {
+      pauseHand.classList.remove("is-hidden");
+      paintHandMeter(pauseHand, true);
+    }
   }
 
   const overlay = showCameraCard || showVeil || framePaused || manual;
@@ -1211,6 +1338,7 @@ function paint(poseFrame) {
   liveRefs.formDots.classList.toggle("is-hidden", !expanded);
   if (liveRefs.repDock) liveRefs.repDock.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
   liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay);
+  if (liveRefs.doNow) liveRefs.doNow.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
 
   const lines = howtoLines();
   liveRefs.howtoItems.forEach((item, index) => {
@@ -1235,8 +1363,70 @@ function paint(poseFrame) {
   liveRefs.upLine.textContent = `Next: ${upcoming.title} · ${upcoming.meta}`;
 }
 
+function inFramePreview(poseFrame) {
+  return !poseFrame || poseFrame.inFrame !== false;
+}
+
+function paintHandMeter(meter, visible, forcedProgress, forcedLabel) {
+  if (!meter) return;
+  meter.classList.toggle("is-hidden", !visible);
+  const progress = forcedProgress != null ? forcedProgress : handProgress();
+  const ring = meter.querySelector(".hand-ring");
+  if (ring) ring.style.setProperty("--p", String(Math.round(progress * 100)));
+  meter.classList.toggle("is-holding", progress > 0.02 && progress < 1);
+  meter.classList.toggle("is-done", progress >= 1);
+  const label = meter.querySelector(".hand-meter-label");
+  if (!label) return;
+  if (forcedLabel) label.textContent = forcedLabel;
+  else if (progress >= 1) label.textContent = "Starting!";
+  else if (progress > 0.02) label.textContent = "Hold…";
+  else label.textContent = "✋ Raise a hand to continue";
+}
+
+function paintFramingChips(poseFrame) {
+  if (!liveRefs.frameChips) return;
+  const parts = (poseFrame && poseFrame.framing) || framingParts(poseFrame && poseFrame.landmarks) || {};
+  liveRefs.frameChips.querySelectorAll(".frame-chip").forEach((chip) => {
+    const key = chip.getAttribute("data-part");
+    chip.classList.toggle("is-on", !!parts[key]);
+  });
+}
+
+function sideLabel(exercise) {
+  if (!exercise.perSide) return "";
+  const side = session.block % 2 === 0 ? "Left" : "Right";
+  const n = Math.floor(session.block / 2) + 1;
+  return `${side} side · ${String(n).padStart(2, "0")} / ${String(exercise.sets).padStart(2, "0")}`;
+}
+
+function liveDoNowCopy(exercise, snap) {
+  const phase = snap && snap.phase ? snap.phase : "top";
+  if (exercise.phases && exercise.phases[phase]) return exercise.phases[phase];
+  return exercise.doNow || exercise.detail;
+}
+
+function paintDoNow(exercise, snap, working) {
+  if (!liveRefs.doNow) return;
+  if (session.phase === "warmup") {
+    const move = WARMUP[session.warmupIndex];
+    liveRefs.doNow.querySelector(".do-now-kicker").textContent = "DO NOW";
+    liveRefs.doNow.querySelector(".do-now-move").textContent = move.block || move.name;
+    liveRefs.doNow.querySelector(".do-now-copy").textContent = `${move.cue}  ·  ${clock(session.warmupLeft)}`;
+    liveRefs.doNow.querySelector(".do-now-side").textContent = "";
+    liveRefs.doNow.classList.add("is-warmup");
+    return;
+  }
+  liveRefs.doNow.classList.remove("is-warmup");
+  if (!working) return;
+  liveRefs.doNow.querySelector(".do-now-kicker").textContent = "DO NOW";
+  liveRefs.doNow.querySelector(".do-now-move").textContent = exercise.name;
+  liveRefs.doNow.querySelector(".do-now-copy").textContent = liveDoNowCopy(exercise, snap);
+  const switching = exercise.perSide && session.block % 2 === 1 && snap.reps === 0 && snap.phase === "top";
+  liveRefs.doNow.querySelector(".do-now-side").textContent = switching ? "Switch hands → Right side" : sideLabel(exercise);
+}
+
 function upNext() {
-  if (session.phase === "gate" || session.phase === "warmup") {
+  if (session.phase === "gate" || session.phase === "warmup" || session.phase === "calibrate") {
     const first = session.plan.exercises[0];
     return { title: first.name, meta: formatDose(first).replace(" × ", "×") };
   }
@@ -1331,6 +1521,7 @@ function drawStageSkeleton(poseFrame) {
       mode: "live",
       mirror: false,
       box: { x: 0, y: 0, w: width, h: height },
+      calibration: session.calib && session.calib.baseline,
     });
     return;
   }
@@ -1566,6 +1757,7 @@ function renderGuide() {
       el("p", { class: "guide-camera", text: spec.camera }),
       el("ol", { class: "guide-steps" }, steps),
       el("p", { class: "guide-watch", text: `Watch out for: ${spec.watch}` }),
+      el("p", { class: "guide-hand", text: "✋ Raise a hand to continue" }),
       el("button", { class: "guide-gotit", type: "button", onClick: closeGuide }, "Got it"),
     ]),
   ]);
@@ -1857,6 +2049,9 @@ window.__kb = {
   skipWarmup() {
     if (session) beginReady();
   },
+  skipCalibration() {
+    skipCalibration();
+  },
   openGuide,
   closeGuide,
   prime(options = {}) {
@@ -1872,13 +2067,14 @@ window.__kb = {
     session.peekGuide = false;
     const exercise = current();
     session.counter = createRepCounter(exercise.pattern, exercise.id);
-    session.counter.prime({ reps: options.reps ?? 8, phase: "bottom", reachedDepth: true });
+    session.counter.prime({ reps: options.reps ?? 8, phase: options.phase || "bottom", reachedDepth: options.phase !== "top" });
     const form = options.form || "good";
     session.formMode = form;
     session.frozen = true;
     pose.setOptions({ pattern: exercise.pattern, exerciseId: exercise.id, form, frozen: true, out: false, hand: false, pin: null });
     pose.startDemo();
-    const frame = demoPose(0, { pattern: exercise.pattern, exerciseId: exercise.id, form });
+    pose.setDemoTime(options.t ?? 0);
+    const frame = demoPose(options.t ?? 0, { pattern: exercise.pattern, exerciseId: exercise.id, form });
     syncForm(frame);
     paint(frame);
   },
@@ -1918,6 +2114,9 @@ window.__kb = {
       expanded: !!(document.querySelector(".live-grid") && document.querySelector(".live-grid").classList.contains("is-expanded")),
       overlay: pause ? pause.textContent : "",
       ready: (document.querySelector(".veil-title") || {}).textContent || "",
+      doNow: (document.querySelector(".do-now-copy") || {}).textContent || "",
+      hand: (document.querySelector(".hand-meter-label") || {}).textContent || "",
+      handProgress: session && session.hand ? session.hand.progress || 0 : 0,
       version: (document.querySelector(".ver") || {}).textContent || "",
       week: (document.querySelector(".pill") || {}).textContent || "",
       wake: document.body.dataset.wake || "off",

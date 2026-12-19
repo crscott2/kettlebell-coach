@@ -254,6 +254,10 @@ function buildTargets(landmarks, worldLandmarks, options) {
     rElbow: point(14),
     lWrist: point(15),
     rWrist: point(16),
+    lIndex: point(19),
+    rIndex: point(20),
+    lIndexVis: vis(src[19]),
+    rIndexVis: vis(src[20]),
     lHip: point(23),
     rHip: point(24),
     lKnee: point(25),
@@ -279,6 +283,8 @@ function buildTargets(landmarks, worldLandmarks, options) {
       lift(targets.rElbow, world(14));
       lift(targets.lWrist, world(15));
       lift(targets.rWrist, world(16));
+      lift(targets.lIndex, world(19));
+      lift(targets.rIndex, world(20));
       lift(targets.lHip, world(23));
       lift(targets.rHip, world(24));
       lift(targets.lKnee, world(25));
@@ -299,6 +305,8 @@ function buildTargets(landmarks, worldLandmarks, options) {
     assignZ(targets.rElbow, -sideZ * 1.05);
     assignZ(targets.lWrist, sideZ * 1.1);
     assignZ(targets.rWrist, -sideZ * 1.1);
+    assignZ(targets.lIndex, sideZ * 1.12);
+    assignZ(targets.rIndex, -sideZ * 1.12);
     assignZ(targets.lHip, sideZ * 0.7);
     assignZ(targets.rHip, -sideZ * 0.7);
     assignZ(targets.lKnee, sideZ * 0.75);
@@ -328,6 +336,94 @@ function rotateRootToward(root, fromDir, toDir) {
   root.updateWorldMatrix(true, true);
 }
 
+const _headEuler = new THREE.Euler();
+const _headQuat = new THREE.Quaternion();
+const _headTarget = new THREE.Quaternion();
+const DEG = Math.PI / 180;
+
+function restOf(view, bone) {
+  return view.rest.find((item) => item.bone === bone) || null;
+}
+
+function clampAngle(value, maxDeg) {
+  const max = maxDeg * DEG;
+  return Math.max(-max, Math.min(max, value));
+}
+
+function poseHeadNeck(view, targets) {
+  const { bones } = view;
+  const neckRest = restOf(view, bones.neck);
+  const headRest = restOf(view, bones.head);
+  if (neckRest) {
+    bones.neck.position.copy(neckRest.position);
+    bones.neck.quaternion.copy(neckRest.quaternion);
+  }
+  if (headRest) {
+    bones.head.position.copy(headRest.position);
+    bones.head.quaternion.copy(headRest.quaternion);
+  }
+  if (bones.jaw) {
+    const jawRest = restOf(view, bones.jaw);
+    if (jawRest) {
+      bones.jaw.position.copy(jawRest.position);
+      bones.jaw.quaternion.copy(jawRest.quaternion);
+    }
+  }
+
+  const look = targets.nose || targets.ear;
+  const lEar = targets.lEar;
+  const rEar = targets.rEar;
+  let pitch = 0;
+  let yaw = 0;
+  let roll = 0;
+  if (lEar && rEar) {
+    const span = Math.max(0.04, Math.hypot(lEar.x - rEar.x, lEar.y - rEar.y));
+    roll = clampAngle(Math.atan2(lEar.y - rEar.y, span), 15);
+    yaw = clampAngle(Math.atan2((lEar.z || 0) - (rEar.z || 0), span), 35);
+  }
+  if (look && targets.shoulder) {
+    const rise = look.y - targets.shoulder.y;
+    const reach = Math.max(0.08, Math.hypot(look.x - targets.shoulder.x, rise));
+    pitch = clampAngle(Math.atan2(look.x - targets.shoulder.x, Math.max(0.05, rise)) * 0.35, 25);
+    if (targets.ear) pitch = clampAngle(Math.atan2(targets.ear.y - look.y, reach), 25);
+  }
+
+  _headEuler.set(pitch * 0.35, yaw * 0.35, roll * 0.35, "XYZ");
+  _headQuat.setFromEuler(_headEuler);
+  if (neckRest) bones.neck.quaternion.copy(neckRest.quaternion).multiply(_headQuat);
+
+  _headEuler.set(pitch, yaw, roll, "XYZ");
+  _headTarget.setFromEuler(_headEuler);
+  if (headRest) _headTarget.premultiply(headRest.quaternion);
+  if (!view.headQuat) view.headQuat = _headTarget.clone();
+  else view.headQuat.slerp(_headTarget, 0.22);
+  bones.head.quaternion.copy(view.headQuat);
+  bones.neck.updateWorldMatrix(false, true);
+}
+
+function poseWrists(view, targets) {
+  for (const side of ["L", "R"]) {
+    const hand = view.bones[`hand_${side}`];
+    const rest = restOf(view, hand);
+    if (!hand || !rest) continue;
+    hand.position.copy(rest.position);
+    hand.quaternion.copy(rest.quaternion);
+    const wrist = side === "L" ? targets.lWrist : targets.rWrist;
+    const elbow = side === "L" ? targets.lElbow : targets.rElbow;
+    const index = side === "L" ? targets.lIndex : targets.rIndex;
+    const indexVis = side === "L" ? targets.lIndexVis : targets.rIndexVis;
+    if (wrist && elbow && index && indexVis >= 0.7) {
+      const forearm = wrist.clone().sub(elbow);
+      const handDir = index.clone().sub(wrist);
+      if (forearm.lengthSq() > 1e-6 && handDir.lengthSq() > 1e-6) {
+            const flex = clampAngle(forearm.normalize().angleTo(handDir.normalize()) - 0.15, 20);
+        if (view.allowWristFlex) hand.rotateX(flex);
+      }
+    }
+    hand.updateWorldMatrix(false, true);
+  }
+}
+
 function poseSkeleton(view, targets, fault) {
   const { bones, rest, root } = view;
   applyRest(rest);
@@ -351,6 +447,8 @@ function poseSkeleton(view, targets, fault) {
   for (const [key, value] of Object.entries(targets)) {
     if (value && value.isVector3) {
       scaled[key] = value.clone().sub(targets.hip).multiplyScalar(scale);
+    } else {
+      scaled[key] = value;
     }
   }
 
@@ -383,24 +481,12 @@ function poseSkeleton(view, targets, fault) {
     root.updateWorldMatrix(true, true);
   }
 
-  const headTarget = scaled.nose || scaled.ear;
-  if (headTarget) {
-    aimBone(bones.neck, bones.head, headTarget);
-    if (bones.jaw) aimBone(bones.head, bones.jaw, headTarget.clone().add(new THREE.Vector3(0, -0.04 * restSpan, 0.06 * restSpan)));
-  }
-
+  poseHeadNeck(view, scaled);
   if (scaled.lElbow) aimBone(bones.upperarm_L, bones.forearm_L, scaled.lElbow);
   if (scaled.lWrist) aimBone(bones.forearm_L, bones.hand_L, scaled.lWrist);
   if (scaled.rElbow) aimBone(bones.upperarm_R, bones.forearm_R, scaled.rElbow);
   if (scaled.rWrist) aimBone(bones.forearm_R, bones.hand_R, scaled.rWrist);
-  if (scaled.lWrist && scaled.lElbow) {
-    const tip = scaled.lWrist.clone().add(scaled.lWrist.clone().sub(scaled.lElbow).multiplyScalar(0.28));
-    aimBone(bones.hand_L, bones.middle_01_L, tip);
-  }
-  if (scaled.rWrist && scaled.rElbow) {
-    const tip = scaled.rWrist.clone().add(scaled.rWrist.clone().sub(scaled.rElbow).multiplyScalar(0.28));
-    aimBone(bones.hand_R, bones.middle_01_R, tip);
-  }
+  poseWrists(view, scaled);
 
   if (scaled.lKnee) aimBone(bones.thigh_L, bones.calf_L, scaled.lKnee);
   if (scaled.lAnkle) aimBone(bones.calf_L, bones.foot_L, scaled.lAnkle);
@@ -440,9 +526,9 @@ function fitDemoSimple(view, width, height) {
   root.position.set(0, 0, 0);
   root.updateWorldMatrix(true, true);
   const box = boneWorldBox(view);
-  const scale = Math.min((width * 0.72) / box.width, (height * 0.86) / box.height);
+  const scale = Math.min((width * 0.56) / box.width, (height * 0.62) / box.height);
   root.scale.setScalar(scale);
-  root.position.set(-box.cx * scale, -box.cy * scale, 0);
+  root.position.set(-box.cx * scale, -box.cy * scale - height * 0.12, 0);
   root.updateWorldMatrix(true, true);
   view.halo.position.set(0, 0, -1.4);
   view.halo.scale.set(box.width * scale * 1.35, box.height * scale * 1.2, 1);
@@ -465,7 +551,6 @@ function fitToCanvas(view, landmarks, options) {
   camera.updateMatrixWorld(true);
 
   if (options.mode !== "live") {
-    view.root.rotateY(Math.PI / 2);
     fitDemoSimple(view, width, height);
     return;
   }
@@ -507,6 +592,18 @@ function fitToCanvas(view, landmarks, options) {
   if (screenHip && screenShoulder) {
     targetSpan = Math.max(24, Math.hypot(screenShoulder.x - screenHip.x, screenShoulder.y - screenHip.y));
     targetHip = screenHip;
+    const calib = options.calibration;
+    if (calib && Number.isFinite(calib.height) && calib.height > 0.2) {
+      const calibratedSpan = Math.max(24, calib.height * height * 0.28);
+      targetSpan = targetSpan * 0.35 + calibratedSpan * 0.65;
+      if (Number.isFinite(calib.centerX) && Number.isFinite(calib.centerY) && box) {
+        const cx = options.mirror ? 1 - calib.centerX : calib.centerX;
+        targetHip = {
+          x: box.x + cx * box.w - width / 2,
+          y: height / 2 - (box.y + calib.centerY * box.h),
+        };
+      }
+    }
   } else if (options.mode !== "live") {
     targetSpan = height * 0.24;
     targetHip = { x: 0, y: -height * 0.08 };
@@ -659,6 +756,7 @@ export function createSkeletonView(canvas) {
       view.rest = captureRest(root);
       scene.add(pivot);
       view.ready = true;
+    view.headQuat = null;
     })
     .catch((error) => {
       view.failed = true;
@@ -698,6 +796,7 @@ export function createSkeletonView(canvas) {
       depthScale: options.mode === "live" ? 0.55 : 1,
       sideZ: 0.045,
     });
+    view.allowWristFlex = options.mode === "live";
     const posed = poseSkeleton(view, targets, options.tone === "bad" ? options.fault : null);
     if (!posed) {
       view.root.visible = false;

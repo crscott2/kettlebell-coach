@@ -16,6 +16,10 @@ import {
   framePause,
   freshState,
   handHold,
+  createCalibration,
+  updateCalibration,
+  finishCalibration,
+  framingParts,
   mergeRemoteList,
   momentumPhase,
   normalizeState,
@@ -173,16 +177,34 @@ check("plank coach curve stays green", plankFaults === 0);
 check("halo audio fallback", fs.readFileSync(path.join(root, "js/audio.js"), "utf8").includes("speakText(clip.text"));
 
 let hand = { since: null, fired: false };
-hand = handHold(hand, { handRaised: true, inFrame: true }, 1000);
+hand = handHold(hand, { handRaised: true, inFrame: true, bodyLocked: true }, 1000);
 check("hand not yet", hand.justFired === false);
-hand = handHold(hand, { handRaised: true, inFrame: true }, 1000 + 799);
+hand = handHold(hand, { handRaised: true, inFrame: true, bodyLocked: true }, 1000 + 749);
 check("hand still short", hand.justFired === false);
-hand = handHold(hand, { handRaised: true, inFrame: true }, 1000 + 800);
+hand = handHold(hand, { handRaised: true, inFrame: true, bodyLocked: true }, 1000 + 750);
 check("hand fires", hand.justFired === true);
-hand = handHold(hand, { handRaised: true, inFrame: true }, 1000 + 900);
+hand = handHold(hand, { handRaised: true, inFrame: true, bodyLocked: true }, 1000 + 900);
 check("hand once", hand.justFired === false);
-hand = handHold(hand, { handRaised: false, inFrame: true }, 2000);
+hand = handHold({ ...hand, coolUntil: 1000 + 750 + 1500 }, { handRaised: true, inFrame: true, bodyLocked: true }, 1000 + 900);
+check("hand cooldown", hand.justFired === false && hand.progress === 0);
+hand = handHold(hand, { handRaised: false, inFrame: true, bodyLocked: true }, 4000);
 check("hand resets", hand.since == null);
+check("framing empty", framingParts(null).full === false);
+const calib = updateCalibration(createCalibration(), { inFrame: false, landmarks: null }, 0);
+check("calib waits for frame", calib.step === "frame");
+const tallPose = {
+  inFrame: true,
+  spineAngle: 172,
+  spineAngleMidline: 172,
+  hipAngle: 170,
+  kneeAngle: 168,
+  torsoFromHorizontal: 86,
+  landmarks: Array.from({ length: 33 }, (_, i) => ({ x: 0.5, y: i === 0 ? 0.12 : i >= 27 ? 0.92 : 0.5, visibility: 0.95 })),
+};
+let calibHold = createCalibration();
+for (let t = 0; t <= 1600; t += 50) calibHold = updateCalibration(calibHold, tallPose, t);
+check("calib finishes", !!calibHold.baseline && calibHold.baseline.samples >= 25);
+check("calib median", finishCalibration(calibHold.frames).height > 0.5);
 
 let frame = { paused: false, awaySince: null, backSince: null };
 frame = framePause(frame, false, 0);
@@ -293,7 +315,7 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.3.0" && CACHE_NAME === "kb-coach-v5" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
+check("version", VERSION === "1.3.1" && CACHE_NAME === "kb-coach-v6" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
@@ -314,6 +336,9 @@ const startCameraSrc = poseJs.slice(poseJs.indexOf("async function startCamera")
 check("camera first", startCameraSrc.indexOf("requestStream") < startCameraSrc.indexOf("loadLandmarker") && poseJs.includes("getUserMedia") && poseJs.includes("facingMode") && poseJs.includes("vision_bundle.mjs") && poseJs.includes('delegate: "CPU"'));
 check("no silent demo", !mainJs.includes('session.input = "demo";\n    showToast') && mainJs.includes("Try Demo Mode") && mainJs.includes("Enable Camera to Track Your Form"));
 check("honest status", mainJs.includes("Camera live · Step into view") && mainJs.includes("Body locked") && mainJs.includes("Loading tracker…") && mainJs.includes("Demo mode") && mainJs.includes("Body locked — raise a hand to start"));
+check("hands free", mainJs.includes("Raise a hand to continue") && mainJs.includes("Skip calibration") && mainJs.includes("Calibrated!"));
+check("live do now", mainJs.includes("DO NOW") && css.includes(".do-now") && css.includes(".hand-ring") && css.includes("#10b981"));
+check("warmup blocks", EXERCISES.swing.doNow.includes("Hike bell") && EXERCISES.squat.doNow.includes("Hold bell at chest"));
 check("expand stage", css.includes(".live-grid.is-expanded") && mainJs.includes("peekGuide") && mainJs.includes("form-dots"));
 check("sw update", sw.includes("skipWaiting") && sw.includes("clients.claim") && sw.includes("networkFirst") && sw.includes(".mp3") && mainJs.includes("controllerchange") && mainJs.includes("reg.update"));
 const skeletonJs = fs.readFileSync(path.join(root, "js/skeleton.js"), "utf8");

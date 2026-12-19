@@ -23,6 +23,7 @@ export function createPoseController(onFrame, onStatus) {
     pin: null,
     pattern: "hinge",
     exerciseId: "deadlift",
+    calibration: null,
   };
   let running = false;
   let raf = 0;
@@ -204,6 +205,7 @@ export function createPoseController(onFrame, onStatus) {
     video = null;
     running = true;
     lastNow = 0;
+    demoT = 0;
     emitStatus();
     loop(performance.now());
   }
@@ -250,15 +252,16 @@ export function createPoseController(onFrame, onStatus) {
       if (usingDemo) {
         if (!options.frozen) demoT += dt * (options.speed || 1);
         pose = demoPose(demoT, options);
-        pose.bodyLocked = false;
+        pose.bodyLocked = !!pose.inFrame;
         pose.streamActive = false;
         pose.trackerReady = false;
+        pose.framing = { head: !!pose.inFrame, hips: !!pose.inFrame, ankles: !!pose.inFrame, full: !!pose.inFrame };
       } else if (video && video.readyState >= 2 && landmarker) {
         if (video.currentTime !== lastVideoTime) {
           lastVideoTime = video.currentTime;
           const result = landmarker.detectForVideo(video, now);
           const landmarks = result && result.landmarks && result.landmarks[0];
-          pose = poseFromLandmarks(landmarks);
+          pose = poseFromLandmarks(landmarks, options.calibration || null);
           pose.worldLandmarks = (result && result.worldLandmarks && result.worldLandmarks[0]) || null;
           lastLivePose = pose;
         } else if (lastLivePose) {
@@ -269,7 +272,7 @@ export function createPoseController(onFrame, onStatus) {
         pose.source = "camera";
         pose.streamActive = snapshotStatus().streamActive;
         pose.trackerReady = true;
-        pose.bodyLocked = !!(pose.landmarks && pose.inFrame);
+        pose.bodyLocked = !!(pose.bodyLocked && pose.landmarks && pose.inFrame);
         if (options.hand) pose.handRaised = true;
         if (options.out) {
           pose.inFrame = false;
