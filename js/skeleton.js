@@ -1,471 +1,727 @@
 /**
- * Shaded anatomical skeleton driven by MediaPipe pose landmarks
- * or demo joint samples. Canvas-only; no DOM.
+ * Photoreal ivory anatomical skeleton.
+ * Three.js WebGL renderer driven by MediaPipe landmarks or demo joints.
+ * The mesh is the CC0 tevy.dev Walking Skeleton, posed locally — no CDN.
  */
 
-const IVORY = "#f3ead7";
-const IVORY_HI = "#fff8ea";
-const IVORY_MID = "#e4d3b0";
-const IVORY_LO = "#b9a27a";
-const SOCKET = "#1a1410";
-const GOOD_GLOW = "16, 185, 129";
-const BAD = "#FF2E3B";
-const BAD_GLOW = "255, 46, 59";
+import * as THREE from "../vendor/three.module.js";
+import { GLTFLoader } from "../vendor/addons/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "../vendor/addons/utils/SkeletonUtils.js";
 
-const FAULT_PARTS = {
-  spine: ["spine", "ribs", "skull", "neck"],
-  depth: ["pelvis", "femur", "knee", "hip"],
-  knees: ["knee", "tibia", "femur"],
-  lockout: ["spine", "hip", "shoulder"],
-  level: ["clavicle", "shoulder", "spine"],
+const MODEL_URL = new URL("../assets/models/ivory-skeleton.glb", import.meta.url);
+const IVORY = 0xf3e6cc;
+const GOOD_RIM = 0x34d399;
+const BAD_RIM = 0xff2e3b;
+const DEMO_INDEX = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 31, 32];
+const BELL_EXERCISES = new Set(["swing", "deadlift", "squat", "row", "gorilla", "halo"]);
+
+const FAULT_BONES = {
+  spine: ["hips", "spine", "spine1", "chest", "neck", "head", "jaw"],
+  depth: ["hips", "thigh_L", "thigh_R", "calf_L", "calf_R"],
+  knees: ["thigh_L", "thigh_R", "calf_L", "calf_R", "foot_L", "foot_R"],
+  lockout: ["hips", "spine", "spine1", "chest", "shoulder_L", "shoulder_R", "upperarm_L", "upperarm_R"],
+  level: ["chest", "spine1", "neck", "shoulder_L", "shoulder_R"],
 };
+
+let assetPromise = null;
 
 function vis(landmark) {
   if (!landmark) return 0;
   return landmark.visibility ?? landmark.presence ?? 1;
 }
 
-function mid(a, b) {
-  if (!a || !b) return a || b || null;
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-}
-
-function dist(a, b) {
-  if (!a || !b) return 0;
-  return Math.hypot(b.x - a.x, b.y - a.y);
-}
-
-function lerp(a, b, t) {
-  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-}
-
-function norm(a, b) {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  return { x: dx / len, y: dy / len, len };
-}
-
-function perp(n) {
-  return { x: -n.y, y: n.x };
-}
-
-function hot(fault, part) {
-  if (!fault) return false;
-  const parts = FAULT_PARTS[fault] || [fault];
-  return parts.includes(part);
-}
-
-function glowColor(tone, fault, part) {
-  if (tone === "bad" && hot(fault, part)) return BAD_GLOW;
-  if (tone === "bad") return "180, 90, 90";
-  return GOOD_GLOW;
-}
-
-function boneFill(ctx, a, b, tone, fault, part) {
-  const n = norm(a, b);
-  const p = perp(n);
-  const g = ctx.createLinearGradient(a.x + p.x * 8, a.y + p.y * 8, a.x - p.x * 8, a.y - p.y * 8);
-  if (tone === "bad" && hot(fault, part)) {
-    g.addColorStop(0, "#ffd0d3");
-    g.addColorStop(0.45, BAD);
-    g.addColorStop(1, "#8a1218");
-  } else {
-    g.addColorStop(0, IVORY_HI);
-    g.addColorStop(0.38, IVORY);
-    g.addColorStop(0.72, IVORY_MID);
-    g.addColorStop(1, IVORY_LO);
+function loadAsset() {
+  if (!assetPromise) {
+    const loader = new GLTFLoader();
+    assetPromise = loader.loadAsync(MODEL_URL.href);
   }
-  return g;
+  return assetPromise;
 }
 
-function drawTaperedBone(ctx, a, b, w0, w1, tone, fault, part) {
-  if (!a || !b) return;
-  const n = norm(a, b);
-  const p = perp(n);
-  ctx.save();
-  ctx.shadowColor = `rgba(${glowColor(tone, fault, part)}, ${tone === "bad" && hot(fault, part) ? 0.85 : 0.45})`;
-  ctx.shadowBlur = tone === "bad" && hot(fault, part) ? 18 : 10;
-  ctx.beginPath();
-  ctx.moveTo(a.x + p.x * w0, a.y + p.y * w0);
-  ctx.lineTo(b.x + p.x * w1, b.y + p.y * w1);
-  ctx.arc(b.x, b.y, w1, Math.atan2(p.y, p.x), Math.atan2(-p.y, -p.x), false);
-  ctx.lineTo(a.x - p.x * w0, a.y - p.y * w0);
-  ctx.arc(a.x, a.y, w0, Math.atan2(-p.y, -p.x), Math.atan2(p.y, p.x), false);
-  ctx.closePath();
-  ctx.fillStyle = boneFill(ctx, a, b, tone, fault, part);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = tone === "bad" && hot(fault, part) ? "rgba(255, 80, 90, 0.7)" : "rgba(90, 70, 40, 0.28)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  const hi0 = lerp(a, b, 0.18);
-  const hi1 = lerp(a, b, 0.82);
-  ctx.beginPath();
-  ctx.moveTo(hi0.x + p.x * w0 * 0.28, hi0.y + p.y * w0 * 0.28);
-  ctx.lineTo(hi1.x + p.x * w1 * 0.22, hi1.y + p.y * w1 * 0.22);
-  ctx.strokeStyle = tone === "bad" && hot(fault, part) ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.42)";
-  ctx.lineWidth = Math.max(1.2, Math.min(w0, w1) * 0.28);
-  ctx.lineCap = "round";
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawSocket(ctx, p, r, tone, fault, part) {
-  if (!p) return;
-  ctx.save();
-  ctx.shadowColor = `rgba(${glowColor(tone, fault, part)}, 0.7)`;
-  ctx.shadowBlur = tone === "bad" && hot(fault, part) ? 16 : 8;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-  ctx.fillStyle = tone === "bad" && hot(fault, part) ? "#5a1014" : SOCKET;
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r * 0.62, 0, Math.PI * 2);
-  ctx.fillStyle = tone === "bad" && hot(fault, part) ? BAD : IVORY_MID;
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(p.x - r * 0.18, p.y - r * 0.18, r * 0.22, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(255,255,255,0.45)";
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawSkull(ctx, nose, lEar, rEar, lEye, rEye, tone, fault) {
-  const ears = lEar && rEar ? mid(lEar, rEar) : nose;
-  if (!nose && !ears) return;
-  const left = lEar || (nose ? { x: nose.x - 18, y: nose.y } : ears);
-  const right = rEar || (nose ? { x: nose.x + 18, y: nose.y } : ears);
-  const center = mid(left, right) || nose;
-  const width = Math.max(28, dist(left, right) * 1.35);
-  const height = width * 1.28;
-  const angle = Math.atan2((right.y - left.y), (right.x - left.x));
-  const tilt = nose && center ? Math.atan2(nose.y - center.y, nose.x - center.x) + Math.PI / 2 : angle;
-  ctx.save();
-  ctx.translate(center.x, center.y - height * 0.08);
-  ctx.rotate(tilt * 0.35 + angle * 0.65);
-  ctx.shadowColor = `rgba(${glowColor(tone, fault, "skull")}, 0.55)`;
-  ctx.shadowBlur = tone === "bad" && hot(fault, "skull") ? 18 : 12;
-  const skullGrad = ctx.createRadialGradient(-width * 0.18, -height * 0.22, width * 0.1, 0, 0, width * 0.7);
-  if (tone === "bad" && hot(fault, "skull")) {
-    skullGrad.addColorStop(0, "#ffd5d8");
-    skullGrad.addColorStop(0.55, BAD);
-    skullGrad.addColorStop(1, "#7a1016");
-  } else {
-    skullGrad.addColorStop(0, IVORY_HI);
-    skullGrad.addColorStop(0.55, IVORY);
-    skullGrad.addColorStop(1, IVORY_LO);
-  }
-  ctx.beginPath();
-  ctx.ellipse(0, 0, width * 0.52, height * 0.58, 0, 0, Math.PI * 2);
-  ctx.fillStyle = skullGrad;
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.beginPath();
-  ctx.ellipse(0, height * 0.38, width * 0.34, height * 0.22, 0, 0, Math.PI);
-  ctx.fillStyle = tone === "bad" && hot(fault, "skull") ? "#c4232d" : IVORY_MID;
-  ctx.fill();
-  ctx.fillStyle = SOCKET;
-  const eyeY = -height * 0.04;
-  ctx.beginPath();
-  ctx.ellipse(-width * 0.16, eyeY, width * 0.09, height * 0.07, 0, 0, Math.PI * 2);
-  ctx.ellipse(width * 0.16, eyeY, width * 0.09, height * 0.07, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (lEye || rEye) {
-    ctx.globalAlpha = 0.35;
-    ctx.fillStyle = IVORY_HI;
-    ctx.beginPath();
-    ctx.arc(-width * 0.16, eyeY, 1.4, 0, Math.PI * 2);
-    ctx.arc(width * 0.16, eyeY, 1.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-  ctx.restore();
-}
-
-function drawSpine(ctx, neck, pelvis, tone, fault) {
-  if (!neck || !pelvis) return;
-  const n = norm(neck, pelvis);
-  const p = perp(n);
-  const bend = hot(fault, "spine") && tone === "bad" ? 10 : 4;
-  const ctrl = {
-    x: (neck.x + pelvis.x) / 2 + p.x * bend,
-    y: (neck.y + pelvis.y) / 2 + p.y * bend,
-  };
-  const samples = 9;
-  for (let i = 0; i < samples; i += 1) {
-    const t = i / (samples - 1);
-    const a = (1 - t) * (1 - t);
-    const b = 2 * (1 - t) * t;
-    const c = t * t;
-    const x = a * neck.x + b * ctrl.x + c * pelvis.x;
-    const y = a * neck.y + b * ctrl.y + c * pelvis.y;
-    const w = 8.4 - t * 1.4;
-    const h = 6.6;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(Math.atan2(n.y, n.x) + Math.PI / 2);
-    ctx.shadowColor = `rgba(${glowColor(tone, fault, "spine")}, 0.7)`;
-    ctx.shadowBlur = tone === "bad" && hot(fault, "spine") ? 14 : 7;
-    ctx.beginPath();
-    if (typeof ctx.roundRect === "function") ctx.roundRect(-w, -h / 2, w * 2, h, 2);
-    else ctx.rect(-w, -h / 2, w * 2, h);
-    ctx.fillStyle = tone === "bad" && hot(fault, "spine") ? BAD : i < 3 ? IVORY : IVORY_MID;
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
-function drawRibcage(ctx, lShoulder, rShoulder, lHip, rHip, tone, fault) {
-  const shoulders = mid(lShoulder, rShoulder);
-  const hips = mid(lHip, rHip);
-  if (!shoulders || !hips) return;
-  const chest = lerp(shoulders, hips, 0.28);
-  const waist = lerp(shoulders, hips, 0.62);
-  const width = Math.max(dist(lShoulder, rShoulder), dist(lHip, rHip) * 1.05, 28);
-  ctx.save();
-  ctx.shadowColor = `rgba(${glowColor(tone, fault, "ribs")}, 0.45)`;
-  ctx.shadowBlur = tone === "bad" && hot(fault, "ribs") ? 16 : 8;
-  ctx.lineCap = "round";
-  for (let i = 0; i < 6; i += 1) {
-    const t = i / 5;
-    const y = chest.y + (waist.y - chest.y) * t;
-    const rx = width * (0.48 - t * 0.07);
-    const ry = 9 + t * 1.8;
-    ctx.beginPath();
-    ctx.ellipse(chest.x, y, rx, ry, 0, 0.12, Math.PI - 0.12);
-    ctx.strokeStyle = tone === "bad" && hot(fault, "ribs") ? BAD : IVORY_MID;
-    ctx.lineWidth = 4.2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(chest.x, y, rx, ry, 0, Math.PI + 0.12, Math.PI * 2 - 0.12);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(chest.x, y - 1.2, rx, ry, 0, 0.18, Math.PI - 0.18);
-    ctx.strokeStyle = tone === "bad" && hot(fault, "ribs") ? "#ffd0d3" : IVORY_HI;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  ctx.moveTo(chest.x, chest.y - 8);
-  ctx.lineTo(waist.x, waist.y + 2);
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = tone === "bad" && hot(fault, "ribs") ? "#ffd0d3" : IVORY;
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawClavicles(ctx, neck, lShoulder, rShoulder, tone, fault) {
-  if (!neck) return;
-  drawTaperedBone(ctx, neck, lShoulder, 4.6, 6.2, tone, fault, "clavicle");
-  drawTaperedBone(ctx, neck, rShoulder, 4.6, 6.2, tone, fault, "clavicle");
-}
-
-function drawPelvis(ctx, lHip, rHip, tone, fault) {
-  if (!lHip || !rHip) return;
-  const c = mid(lHip, rHip);
-  const width = Math.max(36, dist(lHip, rHip) * 1.35);
-  const angle = Math.atan2(rHip.y - lHip.y, rHip.x - lHip.x);
-  ctx.save();
-  ctx.translate(c.x, c.y);
-  ctx.rotate(angle);
-  ctx.shadowColor = `rgba(${glowColor(tone, fault, "pelvis")}, 0.55)`;
-  ctx.shadowBlur = tone === "bad" && hot(fault, "pelvis") ? 16 : 9;
-  ctx.beginPath();
-  ctx.moveTo(-width * 0.52, -4);
-  ctx.quadraticCurveTo(-width * 0.5, -16, -width * 0.18, -14);
-  ctx.quadraticCurveTo(0, -8, width * 0.18, -14);
-  ctx.quadraticCurveTo(width * 0.5, -16, width * 0.52, -4);
-  ctx.quadraticCurveTo(width * 0.28, 16, 0, 18);
-  ctx.quadraticCurveTo(-width * 0.28, 16, -width * 0.52, -4);
-  ctx.closePath();
-  const g = ctx.createLinearGradient(0, -16, 0, 18);
-  if (tone === "bad" && hot(fault, "pelvis")) {
-    g.addColorStop(0, "#ffd0d3");
-    g.addColorStop(1, BAD);
-  } else {
-    g.addColorStop(0, IVORY_HI);
-    g.addColorStop(1, IVORY_LO);
-  }
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawHand(ctx, wrist, elbow, tone, fault) {
-  if (!wrist || !elbow) return;
-  const n = norm(elbow, wrist);
-  const tip = { x: wrist.x + n.x * 12, y: wrist.y + n.y * 12 };
-  drawTaperedBone(ctx, wrist, tip, 5.2, 3.4, tone, fault, "hand");
-}
-
-function drawFoot(ctx, ankle, knee, heel, toe, tone, fault) {
-  const base = ankle;
-  if (!base) return;
-  const tip = toe || (knee ? { x: base.x + (base.x - knee.x) * 0.15 + 14, y: base.y + 6 } : { x: base.x + 14, y: base.y + 4 });
-  const back = heel || { x: base.x - 8, y: base.y + 4 };
-  drawTaperedBone(ctx, back, tip, 5.4, 3.6, tone, fault, "foot");
-}
-
-function haloBehind(ctx, points, width, height, tone) {
-  const usable = points.filter(Boolean);
-  if (!usable.length) return;
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const p of usable) {
-    minX = Math.min(minX, p.x);
-    minY = Math.min(minY, p.y);
-    maxX = Math.max(maxX, p.x);
-    maxY = Math.max(maxY, p.y);
-  }
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-  const rx = Math.max(40, (maxX - minX) * 0.72);
-  const ry = Math.max(60, (maxY - minY) * 0.62);
-  const rgb = tone === "bad" ? BAD_GLOW : GOOD_GLOW;
-  const g = ctx.createRadialGradient(cx, cy, rx * 0.15, cx, cy, Math.max(rx, ry));
-  g.addColorStop(0, `rgba(${rgb}, 0.34)`);
-  g.addColorStop(0.55, `rgba(${rgb}, 0.12)`);
-  g.addColorStop(1, `rgba(${rgb}, 0)`);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, width, height);
-}
-
-export function landmarksFromDemoJoints(demoJoints, project) {
+export function landmarksFromDemoJoints(demoJoints) {
   if (!demoJoints || !demoJoints.length) return null;
-  const index = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 31, 32];
-  const landmarks = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0 }));
+  const landmarks = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
   demoJoints.forEach((joint, i) => {
-    const id = index[i];
-    const point = project ? project(joint, i) : { x: joint[0], y: joint[1] };
-    landmarks[id] = { x: point.x, y: point.y, visibility: 0.99 };
+    const id = DEMO_INDEX[i];
+    if (id == null || !joint) return;
+    landmarks[id] = { x: joint[0], y: joint[1], z: 0, visibility: 0.99 };
   });
   const nose = landmarks[0];
-  landmarks[2] = { x: nose.x - 0.012, y: nose.y - 0.01, visibility: 0.9 };
-  landmarks[5] = { x: nose.x + 0.012, y: nose.y - 0.01, visibility: 0.9 };
+  if (vis(nose) > 0.5) {
+    landmarks[2] = { x: nose.x - 0.02, y: nose.y - 0.015, z: 0.01, visibility: 0.9 };
+    landmarks[5] = { x: nose.x + 0.02, y: nose.y - 0.015, z: -0.01, visibility: 0.9 };
+  }
+  const lWrist = landmarks[15];
+  const rWrist = landmarks[16];
+  if (vis(lWrist) > 0.5) {
+    landmarks[19] = { x: lWrist.x + 0.04, y: lWrist.y + 0.05, z: 0.02, visibility: 0.8 };
+  }
+  if (vis(rWrist) > 0.5) {
+    landmarks[20] = { x: rWrist.x + 0.04, y: rWrist.y + 0.05, z: -0.02, visibility: 0.8 };
+  }
+  if (vis(landmarks[27]) > 0.5 && vis(landmarks[31]) < 0.2) {
+    landmarks[31] = { x: landmarks[27].x + 0.08, y: landmarks[27].y + 0.04, z: 0.02, visibility: 0.8 };
+  }
+  if (vis(landmarks[28]) > 0.5 && vis(landmarks[32]) < 0.2) {
+    landmarks[32] = { x: landmarks[28].x + 0.08, y: landmarks[28].y + 0.04, z: -0.02, visibility: 0.8 };
+  }
   return landmarks;
 }
 
-export function drawAnatomicalSkeleton(ctx, options) {
-  const {
-    width,
-    height,
-    point,
-    tone = "good",
-    fault = null,
-  } = options;
-  if (!ctx || typeof point !== "function") return;
-  const p = (i) => point(i);
-  const nose = p(0);
-  const lEye = p(2);
-  const rEye = p(5);
-  const lEar = p(7);
-  const rEar = p(8);
-  const lShoulder = p(11);
-  const rShoulder = p(12);
-  const lElbow = p(13);
-  const rElbow = p(14);
-  const lWrist = p(15);
-  const rWrist = p(16);
-  const lHip = p(23);
-  const rHip = p(24);
-  const lKnee = p(25);
-  const rKnee = p(26);
-  const lAnkle = p(27);
-  const rAnkle = p(28);
-  const lHeel = p(29);
-  const rHeel = p(30);
-  const lFoot = p(31);
-  const rFoot = p(32);
-  const neck = mid(lShoulder, rShoulder) && (lEar || rEar || nose)
-    ? lerp(mid(lShoulder, rShoulder), mid(lEar, rEar) || nose, 0.35)
-    : mid(lShoulder, rShoulder);
-  const pelvis = mid(lHip, rHip);
-  const shoulderW = Math.max(42, dist(lShoulder, rShoulder) || 56);
-
-  ctx.save();
-  haloBehind(ctx, [nose, lShoulder, rShoulder, lHip, rHip, lAnkle, rAnkle], width, height, tone);
-
-  drawPelvis(ctx, lHip, rHip, tone, fault);
-  drawRibcage(ctx, lShoulder, rShoulder, lHip, rHip, tone, fault);
-  drawSpine(ctx, neck, pelvis, tone, fault);
-  drawClavicles(ctx, neck, lShoulder, rShoulder, tone, fault);
-
-  const limb = Math.max(1.15, shoulderW / 28);
-  drawTaperedBone(ctx, neck, mid(lShoulder, rShoulder) || neck, 5.4 * limb, 6.2 * limb, tone, fault, "neck");
-  drawTaperedBone(ctx, lShoulder, lElbow, 8.4 * limb, 6.2 * limb, tone, fault, "humerus");
-  drawTaperedBone(ctx, rShoulder, rElbow, 8.4 * limb, 6.2 * limb, tone, fault, "humerus");
-  drawTaperedBone(ctx, lElbow, lWrist, 5.8 * limb, 4.2 * limb, tone, fault, "radius");
-  drawTaperedBone(ctx, rElbow, rWrist, 5.8 * limb, 4.2 * limb, tone, fault, "radius");
-  if (lElbow && lWrist) {
-    const n = norm(lElbow, lWrist);
-    const p = perp(n);
-    drawTaperedBone(ctx, { x: lElbow.x + p.x * 3, y: lElbow.y + p.y * 3 }, { x: lWrist.x + p.x * 2, y: lWrist.y + p.y * 2 }, 2.4 * limb, 1.8 * limb, tone, fault, "radius");
-  }
-  if (rElbow && rWrist) {
-    const n = norm(rElbow, rWrist);
-    const p = perp(n);
-    drawTaperedBone(ctx, { x: rElbow.x - p.x * 3, y: rElbow.y - p.y * 3 }, { x: rWrist.x - p.x * 2, y: rWrist.y - p.y * 2 }, 2.4 * limb, 1.8 * limb, tone, fault, "radius");
-  }
-  drawTaperedBone(ctx, lHip, lKnee, 11.2 * limb, 8.2 * limb, tone, fault, "femur");
-  drawTaperedBone(ctx, rHip, rKnee, 11.2 * limb, 8.2 * limb, tone, fault, "femur");
-  drawTaperedBone(ctx, lKnee, lAnkle, 7.6 * limb, 5.2 * limb, tone, fault, "tibia");
-  drawTaperedBone(ctx, rKnee, rAnkle, 7.6 * limb, 5.2 * limb, tone, fault, "tibia");
-  if (lKnee && lAnkle) {
-    const n = norm(lKnee, lAnkle);
-    const p = perp(n);
-    drawTaperedBone(ctx, { x: lKnee.x + p.x * 4, y: lKnee.y + p.y * 4 }, { x: lAnkle.x + p.x * 3, y: lAnkle.y + p.y * 3 }, 2.6 * limb, 2.0 * limb, tone, fault, "tibia");
-  }
-  if (rKnee && rAnkle) {
-    const n = norm(rKnee, rAnkle);
-    const p = perp(n);
-    drawTaperedBone(ctx, { x: rKnee.x - p.x * 4, y: rKnee.y - p.y * 4 }, { x: rAnkle.x - p.x * 3, y: rAnkle.y - p.y * 3 }, 2.6 * limb, 2.0 * limb, tone, fault, "tibia");
-  }
-
-  drawHand(ctx, lWrist, lElbow, tone, fault);
-  drawHand(ctx, rWrist, rElbow, tone, fault);
-  drawFoot(ctx, lAnkle, lKnee, lHeel, lFoot, tone, fault);
-  drawFoot(ctx, rAnkle, rKnee, rHeel, rFoot, tone, fault);
-
-  drawSkull(ctx, nose, lEar, rEar, lEye, rEye, tone, fault);
-
-  const joints = [
-    [lShoulder, 8.2 * limb, "shoulder"],
-    [rShoulder, 8.2 * limb, "shoulder"],
-    [lElbow, 6.4 * limb, "elbow"],
-    [rElbow, 6.4 * limb, "elbow"],
-    [lWrist, 4.8 * limb, "wrist"],
-    [rWrist, 4.8 * limb, "wrist"],
-    [lHip, 7.4 * limb, "hip"],
-    [rHip, 7.4 * limb, "hip"],
-    [lKnee, 7.2 * limb, "knee"],
-    [rKnee, 7.2 * limb, "knee"],
-    [lAnkle, 5.6 * limb, "ankle"],
-    [rAnkle, 5.6 * limb, "ankle"],
-  ];
-  for (const [pt, r, part] of joints) drawSocket(ctx, pt, r, tone, fault, part);
-  drawPelvis(ctx, lHip, rHip, tone, fault);
-
-  if (tone === "good") {
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.strokeStyle = "rgba(16, 185, 129, 0.18)";
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    if (lShoulder && rAnkle) {
-      ctx.moveTo(lShoulder.x, lShoulder.y);
-      ctx.lineTo((pelvis || lShoulder).x, (pelvis || lShoulder).y);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
+function makeHaloTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  const g = ctx.createRadialGradient(128, 128, 18, 128, 128, 124);
+  g.addColorStop(0, "rgba(255,255,255,0.55)");
+  g.addColorStop(0.42, "rgba(255,255,255,0.16)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
-export function canvasPointFromLandmark(landmark, box, minVis = 0.35) {
-  if (!landmark || vis(landmark) < minVis) return null;
-  return { x: box.x + landmark.x * box.w, y: box.y + landmark.y * box.h };
+function makeKettlebell() {
+  const group = new THREE.Group();
+  const iron = new THREE.MeshStandardMaterial({
+    color: 0x121212,
+    roughness: 0.46,
+    metalness: 0.22,
+  });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.105, 28, 22), iron);
+  body.scale.set(1, 0.9, 1);
+  body.position.y = -0.02;
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.011, 10, 22, Math.PI), iron);
+  handle.rotation.x = Math.PI;
+  handle.position.y = 0.1;
+  const stripe = new THREE.Mesh(
+    new THREE.TorusGeometry(0.102, 0.0075, 8, 28),
+    new THREE.MeshStandardMaterial({
+      color: 0xff8a1f,
+      roughness: 0.34,
+      metalness: 0.08,
+      emissive: 0xff6a00,
+      emissiveIntensity: 0.42,
+    }),
+  );
+  stripe.rotation.x = Math.PI / 2;
+  stripe.position.y = -0.028;
+  group.add(body, handle, stripe);
+  group.visible = false;
+  return group;
+}
+
+function ivoryMaterial() {
+  const material = new THREE.MeshStandardMaterial({
+    color: IVORY,
+    roughness: 0.6,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+  material.userData.faultMask = new Float32Array(64);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uFaultMask = { value: material.userData.faultMask };
+    shader.uniforms.uFaultOn = { value: 0 };
+    material.userData.shader = shader;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform float uFaultMask[64];
+        varying float vFault;`,
+      )
+      .replace(
+        "#include <skinning_vertex>",
+        `#include <skinning_vertex>
+        vFault = 0.0;
+        vFault += uFaultMask[int(skinIndex.x)] * skinWeight.x;
+        vFault += uFaultMask[int(skinIndex.y)] * skinWeight.y;
+        vFault += uFaultMask[int(skinIndex.z)] * skinWeight.z;
+        vFault += uFaultMask[int(skinIndex.w)] * skinWeight.w;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform float uFaultOn;
+        varying float vFault;`,
+      )
+      .replace(
+        "#include <dithering_fragment>",
+        `float fault = clamp(vFault, 0.0, 1.0) * uFaultOn;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.18, 0.23), fault * 0.55);
+        gl_FragColor.rgb += vec3(0.55, 0.04, 0.06) * fault * 0.28;
+        #include <dithering_fragment>`,
+      );
+  };
+  material.customProgramCacheKey = () => "ivory-skeleton-fault";
+  return material;
+}
+
+function captureRest(root) {
+  const rest = [];
+  root.traverse((node) => {
+    if (!node.isBone) return;
+    rest.push({
+      bone: node,
+      quaternion: node.quaternion.clone(),
+      position: node.position.clone(),
+    });
+  });
+  return rest;
+}
+
+function applyRest(rest) {
+  for (const item of rest) {
+    item.bone.quaternion.copy(item.quaternion);
+    item.bone.position.copy(item.position);
+  }
+}
+
+function boneMap(root) {
+  const bones = {};
+  root.traverse((node) => {
+    if (node.isBone && node.name) bones[node.name] = node;
+  });
+  return bones;
+}
+
+const _bonePos = new THREE.Vector3();
+const _childPos = new THREE.Vector3();
+const _from = new THREE.Vector3();
+const _to = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _worldQuat = new THREE.Quaternion();
+const _parentQuat = new THREE.Quaternion();
+
+function aimBone(bone, child, target) {
+  if (!bone || !child || !target) return;
+  bone.updateWorldMatrix(true, true);
+  bone.getWorldPosition(_bonePos);
+  child.getWorldPosition(_childPos);
+  _from.copy(_childPos).sub(_bonePos);
+  _to.copy(target).sub(_bonePos);
+  if (_from.lengthSq() < 1e-10 || _to.lengthSq() < 1e-10) return;
+  _from.normalize();
+  _to.normalize();
+  _quat.setFromUnitVectors(_from, _to);
+  bone.getWorldQuaternion(_worldQuat);
+  _worldQuat.premultiply(_quat);
+  if (bone.parent) {
+    bone.parent.getWorldQuaternion(_parentQuat).invert();
+    bone.quaternion.copy(_parentQuat.multiply(_worldQuat));
+  } else {
+    bone.quaternion.copy(_worldQuat);
+  }
+  bone.updateWorldMatrix(false, true);
+}
+
+function midpoint(a, b, out = new THREE.Vector3()) {
+  if (a && b) return out.copy(a).add(b).multiplyScalar(0.5);
+  if (a) return out.copy(a);
+  if (b) return out.copy(b);
+  return null;
+}
+
+function landmarkPoint(landmark, options) {
+  if (!landmark || vis(landmark) < (options.minVis ?? 0.25)) return null;
+  const width = options.width || 1;
+  const height = options.height || 1;
+  const x = (options.mirror ? 1 - landmark.x : landmark.x) * width;
+  const y = (options.yDown === false ? landmark.y : 1 - landmark.y) * height;
+  const z = (landmark.z || 0) * height;
+  return new THREE.Vector3(x, y, z);
+}
+
+function buildTargets(landmarks, worldLandmarks, options) {
+  const src = landmarks;
+  const point = (i) => landmarkPoint(src[i], options);
+  const world = (i) => {
+    const lm = worldLandmarks && worldLandmarks[i];
+    if (!lm) return null;
+    return new THREE.Vector3(options.mirror ? -lm.x : lm.x, -(lm.y || 0), -(lm.z || 0));
+  };
+  const targets = {
+    nose: point(0),
+    lEar: point(7),
+    rEar: point(8),
+    lShoulder: point(11),
+    rShoulder: point(12),
+    lElbow: point(13),
+    rElbow: point(14),
+    lWrist: point(15),
+    rWrist: point(16),
+    lHip: point(23),
+    rHip: point(24),
+    lKnee: point(25),
+    rKnee: point(26),
+    lAnkle: point(27),
+    rAnkle: point(28),
+    lFoot: point(31) || point(29),
+    rFoot: point(32) || point(30),
+  };
+  if (worldLandmarks && worldLandmarks.length >= 29) {
+    const wHip = midpoint(world(23), world(24));
+    const sHip = midpoint(targets.lHip, targets.rHip);
+    if (wHip && sHip) {
+      const lift = (screen, worldPt) => {
+        if (!screen || !worldPt) return screen;
+        screen.z = (worldPt.z - wHip.z) * (options.depthScale || 1);
+        return screen;
+      };
+      lift(targets.nose, world(0));
+      lift(targets.lShoulder, world(11));
+      lift(targets.rShoulder, world(12));
+      lift(targets.lElbow, world(13));
+      lift(targets.rElbow, world(14));
+      lift(targets.lWrist, world(15));
+      lift(targets.rWrist, world(16));
+      lift(targets.lHip, world(23));
+      lift(targets.rHip, world(24));
+      lift(targets.lKnee, world(25));
+      lift(targets.rKnee, world(26));
+      lift(targets.lAnkle, world(27));
+      lift(targets.rAnkle, world(28));
+    }
+  } else {
+    const sideZ = (options.sideZ ?? 0.045) * (options.height || 1);
+    const assignZ = (pt, z) => {
+      if (pt) pt.z = z;
+    };
+    assignZ(targets.lEar, sideZ);
+    assignZ(targets.rEar, -sideZ);
+    assignZ(targets.lShoulder, sideZ);
+    assignZ(targets.rShoulder, -sideZ);
+    assignZ(targets.lElbow, sideZ * 1.05);
+    assignZ(targets.rElbow, -sideZ * 1.05);
+    assignZ(targets.lWrist, sideZ * 1.1);
+    assignZ(targets.rWrist, -sideZ * 1.1);
+    assignZ(targets.lHip, sideZ * 0.7);
+    assignZ(targets.rHip, -sideZ * 0.7);
+    assignZ(targets.lKnee, sideZ * 0.75);
+    assignZ(targets.rKnee, -sideZ * 0.75);
+    assignZ(targets.lAnkle, sideZ * 0.7);
+    assignZ(targets.rAnkle, -sideZ * 0.7);
+    assignZ(targets.lFoot, sideZ * 0.7);
+    assignZ(targets.rFoot, -sideZ * 0.7);
+  }
+  targets.hip = midpoint(targets.lHip, targets.rHip);
+  targets.shoulder = midpoint(targets.lShoulder, targets.rShoulder);
+  targets.ear = midpoint(targets.lEar, targets.rEar) || targets.nose;
+  return targets;
+}
+
+function recenterHips(view) {
+  view.root.updateWorldMatrix(true, true);
+  const hip = view.bones.hips.getWorldPosition(new THREE.Vector3());
+  view.root.position.sub(hip);
+  view.root.updateWorldMatrix(true, true);
+}
+
+function rotateRootToward(root, fromDir, toDir) {
+  if (fromDir.lengthSq() < 1e-8 || toDir.lengthSq() < 1e-8) return;
+  const q = new THREE.Quaternion().setFromUnitVectors(fromDir.clone().normalize(), toDir.clone().normalize());
+  root.quaternion.premultiply(q);
+  root.updateWorldMatrix(true, true);
+}
+
+function poseSkeleton(view, targets, fault) {
+  const { bones, rest, root } = view;
+  applyRest(rest);
+  root.position.set(0, 0, 0);
+  root.quaternion.identity();
+  root.scale.set(1, 1, 1);
+  root.updateWorldMatrix(true, true);
+
+  if (!targets.hip || !targets.shoulder) return false;
+
+  const restHip = bones.hips.getWorldPosition(new THREE.Vector3());
+  const restShoulder = midpoint(
+    bones.upperarm_L.getWorldPosition(new THREE.Vector3()),
+    bones.upperarm_R.getWorldPosition(new THREE.Vector3()),
+  );
+  const restSpan = restHip.distanceTo(restShoulder) || 0.5;
+  const targetSpan = targets.hip.distanceTo(targets.shoulder) || restSpan;
+  const scale = restSpan / targetSpan;
+
+  const scaled = {};
+  for (const [key, value] of Object.entries(targets)) {
+    if (value && value.isVector3) {
+      scaled[key] = value.clone().sub(targets.hip).multiplyScalar(scale);
+    }
+  }
+
+  const hipWorld = bones.hips.getWorldPosition(new THREE.Vector3());
+  root.position.copy(hipWorld).multiplyScalar(-1);
+  root.updateWorldMatrix(true, true);
+
+  const restUp = restShoulder.clone().sub(restHip).normalize();
+  const targetUp = scaled.shoulder.clone().normalize();
+  rotateRootToward(root, restUp, targetUp);
+  recenterHips(view);
+
+  if (scaled.lHip && scaled.rHip) {
+    const restRight = bones.thigh_R.getWorldPosition(new THREE.Vector3())
+      .sub(bones.thigh_L.getWorldPosition(new THREE.Vector3()));
+    const targetRight = scaled.rHip.clone().sub(scaled.lHip);
+    const axis = targetUp.clone().normalize();
+    restRight.addScaledVector(axis, -restRight.dot(axis));
+    targetRight.addScaledVector(axis, -targetRight.dot(axis));
+    if (restRight.lengthSq() > 1e-6 && targetRight.lengthSq() > 1e-6) {
+      rotateRootToward(root, restRight, targetRight);
+      recenterHips(view);
+    }
+  }
+
+  if (fault === "spine") {
+    bones.spine.rotateX(0.18);
+    bones.spine1.rotateX(0.16);
+    bones.chest.rotateX(0.1);
+    root.updateWorldMatrix(true, true);
+  }
+
+  const headTarget = scaled.nose || scaled.ear;
+  if (headTarget) {
+    aimBone(bones.neck, bones.head, headTarget);
+    if (bones.jaw) aimBone(bones.head, bones.jaw, headTarget.clone().add(new THREE.Vector3(0, -0.04 * restSpan, 0.06 * restSpan)));
+  }
+
+  if (scaled.lElbow) aimBone(bones.upperarm_L, bones.forearm_L, scaled.lElbow);
+  if (scaled.lWrist) aimBone(bones.forearm_L, bones.hand_L, scaled.lWrist);
+  if (scaled.rElbow) aimBone(bones.upperarm_R, bones.forearm_R, scaled.rElbow);
+  if (scaled.rWrist) aimBone(bones.forearm_R, bones.hand_R, scaled.rWrist);
+  if (scaled.lWrist && scaled.lElbow) {
+    const tip = scaled.lWrist.clone().add(scaled.lWrist.clone().sub(scaled.lElbow).multiplyScalar(0.28));
+    aimBone(bones.hand_L, bones.middle_01_L, tip);
+  }
+  if (scaled.rWrist && scaled.rElbow) {
+    const tip = scaled.rWrist.clone().add(scaled.rWrist.clone().sub(scaled.rElbow).multiplyScalar(0.28));
+    aimBone(bones.hand_R, bones.middle_01_R, tip);
+  }
+
+  if (scaled.lKnee) aimBone(bones.thigh_L, bones.calf_L, scaled.lKnee);
+  if (scaled.lAnkle) aimBone(bones.calf_L, bones.foot_L, scaled.lAnkle);
+  if (scaled.lFoot) aimBone(bones.foot_L, bones.toe_L, scaled.lFoot);
+  if (scaled.rKnee) aimBone(bones.thigh_R, bones.calf_R, scaled.rKnee);
+  if (scaled.rAnkle) aimBone(bones.calf_R, bones.foot_R, scaled.rAnkle);
+  if (scaled.rFoot) aimBone(bones.foot_R, bones.toe_R, scaled.rFoot);
+
+  root.updateWorldMatrix(true, true);
+  view.lastTargets = scaled;
+  return true;
+}
+
+function boneWorldBox(view) {
+  const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  const point = new THREE.Vector3();
+  view.root.updateWorldMatrix(true, true);
+  const consider = (object) => {
+    object.getWorldPosition(point);
+    bounds.minX = Math.min(bounds.minX, point.x);
+    bounds.maxX = Math.max(bounds.maxX, point.x);
+    bounds.minY = Math.min(bounds.minY, point.y);
+    bounds.maxY = Math.max(bounds.maxY, point.y);
+  };
+  const keep = ["hips", "spine", "spine1", "chest", "neck", "head", "upperarm_L", "upperarm_R", "forearm_L", "forearm_R", "hand_L", "hand_R", "thigh_L", "thigh_R", "calf_L", "calf_R", "foot_L", "foot_R", "toe_L", "toe_R"];
+  for (const name of keep) if (view.bones[name]) consider(view.bones[name]);
+  bounds.width = Math.max(0.05, bounds.maxX - bounds.minX);
+  bounds.height = Math.max(0.05, bounds.maxY - bounds.minY);
+  bounds.cx = (bounds.minX + bounds.maxX) / 2;
+  bounds.cy = (bounds.minY + bounds.maxY) / 2;
+  return bounds;
+}
+
+function fitDemoSimple(view, width, height) {
+  const { root } = view;
+  root.scale.setScalar(1);
+  root.position.set(0, 0, 0);
+  root.updateWorldMatrix(true, true);
+  const box = boneWorldBox(view);
+  const scale = Math.min((width * 0.72) / box.width, (height * 0.86) / box.height);
+  root.scale.setScalar(scale);
+  root.position.set(-box.cx * scale, -box.cy * scale, 0);
+  root.updateWorldMatrix(true, true);
+  view.halo.position.set(0, 0, -1.4);
+  view.halo.scale.set(box.width * scale * 1.35, box.height * scale * 1.2, 1);
+}
+
+function fitToCanvas(view, landmarks, options) {
+  const { camera, root, canvas } = view;
+  const width = Math.max(1, canvas.clientWidth || canvas.width || 1);
+  const height = Math.max(1, canvas.clientHeight || canvas.height || 1);
+  camera.left = -width / 2;
+  camera.right = width / 2;
+  camera.top = height / 2;
+  camera.bottom = -height / 2;
+  camera.near = -4000;
+  camera.far = 4000;
+  camera.position.set(0, 0, 12);
+  camera.rotation.set(0, 0, 0);
+  camera.up.set(0, 1, 0);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+
+  if (options.mode !== "live") {
+    view.root.rotateY(Math.PI / 2);
+    fitDemoSimple(view, width, height);
+    return;
+  }
+
+  const box = options.box;
+  const screenHip = (() => {
+    const l = landmarks[23];
+    const r = landmarks[24];
+    if (!l || !r || !box) return null;
+    const lx = options.mirror ? 1 - l.x : l.x;
+    const rx = options.mirror ? 1 - r.x : r.x;
+    return {
+      x: box.x + ((lx + rx) / 2) * box.w - width / 2,
+      y: height / 2 - (box.y + ((l.y + r.y) / 2) * box.h),
+    };
+  })();
+  const screenShoulder = (() => {
+    const l = landmarks[11];
+    const r = landmarks[12];
+    if (!l || !r || !box) return null;
+    const lx = options.mirror ? 1 - l.x : l.x;
+    const rx = options.mirror ? 1 - r.x : r.x;
+    return {
+      x: box.x + ((lx + rx) / 2) * box.w - width / 2,
+      y: height / 2 - (box.y + ((l.y + r.y) / 2) * box.h),
+    };
+  })();
+
+  root.updateWorldMatrix(true, true);
+  const hip = view.bones.hips.getWorldPosition(new THREE.Vector3());
+  const shoulder = midpoint(
+    view.bones.upperarm_L.getWorldPosition(new THREE.Vector3()),
+    view.bones.upperarm_R.getWorldPosition(new THREE.Vector3()),
+  );
+  const currentSpan = Math.max(0.05, hip.distanceTo(shoulder));
+
+  let targetSpan = height * 0.22;
+  let targetHip = { x: 0, y: -height * 0.06 };
+  if (screenHip && screenShoulder) {
+    targetSpan = Math.max(24, Math.hypot(screenShoulder.x - screenHip.x, screenShoulder.y - screenHip.y));
+    targetHip = screenHip;
+  } else if (options.mode !== "live") {
+    targetSpan = height * 0.24;
+    targetHip = { x: 0, y: -height * 0.08 };
+  }
+
+  const scale = targetSpan / currentSpan;
+  root.scale.setScalar(scale);
+  root.updateWorldMatrix(true, true);
+  const hipAfter = view.bones.hips.getWorldPosition(new THREE.Vector3());
+  root.position.x += targetHip.x - hipAfter.x;
+  root.position.y += targetHip.y - hipAfter.y;
+  root.updateWorldMatrix(true, true);
+
+  view.halo.position.set(targetHip.x, targetHip.y + targetSpan * 0.7, -0.4);
+  view.halo.scale.set(targetSpan * 3.4, targetSpan * 4.6, 1);
+}
+
+function placeKettlebell(view, exerciseId) {
+  const bell = view.kettlebell;
+  const show = BELL_EXERCISES.has(exerciseId);
+  bell.visible = show;
+  if (!show) return;
+  const left = view.bones.hand_L.getWorldPosition(new THREE.Vector3());
+  const right = view.bones.hand_R.getWorldPosition(new THREE.Vector3());
+  const mid = left.add(right).multiplyScalar(0.5);
+  const scale = view.root.scale.x || 1;
+  bell.position.copy(mid);
+  bell.position.y -= 0.16 * scale;
+  bell.scale.setScalar(scale);
+}
+
+function applyFormLighting(view, tone, fault) {
+  const bad = tone === "bad";
+  view.rim.color.setHex(bad ? BAD_RIM : GOOD_RIM);
+  view.rim.intensity = bad ? 1.35 : 1.45;
+  view.fill.color.setHex(0xfff4e4);
+  view.key.color.setHex(0xffe2b8);
+  view.halo.material.color.setHex(bad ? BAD_RIM : GOOD_RIM);
+  view.halo.material.opacity = bad ? 0.7 : 0.42;
+  const mask = view.material.userData.faultMask;
+  mask.fill(0);
+  if (bad) {
+    const names = FAULT_BONES[fault] || FAULT_BONES.spine;
+    const bones = view.skinned.skeleton.bones;
+    bones.forEach((bone, index) => {
+      if (names.includes(bone.name) && index < mask.length) mask[index] = 1;
+    });
+  }
+  const shader = view.material.userData.shader;
+  if (shader) {
+    shader.uniforms.uFaultOn.value = bad ? 1 : 0;
+    shader.uniforms.uFaultMask.value = mask;
+  }
+}
+
+function resizeView(view) {
+  const canvas = view.canvas;
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.max(1, Math.round(rect.width * dpr));
+  const height = Math.max(1, Math.round(rect.height * dpr));
+  if (canvas.width !== width || canvas.height !== height) {
+    view.renderer.setPixelRatio(dpr);
+    view.renderer.setSize(rect.width, rect.height, false);
+  }
+}
+
+export function createSkeletonView(canvas) {
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    alpha: true,
+    antialias: true,
+    premultipliedAlpha: false,
+    powerPreference: "high-performance",
+  });
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.18;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -20, 20);
+  const hemi = new THREE.HemisphereLight(0xfff1d6, 0x1a1f27, 0.62);
+  const key = new THREE.DirectionalLight(0xffe2b8, 1.85);
+  key.position.set(1.4, 2.2, 2.4);
+  const rim = new THREE.DirectionalLight(GOOD_RIM, 1.25);
+  rim.position.set(-2.1, 1.3, -1.8);
+  const fill = new THREE.DirectionalLight(0xfff6ea, 0.38);
+  fill.position.set(-1.1, 0.4, 1.8);
+  scene.add(hemi, key, rim, fill);
+
+  const halo = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({
+      map: makeHaloTexture(),
+      color: GOOD_RIM,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  scene.add(halo);
+
+  const kettlebell = makeKettlebell();
+  scene.add(kettlebell);
+
+  const view = {
+    canvas,
+    renderer,
+    scene,
+    camera,
+    rim,
+    fill,
+    key,
+    halo,
+    kettlebell,
+    ready: false,
+    failed: false,
+    root: null,
+    bones: null,
+    rest: null,
+    material: null,
+    skinned: null,
+    disposed: false,
+  };
+
+  loadAsset()
+    .then((gltf) => {
+      if (view.disposed) return;
+      const root = cloneSkinned(gltf.scene);
+      const material = ivoryMaterial();
+      let skinned = null;
+      root.traverse((node) => {
+        if (node.isMesh) {
+          node.material = material;
+          node.frustumCulled = false;
+          node.castShadow = false;
+          node.receiveShadow = false;
+          if (node.isSkinnedMesh) skinned = node;
+        }
+      });
+      const pivot = new THREE.Group();
+      pivot.add(root);
+      view.model = root;
+      view.root = pivot;
+      view.material = material;
+      view.skinned = skinned;
+      view.bones = boneMap(root);
+      view.rest = captureRest(root);
+      scene.add(pivot);
+      view.ready = true;
+    })
+    .catch((error) => {
+      view.failed = true;
+      console.error("skeleton load failed", error);
+    });
+
+  view.render = (options = {}) => {
+    if (view.disposed) return;
+    resizeView(view);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    if (!view.ready || !view.root) {
+      renderer.render(scene, camera);
+      return;
+    }
+    const poseFrame = options.poseFrame;
+    let landmarks = poseFrame && poseFrame.landmarks;
+    let yDown = true;
+    if ((!landmarks || !landmarks.length) && poseFrame && poseFrame.demoJoints) {
+      landmarks = landmarksFromDemoJoints(poseFrame.demoJoints);
+      yDown = true;
+    }
+    if (!landmarks) {
+      view.root.visible = false;
+      view.kettlebell.visible = false;
+      renderer.render(scene, camera);
+      return;
+    }
+    view.root.visible = true;
+    const mirror = !!options.mirror;
+    const targets = buildTargets(landmarks, poseFrame && poseFrame.worldLandmarks, {
+      mirror,
+      yDown,
+      width: view.canvas.clientWidth || 1,
+      height: view.canvas.clientHeight || 1,
+      minVis: options.mode === "live" ? 0.3 : 0.15,
+      depthScale: options.mode === "live" ? 0.55 : 1,
+      sideZ: 0.045,
+    });
+    const posed = poseSkeleton(view, targets, options.tone === "bad" ? options.fault : null);
+    if (!posed) {
+      view.root.visible = false;
+      renderer.render(scene, camera);
+      return;
+    }
+    fitToCanvas(view, landmarks, options);
+    applyFormLighting(view, options.tone === "bad" ? "bad" : "good", options.fault);
+    placeKettlebell(view, options.exerciseId);
+    renderer.render(scene, camera);
+  };
+
+  view.dispose = () => {
+    view.disposed = true;
+    renderer.dispose();
+    view.material?.dispose();
+    halo.material.map?.dispose();
+    halo.material.dispose();
+    halo.geometry.dispose();
+  };
+
+  return view;
+}
+
+export function skeletonAssetReady() {
+  return !!assetPromise;
 }

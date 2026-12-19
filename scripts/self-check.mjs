@@ -293,7 +293,7 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.2.0" && CACHE_NAME === "kb-coach-v4" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
+check("version", VERSION === "1.3.0" && CACHE_NAME === "kb-coach-v5" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
@@ -316,7 +316,12 @@ check("no silent demo", !mainJs.includes('session.input = "demo";\n    showToast
 check("honest status", mainJs.includes("Camera live · Step into view") && mainJs.includes("Body locked") && mainJs.includes("Loading tracker…") && mainJs.includes("Demo mode") && mainJs.includes("Body locked — raise a hand to start"));
 check("expand stage", css.includes(".live-grid.is-expanded") && mainJs.includes("peekGuide") && mainJs.includes("form-dots"));
 check("sw update", sw.includes("skipWaiting") && sw.includes("clients.claim") && sw.includes("networkFirst") && sw.includes(".mp3") && mainJs.includes("controllerchange") && mainJs.includes("reg.update"));
-check("skeleton asset", fs.existsSync(path.join(root, "js/skeleton.js")) && fs.readFileSync(path.join(root, "js/skeleton.js"), "utf8").includes("drawAnatomicalSkeleton"));
+const skeletonJs = fs.readFileSync(path.join(root, "js/skeleton.js"), "utf8");
+const glbPath = path.join(root, "assets/models/ivory-skeleton.glb");
+check("skeleton asset", fs.existsSync(path.join(root, "js/skeleton.js")) && skeletonJs.includes("createSkeletonView") && skeletonJs.includes("ivory-skeleton.glb") && skeletonJs.includes("MeshStandardMaterial") && !skeletonJs.includes("drawAnatomicalSkeleton"));
+check("three vendor", ["vendor/three.module.js", "vendor/three.core.js", "vendor/addons/loaders/GLTFLoader.js", "vendor/addons/utils/BufferGeometryUtils.js", "vendor/addons/utils/SkeletonUtils.js"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./vendor/three.module.js") && sw.includes("./assets/models/ivory-skeleton.glb"));
+check("skeleton glb", fs.existsSync(glbPath) && fs.statSync(glbPath).size > 200000 && fs.statSync(glbPath).size < 4 * 1024 * 1024);
+check("world landmarks", poseJs.includes("worldLandmarks") && mainJs.includes("createSkeletonView"));
 
 console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
 process.exit(failed ? 1 : 0);

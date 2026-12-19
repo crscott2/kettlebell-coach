@@ -10,7 +10,7 @@ From this folder:
 python3 -m http.server 4173
 ```
 
-Open `http://localhost:4173`. On a phone, add it to the Home Screen once so Safari’s bars stay hidden, rotate sideways, and turn on **Full-Screen TV** in Camera Setup before you mirror to Apple TV. Prop it 6–8 ft away in side view. **Start Workout** uses the live camera by default. Demo Mode is opt-in from the camera card. The screen stays awake during a workout.
+Open `http://localhost:4173`. On a phone, add it to the Home Screen once so Safari’s bars stay hidden, rotate sideways, and turn on **Full-Screen TV** in Camera Setup before you mirror to Apple TV. Prop it 6–8 ft away in side view. **Start Workout** uses the live camera by default. Demo Mode is opt-in from the camera card. The live stage and How to do it guide draw a local Three.js ivory anatomical skeleton. The screen stays awake during a workout.
 
 GitHub Pages: serve the repository root. A `.nojekyll` file is included. Paths are relative, so a project site works as well as a root site.
 

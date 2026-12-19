@@ -1,0 +1,6 @@
+ivory-skeleton.glb
+Source: Walking Skeleton by tevy.dev
+https://tevy.dev/models/skeleton
+Pinned file: https://tevy.dev/models/skeleton/v1/lod0.glb
+License: CC0 1.0 Universal (public domain)
+The bundled GLB is a decompressed, texture-stripped derivative so the PWA can load it offline without meshopt or KTX2 decoders. Bone mesh, skin weights, and joint hierarchy are unchanged.
