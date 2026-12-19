@@ -60,6 +60,7 @@ export class AudioEngine {
     this.voice = null;
     this.unlocked = false;
     this.playToken = 0;
+    this.seqToken = 0;
     this.silentUrl = clipUrl("silent.wav");
   }
 
@@ -143,7 +144,7 @@ export class AudioEngine {
     const keepGoing = this.speaking && audio.src && !audio.src.endsWith("silent.wav") && !audio.paused;
     if (keepGoing) return;
     const previousVolume = audio.volume;
-    audio.volume = 0.01;
+    audio.volume = 0;
     try {
       audio.src = this.silentUrl;
       const pending = audio.play();
@@ -213,7 +214,7 @@ export class AudioEngine {
     else tone(740, 0.06, "sine", now, 0.045);
   }
 
-  stopSpeech() {
+  haltPlayback() {
     this.playToken += 1;
     if (this.player) {
       this.player.pause();
@@ -225,6 +226,58 @@ export class AudioEngine {
     }
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     this.speaking = false;
+  }
+
+  stopSpeech() {
+    this.seqToken += 1;
+    this.haltPlayback();
+  }
+
+  clipById(id) {
+    if (!id || !this.manifest || !this.manifest.categories) return null;
+    for (const items of Object.values(this.manifest.categories)) {
+      const found = (items || []).find((item) => item && item.id === id);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  waitUntilIdle(token, timeoutMs = 12000) {
+    const started = Date.now();
+    return new Promise((resolve) => {
+      const tick = () => {
+        if (token !== this.playToken) {
+          resolve(false);
+          return;
+        }
+        if (!this.speaking) {
+          resolve(true);
+          return;
+        }
+        if (Date.now() - started > timeoutMs) {
+          this.speaking = false;
+          resolve(true);
+          return;
+        }
+        setTimeout(tick, 40);
+      };
+      tick();
+    });
+  }
+
+  async playSequence(steps) {
+    this.stopSpeech();
+    const seq = this.seqToken;
+    for (const step of steps || []) {
+      if (seq !== this.seqToken) return;
+      const clip = step && step.id ? this.clipById(step.id) : null;
+      if (clip && clip.file) this.playClip(clip, { preempt: true });
+      else if (clip && clip.text) this.speakText(clip.text, { preempt: true });
+      else if (step && step.text) this.speakText(step.text, { preempt: true });
+      else continue;
+      const token = this.playToken;
+      await this.waitUntilIdle(token);
+    }
   }
 
   poolItems(category, filter) {
@@ -246,7 +299,7 @@ export class AudioEngine {
     if (!text) return;
     if (this.speaking && !preempt) return;
     if (!window.speechSynthesis) return;
-    this.stopSpeech();
+    this.haltPlayback();
     try {
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = 1.04;
@@ -300,7 +353,7 @@ export class AudioEngine {
     if (!clip) return;
     if (this.speaking && !preempt) return;
     if (clip.file) {
-      this.stopSpeech();
+      this.haltPlayback();
       const token = this.playToken;
       const audio = this.ensurePlayer();
       const url = clipUrl(clip.file);

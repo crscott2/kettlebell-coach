@@ -327,7 +327,7 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.3.5" && CACHE_NAME === "kb-coach-v10" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/overlay.js") && !sw.includes("kb-coach-v9") && !sw.includes("kb-coach-v8") && !sw.includes("kb-coach-v7") && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !/"kb-coach-v1"/.test(sw));
+check("version", VERSION === "1.3.6" && CACHE_NAME === "kb-coach-v11" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/overlay.js") && !sw.includes("kb-coach-v10") && !sw.includes("kb-coach-v9") && !sw.includes("kb-coach-v8") && !sw.includes("kb-coach-v7") && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
@@ -354,7 +354,7 @@ check("honest status", mainJs.includes("Camera live · Step into view") && mainJ
 check("hands free", mainJs.includes("Raise a hand to continue") && mainJs.includes("Skip calibration") && mainJs.includes("Calibrated!"));
 check("live do now", mainJs.includes("DO NOW") && css.includes(".do-now") && css.includes(".hand-ring") && css.includes("#10b981"));
 check("warmup blocks", EXERCISES.swing.doNow.includes("Hike bell") && EXERCISES.squat.doNow.includes("Hold bell at chest"));
-check("expand stage", css.includes(".live-grid.is-expanded") && mainJs.includes("peekGuide") && mainJs.includes("form-dots"));
+check("expand stage", css.includes(".panel-skel") && mainJs.includes("panel-skel") && mainJs.includes("form-dots") && mainJs.includes("startPanelAnim"));
 check("sw update", sw.includes("skipWaiting") && sw.includes("clients.claim") && sw.includes("networkFirst") && sw.includes(".mp3") && mainJs.includes("controllerchange") && mainJs.includes("reg.update"));
 const skeletonJs = fs.readFileSync(path.join(root, "js/skeleton.js"), "utf8");
 const glbPath = path.join(root, "assets/models/ivory-skeleton.glb");
@@ -365,10 +365,12 @@ check("world landmarks", poseJs.includes("worldLandmarks") && mainJs.includes("c
 check("planted feet and grip", skeletonJs.includes("flattenPlantedFeet") && skeletonJs.includes("poseHands") && skeletonJs.includes("anchorFeetToFloor") && skeletonJs.includes("thumb_01_") && mainJs.includes("skeletonGrip"));
 const overlayJs = fs.readFileSync(path.join(root, "js/overlay.js"), "utf8");
 const audioJs = fs.readFileSync(path.join(root, "js/audio.js"), "utf8");
-check("live overlay", overlayJs.includes("videoFitBox") && overlayJs.includes("#FF2E3B") && overlayJs.includes("cover") && mainJs.includes("drawPoseOverlay") && mainJs.includes("drawLiveOverlay") && css.includes("object-fit: cover") && css.includes("opacity: 1"));
+check("live overlay", overlayJs.includes("videoFitBox") && overlayJs.includes("#FF2E3B") && overlayJs.includes("#D5DDE6") && overlayJs.includes("cover") && mainJs.includes("drawPoseOverlay") && mainJs.includes("drawLiveOverlay") && mainJs.includes("overlayTone") && css.includes("object-fit: cover") && css.includes("opacity: 1"));
 check("demo skeleton only", mainJs.includes("drawDemoSkeleton") && mainJs.includes("skel-draw") && mainJs.includes("How to do it"));
-check("topbar hit targets", css.includes("z-index: 40") && css.includes("min-height: 36px") && mainJs.includes("leaveLive") && mainJs.includes("Points"));
-check("ios audio unlock", audioJs.includes("ensurePlayer") && audioJs.includes("silent.wav") && audioJs.includes("playsinline") && audioJs.includes("preview()") && mainJs.includes("Test Voice") && fs.existsSync(path.join(root, "assets/audio/silent.wav")));
+check("topbar hit targets", css.includes("z-index: 60") && css.includes("min-height: 36px") && mainJs.includes("leaveLive") && mainJs.includes("Points") && mainJs.includes("Exit workout"));
+check("ios audio unlock", audioJs.includes("ensurePlayer") && audioJs.includes("silent.wav") && audioJs.includes("playsinline") && audioJs.includes("preview()") && audioJs.includes("playSequence") && mainJs.includes("Test Voice") && fs.existsSync(path.join(root, "assets/audio/silent.wav")));
+check("quiet start", !mainJs.includes('audio.cue("calibrate")') && mainJs.includes("Raise a hand to open How to do it") && mainJs.includes("speakTutorial"));
+check("voice commands", mainJs.includes("SpeechRecognition") && mainJs.includes("webkitSpeechRecognition") && mainJs.includes('"help"') && mainJs.includes('"done"') && css.includes(".voice-hint") && css.includes(".exit-btn"));
 
 console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
 process.exit(failed ? 1 : 0);

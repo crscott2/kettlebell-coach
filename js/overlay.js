@@ -22,6 +22,7 @@ const FAULT_JOINTS = {
 
 const GOOD = "#10B981";
 const BAD = "#FF2E3B";
+const NEUTRAL = "#D5DDE6";
 
 function vis(landmark) {
   if (!landmark) return 0;
@@ -92,7 +93,8 @@ export function drawPoseOverlay(canvas, options = {}) {
   const fit = options.fit || (video ? getComputedStyle(video).objectFit : "cover") || "cover";
   const box = videoFitBox(video && video.videoWidth, video && video.videoHeight, width, height, fit === "contain" ? "contain" : "cover");
   const mirror = !!options.mirror;
-  const badJoints = faultSet(options.checks, options.fault);
+  const tone = options.tone === "good" || options.tone === "bad" ? options.tone : "idle";
+  const badJoints = tone === "bad" ? faultSet(options.checks, options.fault) : new Set();
   const minVis = options.minVis ?? 0.28;
   const points = [];
 
@@ -103,6 +105,12 @@ export function drawPoseOverlay(canvas, options = {}) {
     return { index, ...projected, bad: badJoints.has(index) };
   };
 
+  const strokeFor = (bad) => {
+    if (bad) return { line: "rgba(255, 46, 59, 0.92)", glow: "rgba(255, 46, 59, 0.85)", width: 3.4, blur: 12 };
+    if (tone === "good") return { line: "rgba(16, 185, 129, 0.88)", glow: "rgba(16, 185, 129, 0.7)", width: 2.6, blur: 8 };
+    return { line: "rgba(213, 221, 230, 0.9)", glow: "rgba(213, 221, 230, 0.35)", width: 2.4, blur: 4 };
+  };
+
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   for (const [a, b] of OVERLAY_EDGES) {
@@ -110,13 +118,14 @@ export function drawPoseOverlay(canvas, options = {}) {
     const pb = pointAt(b);
     if (!pa || !pb) continue;
     const bad = pa.bad || pb.bad;
+    const stroke = strokeFor(bad);
     ctx.beginPath();
     ctx.moveTo(pa.x, pa.y);
     ctx.lineTo(pb.x, pb.y);
-    ctx.strokeStyle = bad ? "rgba(255, 46, 59, 0.92)" : "rgba(16, 185, 129, 0.88)";
-    ctx.lineWidth = bad ? 3.4 : 2.6;
-    ctx.shadowColor = bad ? "rgba(255, 46, 59, 0.85)" : "rgba(16, 185, 129, 0.7)";
-    ctx.shadowBlur = bad ? 12 : 8;
+    ctx.strokeStyle = stroke.line;
+    ctx.lineWidth = stroke.width;
+    ctx.shadowColor = stroke.glow;
+    ctx.shadowBlur = stroke.blur;
     ctx.stroke();
   }
 
@@ -126,6 +135,7 @@ export function drawPoseOverlay(canvas, options = {}) {
     if (!point) continue;
     points.push(point);
     const radius = index === 0 ? 6.2 : 5.2;
+    const fill = point.bad ? BAD : tone === "good" ? GOOD : NEUTRAL;
     if (point.bad) {
       ctx.beginPath();
       ctx.arc(point.x, point.y, radius + 7, 0, Math.PI * 2);
@@ -134,20 +144,20 @@ export function drawPoseOverlay(canvas, options = {}) {
     }
     ctx.beginPath();
     ctx.arc(point.x, point.y, radius + 2.4, 0, Math.PI * 2);
-    ctx.fillStyle = point.bad ? "rgba(255, 46, 59, 0.35)" : "rgba(16, 185, 129, 0.28)";
+    ctx.fillStyle = point.bad ? "rgba(255, 46, 59, 0.35)" : tone === "good" ? "rgba(16, 185, 129, 0.28)" : "rgba(213, 221, 230, 0.22)";
     ctx.fill();
     ctx.beginPath();
     ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = point.bad ? BAD : GOOD;
-    ctx.shadowColor = point.bad ? "rgba(255, 46, 59, 0.95)" : "rgba(16, 185, 129, 0.9)";
-    ctx.shadowBlur = 10;
+    ctx.fillStyle = fill;
+    ctx.shadowColor = point.bad ? "rgba(255, 46, 59, 0.95)" : tone === "good" ? "rgba(16, 185, 129, 0.9)" : "rgba(213, 221, 230, 0.55)";
+    ctx.shadowBlur = tone === "idle" && !point.bad ? 6 : 10;
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.beginPath();
     ctx.arc(point.x, point.y, Math.max(1.6, radius - 2.6), 0, Math.PI * 2);
-    ctx.fillStyle = "#F4FFF9";
+    ctx.fillStyle = point.bad || tone === "good" ? "#F4FFF9" : "#F7FAFC";
     ctx.fill();
   }
 
-  return { width, height, box, points, fit, mirror };
+  return { width, height, box, points, fit, mirror, tone };
 }
