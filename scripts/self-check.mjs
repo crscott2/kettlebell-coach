@@ -293,7 +293,7 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.1.1" && CACHE_NAME === "kb-coach-v3" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
+check("version", VERSION === "1.2.0" && CACHE_NAME === "kb-coach-v4" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
@@ -302,13 +302,21 @@ check("standalone landscape", manifestJson.display === "standalone" && manifestJ
 check("ios headers", html.includes('apple-mobile-web-app-capable" content="yes"') && html.includes('apple-mobile-web-app-status-bar-style" content="black-translucent"') && html.includes("viewport-fit=cover"));
 check("tv bleed", css.includes("#090B0F") && css.includes("100dvh") && css.includes("100vw") && css.includes("safe-area-inset-top") && css.includes("overflow: hidden"));
 check("overlay hud", css.includes(".stage.has-overlay") && css.includes("white-space: nowrap") && css.includes("backdrop-filter: blur(14px)") && css.includes(".cue-banner {\n  display: none;"));
-check("tutorials", ["deadlift", "squat", "row", "swing", "march", "gorilla", "halo", "plank"].every((id) => EXERCISES[id].tutorial && EXERCISES[id].tutorial.steps.length === 3 && EXERCISES[id].tutorial.watch) && WARMUP_TUTORIAL.steps.length === 3 && mainJs.includes("How to do it") && mainJs.includes("Got it"));
+check("tutorials", ["deadlift", "squat", "row", "swing", "march", "gorilla", "halo", "plank"].every((id) => EXERCISES[id].tutorial && EXERCISES[id].tutorial.steps.length === 3 && EXERCISES[id].tutorial.watch && EXERCISES[id].howto && EXERCISES[id].howto.length === 3) && WARMUP_TUTORIAL.steps.length === 3 && mainJs.includes("How to do it") && mainJs.includes("Full Guide") && mainJs.includes("Got it"));
 check("wake lock", mainJs.includes("navigator.wakeLock") && mainJs.includes("keep-awake.mp4") && mainJs.includes("Full-Screen TV"));
 check("sw assets", [...sw.matchAll(/"\.\/[^"]+"/g)].every((match) => {
   const rel = match[0].slice(3, -1);
   if (rel === "") return true;
   return fs.existsSync(path.join(root, rel));
 }));
+const poseJs = fs.readFileSync(path.join(root, "js/pose.js"), "utf8");
+const startCameraSrc = poseJs.slice(poseJs.indexOf("async function startCamera"), poseJs.indexOf("async function flipCamera"));
+check("camera first", startCameraSrc.indexOf("requestStream") < startCameraSrc.indexOf("loadLandmarker") && poseJs.includes("getUserMedia") && poseJs.includes("facingMode") && poseJs.includes("vision_bundle.mjs") && poseJs.includes('delegate: "CPU"'));
+check("no silent demo", !mainJs.includes('session.input = "demo";\n    showToast') && mainJs.includes("Try Demo Mode") && mainJs.includes("Enable Camera to Track Your Form"));
+check("honest status", mainJs.includes("Camera live · Step into view") && mainJs.includes("Body locked") && mainJs.includes("Loading tracker…") && mainJs.includes("Demo mode") && mainJs.includes("Body locked — raise a hand to start"));
+check("expand stage", css.includes(".live-grid.is-expanded") && mainJs.includes("peekGuide") && mainJs.includes("form-dots"));
+check("sw update", sw.includes("skipWaiting") && sw.includes("clients.claim") && sw.includes("networkFirst") && sw.includes(".mp3") && mainJs.includes("controllerchange") && mainJs.includes("reg.update"));
+check("skeleton asset", fs.existsSync(path.join(root, "js/skeleton.js")) && fs.readFileSync(path.join(root, "js/skeleton.js"), "utf8").includes("drawAnatomicalSkeleton"));
 
 console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
 process.exit(failed ? 1 : 0);

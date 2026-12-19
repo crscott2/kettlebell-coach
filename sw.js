@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v3. App version v1.1.1. */
-const CACHE = "kb-coach-v3";
+/* KB Coach service worker. Cache name kb-coach-v4. App version v1.2.0. */
+const CACHE = "kb-coach-v4";
 const ASSETS = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const ASSETS = [
   "./js/program.js",
   "./js/audio.js",
   "./js/pose.js",
+  "./js/skeleton.js",
   "./js/sync.js",
   "./js/storage.js",
   "./assets/audio/manifest.json",
@@ -25,6 +26,7 @@ const ASSETS = [
 ];
 
 self.addEventListener("install", (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE).then(async (cache) => {
       const manifestResponse = await fetch("./assets/audio/manifest.json");
@@ -42,7 +44,6 @@ self.addEventListener("install", (event) => {
         if (!response.ok) throw new Error(`Missing ${url}`);
         await cache.put(url, response);
       }));
-      await self.skipWaiting();
     }),
   );
 });
@@ -53,19 +54,59 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function isNavigation(request, url) {
+  return request.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.html") || url.pathname.endsWith("index.html");
+}
+
+function isNetworkFirst(url) {
+  return url.pathname.endsWith(".html")
+    || url.pathname.includes("/js/")
+    || url.pathname.includes("/css/")
+    || url.pathname.endsWith(".js")
+    || url.pathname.endsWith(".css")
+    || url.pathname.endsWith("manifest.json");
+}
+
+function isAudio(url) {
+  return url.pathname.endsWith(".mp3");
+}
+
+async function networkFirst(request) {
+  const cache = await caches.open(CACHE);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) cache.put(request, response.clone());
+    return response;
+  } catch {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    if (request.mode === "navigate") {
+      const fallback = await cache.match("./index.html");
+      if (fallback) return fallback;
+    }
+    throw new Error("offline");
+  }
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response && response.ok) cache.put(request, response.clone());
+  return response;
+}
+
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || event.request.method !== "GET") return;
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        if (response.ok && /\.(css|js|json|svg|png|jpe?g|woff2|html|ico|mp4|mp3)$/.test(url.pathname)) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      }).catch(() => caches.match("./index.html"));
-    }),
-  );
+  if (isAudio(url)) {
+    event.respondWith(cacheFirst(event.request));
+    return;
+  }
+  if (isNavigation(event.request, url) || isNetworkFirst(url)) {
+    event.respondWith(networkFirst(event.request));
+    return;
+  }
+  event.respondWith(cacheFirst(event.request));
 });

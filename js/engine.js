@@ -3,8 +3,8 @@
  * Imported by the app and by scripts/self-check.mjs.
  */
 
-export const VERSION = "1.1.1";
-export const CACHE_NAME = "kb-coach-v3";
+export const VERSION = "1.2.0";
+export const CACHE_NAME = "kb-coach-v4";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -90,6 +90,7 @@ export function freshState(now = new Date()) {
       theme: "emerald",
       tvMode: "auto",
       cameraFacing: "user",
+      cameraFeed: true,
     },
     modifiers: { repDelta: 0, timeDelta: 0, restDelta: 0 },
     logs: [],
@@ -118,6 +119,7 @@ export function normalizeState(raw) {
   if (!["user", "environment"].includes(settings.cameraFacing)) settings.cameraFacing = "user";
   if (!["lb", "kg"].includes(settings.weightUnit)) settings.weightUnit = "lb";
   settings.demo = !!settings.demo;
+  settings.cameraFeed = settings.cameraFeed !== false;
   const weight = Number(settings.weight);
   settings.weight = Number.isFinite(weight) && weight > 0 && weight < 200 ? Math.round(weight * 10) / 10 : null;
   const perWeek = Number(settings.sessionsPerWeek);

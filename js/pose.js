@@ -2,15 +2,18 @@
  * Camera pose loop and demo driver.
  * MediaPipe is loaded only when a real camera session starts.
  * Video never leaves the device.
+ * Camera permission is requested before the tracker loads so iOS Safari
+ * still treats the Start tap as a user gesture.
  */
 
 import { demoPose, poseFromLandmarks } from "./engine.js";
 
 const VISION_VERSION = "0.10.21";
+const VISION_MODULE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}/vision_bundle.mjs`;
 const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}/wasm`;
 const MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 
-export function createPoseController(onFrame) {
+export function createPoseController(onFrame, onStatus) {
   const options = {
     form: "good",
     out: false,
@@ -30,29 +33,58 @@ export function createPoseController(onFrame) {
   let lastEmit = 0;
   let stream = null;
   let usingDemo = true;
+  let facing = "user";
+  let trackerLoading = false;
+  let lastVideoTime = -1;
+  let lastLivePose = null;
   let fpsStamp = performance.now();
   let fpsFrames = 0;
   let fps = 30;
+  let lastStatus = "";
 
   function setOptions(partial) {
     Object.assign(options, partial);
   }
 
+  function snapshotStatus(extra = {}) {
+    const streamActive = !!(stream && stream.getVideoTracks().some((track) => track.readyState === "live"));
+    return {
+      usingDemo,
+      streamActive,
+      trackerLoading,
+      trackerReady: !!landmarker,
+      facing,
+      videoReady: !!(video && video.readyState >= 2),
+      ...extra,
+    };
+  }
+
+  function emitStatus(extra = {}) {
+    if (typeof onStatus !== "function") return;
+    const status = snapshotStatus(extra);
+    const key = JSON.stringify(status);
+    if (key === lastStatus) return;
+    lastStatus = key;
+    onStatus(status);
+  }
+
   async function loadLandmarker() {
     if (landmarker) return landmarker;
+    trackerLoading = true;
+    emitStatus();
     let visionModule;
     try {
-      visionModule = await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}`);
+      visionModule = await import(VISION_MODULE);
     } catch (error) {
-      const wrapped = new Error("Pose tracker failed to load. Practice mode is available.");
+      trackerLoading = false;
+      emitStatus();
+      const wrapped = new Error("Body tracker failed to load. Check your connection and try again.");
       wrapped.cause = error;
       throw wrapped;
     }
     const { FilesetResolver, PoseLandmarker } = visionModule;
     const files = await FilesetResolver.forVisionTasks(WASM);
-    const base = {
-      modelAssetPath: MODEL,
-    };
+    const base = { modelAssetPath: MODEL };
     try {
       landmarker = await PoseLandmarker.createFromOptions(files, {
         baseOptions: { ...base, delegate: "GPU" },
@@ -66,31 +98,101 @@ export function createPoseController(onFrame) {
         numPoses: 1,
       });
     }
+    trackerLoading = false;
+    emitStatus();
     return landmarker;
   }
 
-  async function startCamera(videoEl, facing = "user") {
-    stopTracks();
-    video = videoEl;
-    usingDemo = false;
-    await loadLandmarker();
-    stream = await navigator.mediaDevices.getUserMedia({
+  async function requestStream(nextFacing) {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      const error = new Error("Camera API unavailable");
+      error.name = "NotFoundError";
+      throw error;
+    }
+    const preferred = {
       audio: false,
       video: {
-        facingMode: facing,
+        facingMode: nextFacing,
         width: { ideal: 1280 },
         height: { ideal: 720 },
-        frameRate: { ideal: 30 },
       },
-    });
-    video.srcObject = stream;
+    };
+    try {
+      return await navigator.mediaDevices.getUserMedia(preferred);
+    } catch (error) {
+      if (error && (error.name === "OverconstrainedError" || error.name === "NotFoundError" || error.name === "ConstraintNotSatisfiedError")) {
+        return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      throw error;
+    }
+  }
+
+  function attachVideo(videoEl, mediaStream) {
+    video = videoEl;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.setAttribute("muted", "");
+    video.setAttribute("autoplay", "");
     video.muted = true;
     video.playsInline = true;
-    video.setAttribute("playsinline", "");
-    await video.play();
+    video.autoplay = true;
+    video.srcObject = mediaStream;
+  }
+
+  async function playVideo() {
+    if (!video) return;
+    const pending = video.play();
+    if (pending && typeof pending.then === "function") await pending;
+    if (video.readyState >= 2) return;
+    await new Promise((resolve, reject) => {
+      const started = performance.now();
+      const tick = () => {
+        if (!video) {
+          reject(new Error("Camera preview closed"));
+          return;
+        }
+        if (video.readyState >= 2) {
+          resolve();
+          return;
+        }
+        if (performance.now() - started > 4000) {
+          resolve();
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      tick();
+    });
+  }
+
+  async function startCamera(videoEl, nextFacing = "user") {
+    stopTracks();
+    usingDemo = false;
+    facing = nextFacing === "environment" ? "environment" : "user";
+    video = videoEl;
+    emitStatus();
+    stream = await requestStream(facing);
+    attachVideo(videoEl, stream);
+    await playVideo();
+    emitStatus();
+    await loadLandmarker();
     running = true;
     lastNow = 0;
+    lastVideoTime = -1;
     loop(performance.now());
+    emitStatus();
+  }
+
+  async function flipCamera() {
+    if (usingDemo || !video) return facing;
+    const next = facing === "user" ? "environment" : "user";
+    stopTracks();
+    facing = next;
+    stream = await requestStream(facing);
+    attachVideo(video, stream);
+    await playVideo();
+    emitStatus();
+    return facing;
   }
 
   function startDemo() {
@@ -98,9 +200,11 @@ export function createPoseController(onFrame) {
     raf = 0;
     stopTracks();
     usingDemo = true;
+    trackerLoading = false;
     video = null;
     running = true;
     lastNow = 0;
+    emitStatus();
     loop(performance.now());
   }
 
@@ -117,6 +221,17 @@ export function createPoseController(onFrame) {
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     stopTracks();
+    trackerLoading = false;
+    emitStatus();
+  }
+
+  function emptyCameraPose() {
+    const pose = poseFromLandmarks(null);
+    pose.source = "camera";
+    pose.streamActive = snapshotStatus().streamActive;
+    pose.trackerReady = !!landmarker;
+    pose.bodyLocked = false;
+    return pose;
   }
 
   function loop(now) {
@@ -132,22 +247,36 @@ export function createPoseController(onFrame) {
         fpsStamp = now;
       }
       let pose;
-      if (usingDemo || (options.frozen && options.pin)) {
+      if (usingDemo) {
         if (!options.frozen) demoT += dt * (options.speed || 1);
         pose = demoPose(demoT, options);
+        pose.bodyLocked = false;
+        pose.streamActive = false;
+        pose.trackerReady = false;
       } else if (video && video.readyState >= 2 && landmarker) {
-        const time = video.currentTime;
-        const result = landmarker.detectForVideo(video, now);
-        const landmarks = result && result.landmarks && result.landmarks[0];
-        pose = poseFromLandmarks(landmarks);
+        if (video.currentTime !== lastVideoTime) {
+          lastVideoTime = video.currentTime;
+          const result = landmarker.detectForVideo(video, now);
+          const landmarks = result && result.landmarks && result.landmarks[0];
+          pose = poseFromLandmarks(landmarks);
+          lastLivePose = pose;
+        } else if (lastLivePose) {
+          pose = { ...lastLivePose };
+        } else {
+          pose = emptyCameraPose();
+        }
+        pose.source = "camera";
+        pose.streamActive = snapshotStatus().streamActive;
+        pose.trackerReady = true;
+        pose.bodyLocked = !!(pose.landmarks && pose.inFrame);
         if (options.hand) pose.handRaised = true;
         if (options.out) {
           pose.inFrame = false;
           pose.visibility = 0.05;
+          pose.bodyLocked = false;
         }
       } else {
-        pose = demoPose(0, { out: true });
-        pose.source = "camera";
+        pose = emptyCameraPose();
       }
       pose.fps = fps;
       onFrame(pose, now);
@@ -159,7 +288,12 @@ export function createPoseController(onFrame) {
     setOptions,
     startCamera,
     startDemo,
+    flipCamera,
     stop,
+    getFacing() {
+      return facing;
+    },
+    getStatus: snapshotStatus,
     setDemoTime(value) {
       demoT = value;
     },
@@ -168,8 +302,17 @@ export function createPoseController(onFrame) {
 
 export function cameraErrorMessage(error) {
   const name = error && error.name;
-  if (name === "NotAllowedError" || name === "SecurityError") return "Camera permission is off. You can practice without it.";
-  if (name === "NotFoundError" || name === "OverconstrainedError") return "No usable camera found. Practice mode is on.";
-  if (name === "NotReadableError") return "The camera is busy in another app. Practice mode is on.";
-  return "Camera unavailable. Practice mode is on.";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "Camera blocked — enable Camera for Safari in iPhone Settings → Safari → Camera";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return "No usable camera found on this device.";
+  }
+  if (name === "NotReadableError") {
+    return "The camera is busy in another app. Close it, then tap Allow Camera.";
+  }
+  if (error && /tracker|MediaPipe|wasm|model/i.test(String(error.message || ""))) {
+    return error.message;
+  }
+  return "Camera unavailable. Tap Allow Camera to try again.";
 }

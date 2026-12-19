@@ -33,9 +33,10 @@ import {
   checkLabel,
   POSE_EDGES,
 } from "./engine.js";
-import { DAYS, WARMUP, WARMUP_GUIDE, WARMUP_TUTORIAL, dayPlan, expressPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc } from "./program.js";
+import { DAYS, WARMUP, WARMUP_GUIDE, WARMUP_HOWTO, WARMUP_TUTORIAL, dayPlan, expressPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
+import { canvasPointFromLandmark, drawAnatomicalSkeleton, landmarksFromDemoJoints } from "./skeleton.js";
 import { checkRepo, syncWorkout } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
 
@@ -66,7 +67,7 @@ const DEMO_EDGES = [
 
 const root = document.querySelector("#app");
 const audio = new AudioEngine();
-const pose = createPoseController((framePose, now) => onFrame(framePose, now));
+const pose = createPoseController((framePose, now) => onFrame(framePose, now), (status) => onPoseStatus(status));
 
 let state = loadState();
 let view = "home";
@@ -80,6 +81,9 @@ let guideRefs = {};
 let guideOpen = false;
 let guideRaf = 0;
 let booting = false;
+let poseStatus = { usingDemo: true, streamActive: false, trackerLoading: false, trackerReady: false, facing: "user", videoReady: false };
+let lockPulseTimer = 0;
+let swRefreshing = false;
 const GUIDE_REP_MS = 4200;
 audio.setMode(state.settings.audioMode);
 
@@ -304,7 +308,7 @@ function render() {
   else if (view === "summary") root.replaceChildren(renderSummary());
   if (modalOpen) root.append(renderSettings());
   if (guideOpen) root.append(renderGuide());
-  if (view === "live" && session) paint(session.lastPose || demoPose(0, { pattern: current().pattern, exerciseId: current().id, form: session.formMode }));
+  if (view === "live" && session) paint(session.lastPose || (session.input === "demo" ? demoPose(0, { pattern: current().pattern, exerciseId: current().id, form: session.formMode }) : null));
   barPositions();
 }
 
@@ -432,15 +436,71 @@ function blocksFor(exercise) {
   return exercise.perSide ? exercise.sets * 2 : exercise.sets;
 }
 
+function onPoseStatus(status) {
+  poseStatus = { ...poseStatus, ...status };
+  if (session && session.input === "camera" && session.cameraState !== "blocked") {
+    if (status.trackerLoading) session.cameraState = "loading";
+    else if (status.streamActive && status.trackerReady) session.cameraState = "live";
+  }
+  if (view === "live" && session) paint(session.lastPose);
+}
+
+function cameraPillState(poseFrame) {
+  if (!session) return { id: "off", label: "Camera off", tone: "off" };
+  if (session.input === "demo") return { id: "demo", label: "Demo mode", tone: "demo" };
+  if (session.cameraState === "blocked" || session.cameraState === "prompt") {
+    return { id: "off", label: "Camera off", tone: "off" };
+  }
+  if (poseStatus.trackerLoading || session.cameraState === "loading") {
+    return { id: "loading", label: "Loading tracker…", tone: "load" };
+  }
+  if (!poseStatus.streamActive) return { id: "off", label: "Camera off", tone: "off" };
+  if (!poseStatus.trackerReady) return { id: "loading", label: "Loading tracker…", tone: "load" };
+  const locked = !!(poseFrame && poseFrame.bodyLocked && poseFrame.inFrame && poseFrame.landmarks);
+  if (locked) return { id: "locked", label: "Body locked", tone: "good" };
+  return { id: "seek", label: "Camera live · Step into view", tone: "seek" };
+}
+
+function markLockOn(poseFrame) {
+  if (!session || session.input !== "camera") return;
+  const locked = !!(poseFrame && poseFrame.bodyLocked && poseFrame.inFrame && poseFrame.landmarks);
+  if (locked && !session.wasLocked) {
+    session.lockConfirmUntil = performance.now() + 2200;
+    session.lockPulse = true;
+    clearTimeout(lockPulseTimer);
+    lockPulseTimer = setTimeout(() => {
+      if (session) session.lockPulse = false;
+      if (liveRefs.stage) liveRefs.stage.classList.remove("is-lock-pulse");
+    }, 1600);
+  }
+  if (!locked) session.lockConfirmUntil = 0;
+  session.wasLocked = locked;
+}
+
+async function enableCamera() {
+  if (!session || !liveRefs.video) return;
+  session.input = "camera";
+  session.cameraState = "starting";
+  session.cameraError = "";
+  paint(session.lastPose);
+  try {
+    await pose.startCamera(liveRefs.video, state.settings.cameraFacing || "user");
+    session.cameraState = poseStatus.trackerReady ? "live" : "loading";
+    session.cameraError = "";
+  } catch (error) {
+    pose.stop();
+    session.input = "camera";
+    session.cameraState = "blocked";
+    session.cameraError = cameraErrorMessage(error);
+  }
+  paint(session.lastPose);
+}
+
 async function start(kind, forceDemo) {
   if (booting) return;
   booting = true;
   audio.unlock();
   holdScreenAwake();
-  if (forceDemo) {
-    state.settings.demo = true;
-    persist();
-  }
   pose.stop();
   const plan = kind === "express" ? expressPlan(state.modifiers) : dayPlan(selectedDay, state.modifiers);
   session = {
@@ -483,21 +543,21 @@ async function start(kind, forceDemo) {
     guideOpen: false,
     id: newId(),
     saved: false,
-    input: state.settings.demo || forceDemo ? "demo" : "camera",
+    input: forceDemo ? "demo" : "camera",
     lastPose: null,
+    cameraState: forceDemo ? "demo" : "prompt",
+    cameraError: "",
+    wasLocked: false,
+    lockConfirmUntil: 0,
+    lockPulse: false,
+    peekGuide: false,
   };
   summary = null;
   view = "live";
   render();
   pose.setOptions({ pattern: current().pattern, exerciseId: current().id, form: "good", out: false, hand: false, speed: 1, frozen: false, pin: null });
-  try {
-    if (session.input === "demo") pose.startDemo();
-    else await pose.startCamera(liveRefs.video, state.settings.cameraFacing);
-  } catch (error) {
-    session.input = "demo";
-    showToast(cameraErrorMessage(error));
-    pose.startDemo();
-  }
+  if (session.input === "demo") pose.startDemo();
+  else await enableCamera();
   booting = false;
 }
 
@@ -808,78 +868,55 @@ function onFrame(poseFrame, now) {
   } else {
     syncForm(poseFrame);
   }
+  markLockOn(poseFrame);
   paint(poseFrame);
+}
+
+function flipIcon() {
+  return svgIcon("M7 7h7V4l5 4-5 4V9H8v4H6V7h1zm10 10H10v3l-5-4 5-4v3h7v-4h2v6h-1z");
 }
 
 function renderLive() {
   liveRefs = {};
-  const video = el("video", { class: "cam is-hidden", playsinline: true, muted: true, autoplay: true });
+  const video = el("video", { class: "cam", playsinline: true, muted: true, autoplay: true });
   video.muted = true;
   video.playsInline = true;
-  const canvas = el("canvas", { class: "cam-draw is-hidden" });
-  const imgHinge = el("img", { class: "fig hinge", alt: "", src: figureSrc("hinge") });
-  const imgLock = el("img", { class: "fig lock", alt: "", src: figureSrc("lock") });
-  const refHinge = el("img", { class: "fig hinge", alt: "", src: figureSrc("hinge") });
-  const refLock = el("img", { class: "fig lock", alt: "", src: figureSrc("lock") });
-  const jointLines = DEMO_EDGES.map(() => el("line", { "stroke-width": "1.7", "stroke-linecap": "round" }));
-  const jointDots = DEMO_JOINTS.map(() => el("circle", { r: "1.25" }));
-  const joints = el("svg", { class: "joints", viewBox: "0 0 100 100", "aria-hidden": "true" }, [...jointLines, ...jointDots]);
-  liveRefs.joints = joints;
-  liveRefs.jointLines = jointLines;
-  liveRefs.jointDots = jointDots;
-  const segs = [];
-  const meter = el("svg", { class: "meter", viewBox: "0 0 100 100", "aria-hidden": "true" });
-  const start = (150 * Math.PI) / 180;
-  const sweep = (240 * Math.PI) / 180;
-  for (let i = 0; i < 12; i += 1) {
-    const a0 = start + (sweep * i) / 12 + 0.035;
-    const a1 = start + (sweep * (i + 1)) / 12 - 0.035;
-    const path = el("path", { d: segmentPath(50, 54, 34, 46, a0, a1), fill: "rgba(255,255,255,0.1)" });
-    segs.push(path);
-    meter.append(path);
-  }
-  const phaseRows = PHASE_ORDER.map((item) => el("div", { class: "phase-row", "data-phase": item.id }, [
-    el("i"),
-    el("span", { text: item.label }),
-  ]));
-  const guideCards = ["a", "b"].map((key) => el("div", { class: "guide-card", "data-guide": key }, [
-    el("img", { alt: "", src: figureSrc("hinge") }),
-    el("div", { class: "guide-meta" }, [el("b"), el("span", { class: "guide-tag" })]),
-  ]));
+  video.autoplay = true;
+  video.setAttribute("playsinline", "");
+  video.setAttribute("webkit-playsinline", "");
+  const canvas = el("canvas", { class: "cam-draw" });
   const checkRows = [0, 1, 2].map(() => el("div", { class: "check" }, [
     el("span", { class: "mark empty" }),
     el("span", { class: "check-label" }),
-    el("span", { class: "spacer" }),
-    el("span", { class: "next-tag" }),
+  ]));
+  const howtoItems = [0, 1, 2].map((index) => el("li", { class: "howto-step" }, [
+    el("b", { text: String(index + 1) }),
+    el("span", { class: "howto-text" }),
   ]));
   liveRefs = {
     video,
     canvas,
-    imgHinge,
-    imgLock,
-    refHinge,
-    refLock,
-    jointLines,
-    jointDots,
-    joints,
-    segs,
     stage: el("div", { class: "stage is-idle" }),
     title: el("h1", { class: "live-title", text: "Warm-up" }),
-    setPill: el("div", { class: "set-pill", text: "Warm-up" }),
-    audio: el("button", { class: "audio-pill", type: "button" }, [el("span", { class: "dot" }), el("span", { class: "audio-label" })]),
+    status: el("div", { class: "status-pill", "data-status": "off" }, [
+      el("span", { class: "dot" }),
+      el("span", { class: "status-label", text: "Camera off" }),
+    ]),
+    flip: el("button", { class: "icon-btn flip-btn", type: "button", "aria-label": "Flip camera" }, [flipIcon()]),
+    feed: el("button", { class: "feed-btn", type: "button", text: "Camera feed" }),
+    guideToggle: el("button", { class: "guide-toggle", type: "button", text: "Guide" }),
+    audio: el("button", { class: "audio-pill", type: "button", text: "Voice" }),
     pause: el("button", { class: "pause-btn", type: "button", text: "Pause" }),
-    side: el("div", { class: "side-chip" }, [el("span", { class: "dot" }), el("span", { class: "side-label", text: "SIDE VIEW · FULL BODY LOCKED" })]),
-    lock: el("div", { class: "lock-readout", text: "POSE LOCK 98% · 30 FPS · ON-DEVICE" }),
-    momentum: el("div", { class: "momentum", text: "MOMENTUM · WARM-UP" }),
+    formDots: el("div", { class: "form-dots", "aria-label": "Form checks" }, [0, 1, 2].map(() => el("i"))),
     big: el("div", { class: "big-num", text: "00" }),
-    of: el("div", { class: "big-of", text: "REPS" }),
-    phaseRows,
-    angle: el("div", { class: "angle-tag", text: "0°" }),
+    of: el("div", { class: "big-of", text: "/ 10" }),
     pill: el("div", { class: "cue-pill" }, [el("span", { class: "mark" }), el("span", { class: "pill-text" })]),
-    banner: el("div", { class: "cue-banner is-soft", text: "Smooth start — set your hinge" }),
     veil: el("div", { class: "veil" }),
     veilTitle: el("h2", { class: "veil-title", text: "Raise a hand to start" }),
-    veilCopy: el("p", { class: "veil-copy", text: "Or tap the button. A raised hand never means thumbs-up." }),
+    veilCopy: el("p", { class: "veil-copy", text: "Stand where the camera can see your whole body." }),
+    cameraVeil: el("div", { class: "camera-veil is-hidden" }),
+    cameraTitle: el("h2", { class: "veil-title", text: "Enable Camera to Track Your Form" }),
+    cameraCopy: el("p", { class: "veil-copy", text: "KB Coach watches your body on this phone. Video never leaves the device." }),
     pauseVeil: el("div", { class: "pause-veil is-hidden" }, [
       el("div", { class: "pause-card" }, [
         el("h2", { text: "Paused — step back in frame" }),
@@ -887,12 +924,11 @@ function renderLive() {
       ]),
     ]),
     pauseTitle: null,
-    guideCards,
+    howtoItems,
     checkRows,
-    upTitle: el("h3", { text: "Next" }),
-    upMeta: el("p"),
+    upLine: el("p", { class: "up-line", text: "Next: Goblet Squat · 3×8" }),
     practice: el("div", { class: "practice-pop is-hidden" }),
-    figure: el("div", { class: "figure" }),
+    corner: el("div", { class: "corner-live" }, [el("span", { class: "dot" }), el("span", { class: "corner-label", text: "Live" })]),
   };
   liveRefs.pauseTitle = liveRefs.pauseVeil.querySelector("h2");
   liveRefs.audio.addEventListener("click", () => {
@@ -909,17 +945,48 @@ function renderLive() {
     if (session.pausedManual) audio.cue("pause");
     paint(session.lastPose);
   });
+  liveRefs.flip.addEventListener("click", async () => {
+    if (!session || session.input !== "camera") return;
+    try {
+      const facing = await pose.flipCamera();
+      state.settings.cameraFacing = facing;
+      persist();
+      paint(session.lastPose);
+    } catch (error) {
+      session.cameraError = cameraErrorMessage(error);
+      paint(session.lastPose);
+    }
+  });
+  liveRefs.feed.addEventListener("click", () => {
+    state.settings.cameraFeed = !state.settings.cameraFeed;
+    persist();
+    paint(session && session.lastPose);
+  });
+  liveRefs.guideToggle.addEventListener("click", () => {
+    if (!session) return;
+    session.peekGuide = !session.peekGuide;
+    paint(session.lastPose);
+  });
   const tap = el("button", { class: "ghost-btn", type: "button", onClick: () => onHand() }, "Tap to start");
   const skip = el("button", { class: "text-btn", type: "button", onClick: () => beginReady() }, "Skip warm-up");
-  const howBtn = el("button", { class: "text-btn how-btn", type: "button", onClick: () => openGuide() }, "How to do it");
   liveRefs.tap = tap;
   liveRefs.skip = skip;
-  liveRefs.howBtn = howBtn;
   liveRefs.veil.append(
     el("div", { class: "veil-card" }, [
       liveRefs.veilTitle,
       liveRefs.veilCopy,
-      el("div", { class: "veil-actions" }, [tap, skip, howBtn]),
+      el("div", { class: "veil-actions" }, [tap, skip]),
+    ]),
+  );
+  const allowBtn = el("button", { class: "start-btn allow-btn", type: "button", onClick: () => enableCamera() }, "Allow Camera");
+  const demoLink = el("button", { class: "text-btn demo-link", type: "button", onClick: () => enterDemoMode() }, "Try Demo Mode");
+  liveRefs.allowBtn = allowBtn;
+  liveRefs.demoLink = demoLink;
+  liveRefs.cameraVeil.append(
+    el("div", { class: "veil-card camera-card" }, [
+      liveRefs.cameraTitle,
+      liveRefs.cameraCopy,
+      el("div", { class: "veil-actions" }, [allowBtn, demoLink]),
     ]),
   );
   liveRefs.practice.append(
@@ -931,66 +998,63 @@ function renderLive() {
     el("button", { class: "ghost-btn", type: "button", onClick: () => { if (session) session.frozen = false; pose.setOptions({ speed: 3, frozen: false, pin: null }); } }, "Faster"),
     el("button", { class: "text-btn", type: "button", onClick: () => completeWorkout() }, "Finish session"),
   );
-  const practiceBtn = el("button", {
-    class: `text-btn${session && session.input === "demo" ? "" : " is-hidden"}`,
-    type: "button",
-    onClick: () => liveRefs.practice.classList.toggle("is-hidden"),
-  }, "Practice");
-  liveRefs.practiceBtn = practiceBtn;
-  const figure = liveRefs.figure;
-  figure.append(imgHinge, imgLock, joints);
-  const reflect = el("div", { class: "reflect" }, [refHinge, refLock]);
-  liveRefs.reflect = reflect;
   const stageInner = el("div", { class: "stage-inner" }, [
     el("div", { class: "halo" }),
     el("div", { class: "floor" }),
     video,
     canvas,
-    figure,
-    reflect,
-    el("div", { class: "hud-top" }, [liveRefs.side, liveRefs.lock]),
-    el("div", { class: "hud-left" }, [
-      meter,
-      el("div", { class: "big-rep" }, [liveRefs.big, liveRefs.of]),
-      liveRefs.momentum,
-      el("div", { class: "phase-list" }, phaseRows),
-    ]),
-    liveRefs.angle,
-    el("div", { class: "cue-stack" }, [liveRefs.pill, liveRefs.banner]),
+    liveRefs.corner,
+    liveRefs.formDots,
+    liveRefs.repDock = el("div", { class: "rep-dock" }, [liveRefs.big, liveRefs.of]),
+    el("div", { class: "cue-stack" }, [liveRefs.pill]),
     liveRefs.veil,
+    liveRefs.cameraVeil,
     liveRefs.pauseVeil,
     liveRefs.practice,
   ]);
   const stage = liveRefs.stage;
-  stage.append(el("div", { class: "beam" }), stageInner);
-  return el("div", { class: "shell" }, [
-    el("header", { class: "topbar live-top" }, [
-      el("div", {}, [liveRefs.title, el("div", { class: "ver", text: `v${VERSION}` })]),
-      liveRefs.setPill,
-      el("div", { class: "top-actions" }, [liveRefs.audio, liveRefs.pause, practiceBtn, settingsButton()]),
-    ]),
-    el("div", { class: "live-grid" }, [
-      stage,
-      el("aside", { class: "rail" }, [
-        el("section", { class: "card rail-card" }, [
-          el("div", { class: "guide-head" }, [
-            el("p", { class: "guide-kicker", text: "Exercise guide" }),
-            el("button", { class: "text-btn how-link", type: "button", onClick: () => openGuide() }, "How to do it"),
-          ]),
-          el("div", { class: "guide-row" }, [guideCards[0], el("div", { class: "guide-arrow", text: "→" }), guideCards[1]]),
+  stage.append(stageInner);
+  liveRefs.grid = el("div", { class: "live-grid" }, [
+    stage,
+    el("aside", { class: "rail coach-panel" }, [
+      el("section", { class: "card rail-card coach-card" }, [
+        el("div", { class: "guide-head" }, [
+          el("p", { class: "guide-kicker", text: "How to do it" }),
+          el("button", { class: "text-btn how-link", type: "button", onClick: () => openGuide() }, "Full Guide"),
         ]),
-        el("section", { class: "card rail-card checks" }, [
-          el("p", { class: "guide-kicker", text: "Live form checks" }),
-          ...checkRows,
-        ]),
-        el("section", { class: "card rail-card upnext" }, [
-          el("p", { class: "up-kicker", text: "Up next" }),
-          liveRefs.upTitle,
-          liveRefs.upMeta,
-        ]),
+        el("ol", { class: "howto-list" }, howtoItems),
+        el("div", { class: "check-block" }, checkRows),
+        liveRefs.upLine,
       ]),
     ]),
   ]);
+  liveRefs.panel = liveRefs.grid.querySelector(".coach-panel");
+  return el("div", { class: "shell" }, [
+    el("header", { class: "topbar live-top" }, [
+      el("div", { class: "live-brand" }, [liveRefs.title, el("div", { class: "ver", text: `v${VERSION}` })]),
+      el("div", { class: "top-actions" }, [
+        liveRefs.status,
+        liveRefs.flip,
+        liveRefs.feed,
+        liveRefs.guideToggle,
+        liveRefs.audio,
+        liveRefs.pause,
+        settingsButton(),
+      ]),
+    ]),
+    liveRefs.grid,
+  ]);
+}
+
+function enterDemoMode() {
+  if (!session) return;
+  pose.stop();
+  session.input = "demo";
+  session.cameraState = "demo";
+  session.cameraError = "";
+  session.wasLocked = false;
+  pose.startDemo();
+  paint(session.lastPose);
 }
 
 function setPracticeForm(mode) {
@@ -1005,66 +1069,60 @@ function setPracticeForm(mode) {
   paint(frame);
 }
 
+function howtoLines() {
+  if (!session) return ["Stand sideways to the camera", "Keep your whole body in view", "Raise a hand to start"];
+  if (session.phase === "gate" || session.phase === "warmup") return WARMUP_HOWTO;
+  return current().howto || current().tutorial.steps.map((step) => step.split(":")[0]);
+}
+
+function stageExpanded() {
+  if (!session) return false;
+  if (session.peekGuide) return false;
+  if (session.pausedManual || session.frame.paused || guideOpen) return false;
+  return session.phase === "warmup" || session.phase === "work" || session.phase === "celebrate";
+}
+
 function paint(poseFrame) {
   if (view !== "live" || !session || !liveRefs.stage) return;
   const exercise = current();
   const warmup = session.phase === "gate" || session.phase === "warmup";
   const working = session.phase === "work" || session.phase === "celebrate";
   liveRefs.title.textContent = warmup ? (session.phase === "warmup" ? WARMUP[session.warmupIndex].name : "Warm-up") : exercise.name;
-  if (session.phase === "warmup") liveRefs.setPill.textContent = `Move ${session.warmupIndex + 1} of ${WARMUP.length}`;
-  else if (session.phase === "gate") liveRefs.setPill.textContent = "2-min warm-up";
-  else {
-    const setNo = exercise.perSide ? Math.floor(session.block / 2) + 1 : session.block + 1;
-    const side = exercise.perSide ? (session.block % 2 === 0 ? " · Left" : " · Right") : "";
-    liveRefs.setPill.textContent = `Set ${setNo} of ${exercise.sets}${side}`;
-  }
-  const modeLabel = { full: "Audio Cues: ON", short: "Short Cues", chimes: "Chimes Only" }[state.settings.audioMode] || "Audio Cues: ON";
-  liveRefs.audio.querySelector(".audio-label").textContent = modeLabel;
   liveRefs.pause.textContent = session.pausedManual ? "Resume" : "Pause";
-  const demo = session.input !== "camera";
-  liveRefs.video.classList.toggle("is-hidden", demo);
-  liveRefs.canvas.classList.toggle("is-hidden", demo);
-  liveRefs.figure.classList.toggle("is-hidden", !demo);
-  if (demo) setFigure(poseFrame || {});
-  else drawLandmarks(poseFrame);
+  liveRefs.audio.textContent = "Voice";
+  liveRefs.feed.classList.toggle("is-on", state.settings.cameraFeed !== false);
+  liveRefs.feed.textContent = state.settings.cameraFeed === false ? "Dark stage" : "Camera feed";
+  const demo = session.input === "demo";
+  const cameraReady = !demo && poseStatus.streamActive;
+  const showFeed = cameraReady && state.settings.cameraFeed !== false;
+  liveRefs.video.classList.toggle("is-hidden", !cameraReady);
+  liveRefs.video.classList.toggle("is-dim", showFeed);
+  liveRefs.video.classList.toggle("is-off", cameraReady && !showFeed);
+  liveRefs.video.classList.toggle("is-rear", (state.settings.cameraFacing || poseStatus.facing) === "environment");
+  liveRefs.flip.classList.toggle("is-hidden", demo || !cameraReady);
+  liveRefs.canvas.classList.remove("is-hidden");
+  drawStageSkeleton(poseFrame);
+
+  const pill = cameraPillState(poseFrame);
+  liveRefs.status.dataset.status = pill.id;
+  liveRefs.status.querySelector(".status-label").textContent = pill.label;
+  liveRefs.status.className = `status-pill is-${pill.tone}`;
+  liveRefs.corner.querySelector(".corner-label").textContent = demo ? "Demo" : (pill.id === "locked" ? "Live" : pill.id === "seek" ? "Live" : "Cam");
+  liveRefs.corner.classList.toggle("is-demo", demo);
+  liveRefs.corner.classList.toggle("is-locked", pill.id === "locked");
 
   const snap = session.counter.snapshot();
   const shown = working ? displayRep(snap) : 0;
   const target = exercise.timed ? exercise.seconds : exercise.reps;
-  let fraction = 0;
-  let phase = momentumPhase(0, target);
   if (session.phase === "warmup") {
     liveRefs.big.textContent = clock(session.warmupLeft);
     liveRefs.of.textContent = "WARM-UP";
-    fraction = 1 - session.warmupLeft / (WARMUP[session.warmupIndex].seconds * 1000);
   } else if (exercise.timed && working) {
-    const left = Math.max(0, Math.ceil(session.workLeft / 1000));
-    liveRefs.big.textContent = String(left);
+    liveRefs.big.textContent = String(Math.max(0, Math.ceil(session.workLeft / 1000)));
     liveRefs.of.textContent = "SECONDS";
-    fraction = 1 - left / exercise.seconds;
-    phase = momentumPhase(Math.round(fraction * 12), 12);
   } else {
     liveRefs.big.textContent = String(Math.min(target, shown)).padStart(2, "0");
-    liveRefs.of.textContent = `/ ${target} REPS`;
-    fraction = target ? Math.min(target, shown) / target : 0;
-    phase = momentumPhase(Math.min(target, shown), target);
-  }
-  liveRefs.momentum.textContent = `MOMENTUM · ${phase.label.toUpperCase()}`;
-  fillMeter(fraction);
-  const phaseIndexNow = PHASE_ORDER.findIndex((item) => item.id === phase.id);
-  liveRefs.phaseRows.forEach((row, index) => row.classList.toggle("is-on", working && index <= phaseIndexNow && shown + fraction > 0));
-
-  const inFrame = !poseFrame || poseFrame.inFrame !== false;
-  liveRefs.side.querySelector(".side-label").textContent = inFrame ? "SIDE VIEW · FULL BODY LOCKED" : "STEP BACK IN FRAME";
-  liveRefs.side.querySelector(".dot").classList.toggle("bad", !inFrame || session.tone === "bad");
-  const lockPct = Math.round(((poseFrame && poseFrame.visibility) || 0) * 100);
-  const fps = Math.max(1, Math.round((poseFrame && poseFrame.fps) || 30));
-  liveRefs.lock.textContent = `POSE LOCK ${lockPct}% · ${fps} FPS · ON-DEVICE`;
-  if (poseFrame && Number.isFinite(poseFrame.torsoFromHorizontal)) {
-    liveRefs.angle.textContent = `${Math.round(poseFrame.torsoFromHorizontal)}°`;
-    const hint = poseFrame.phaseHint ?? 0.2;
-    liveRefs.angle.style.left = `${40 + hint * 6}%`;
-    liveRefs.angle.style.top = `${42 + (1 - hint) * 8}%`;
+    liveRefs.of.textContent = `/ ${String(target).padStart(2, "0")}`;
   }
 
   const fault = working ? session.primary : null;
@@ -1073,31 +1131,44 @@ function paint(poseFrame) {
   const mark = liveRefs.pill.querySelector(".mark");
   mark.classList.toggle("bad", !!fault);
   mark.textContent = fault ? "×" : "✓";
-  const remaining = remainingReps(Math.min(target, shown), exercise.reps || target);
-  const banner = warmup
-    ? WARMUP[session.warmupIndex].cue
-    : bannerCopy({
-      fault,
-      phase: phase.id,
-      remaining,
-      timed: exercise.timed,
-      secondsLeft: session.workLeft,
-    });
-  liveRefs.banner.textContent = banner;
-  liveRefs.banner.classList.toggle("is-bad", !!fault);
-  liveRefs.banner.classList.toggle("is-soft", !fault && phase.id !== "final");
 
-  const stageOn = working && inFrame;
+  const inFrame = !poseFrame || poseFrame.inFrame !== false;
+  const stageOn = (working || session.phase === "warmup") && inFrame && (demo || pill.id === "locked");
   liveRefs.stage.classList.toggle("is-good", stageOn && session.tone !== "bad");
   liveRefs.stage.classList.toggle("is-bad", stageOn && session.tone === "bad");
   liveRefs.stage.classList.toggle("is-idle", !stageOn);
+  liveRefs.stage.classList.toggle("is-lock-pulse", !!session.lockPulse);
 
-  const showVeil = session.phase === "gate" || session.phase === "ready" || session.phase === "rest";
+  const cameraBlocked = !demo && (session.cameraState === "prompt" || session.cameraState === "starting" || session.cameraState === "blocked" || session.cameraState === "loading" || !poseStatus.streamActive);
+  const showCameraCard = cameraBlocked && session.cameraState !== "live";
+  liveRefs.cameraVeil.classList.toggle("is-hidden", !showCameraCard);
+  if (session.cameraState === "starting") {
+    liveRefs.cameraTitle.textContent = "Enable Camera to Track Your Form";
+    liveRefs.cameraCopy.textContent = "Waiting for camera permission…";
+  } else if (session.cameraState === "loading" || poseStatus.trackerLoading) {
+    liveRefs.cameraTitle.textContent = "Loading body tracker…";
+    liveRefs.cameraCopy.textContent = "The camera is on. The body tracker is loading on this phone.";
+  } else if (session.cameraState === "blocked") {
+    liveRefs.cameraTitle.textContent = "Enable Camera to Track Your Form";
+    liveRefs.cameraCopy.textContent = session.cameraError || "Camera blocked — enable Camera for Safari in iPhone Settings → Safari → Camera";
+  } else {
+    liveRefs.cameraTitle.textContent = "Enable Camera to Track Your Form";
+    liveRefs.cameraCopy.textContent = "KB Coach watches your body on this phone. Video never leaves the device.";
+  }
+
+  const lockConfirm = !demo && session.lockConfirmUntil && performance.now() < session.lockConfirmUntil;
+  const showVeil = !showCameraCard && (session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || lockConfirm);
   liveRefs.veil.classList.toggle("is-hidden", !showVeil);
-  liveRefs.skip.classList.toggle("is-hidden", session.phase !== "gate");
-  if (session.phase === "gate") {
-    liveRefs.veilTitle.textContent = "Raise a hand to start";
-    liveRefs.veilCopy.textContent = "Two easy minutes: hinges, shoulders, hamstrings. Skip if you're already warm.";
+  liveRefs.skip.classList.toggle("is-hidden", session.phase !== "gate" || lockConfirm);
+  if (lockConfirm) {
+    liveRefs.veilTitle.textContent = "Body locked — raise a hand to start";
+    liveRefs.veilCopy.textContent = "The skeleton is tracking your body. Raise a hand when you are ready.";
+    liveRefs.tap.textContent = "Tap to start";
+  } else if (session.phase === "gate") {
+    liveRefs.veilTitle.textContent = pill.id === "locked" ? "Body locked — raise a hand to start" : "Raise a hand to start";
+    liveRefs.veilCopy.textContent = pill.id === "locked"
+      ? "Two easy minutes: hinges, shoulders, hamstrings. Skip if you're already warm."
+      : "Step into view so the camera can see your whole body.";
     liveRefs.tap.textContent = "Tap to start warm-up";
   } else if (session.phase === "ready") {
     const side = exercise.perSide ? (session.block % 2 === 0 ? " — left side" : " — right side") : "";
@@ -1120,40 +1191,50 @@ function paint(poseFrame) {
     liveRefs.pauseTitle.textContent = "Paused";
     liveRefs.pauseVeil.querySelector("p").textContent = "Tap Resume when you want the clock to move again.";
   }
-  liveRefs.stage.classList.toggle("has-overlay", showVeil || framePaused || manual);
 
-  const guide = warmup ? WARMUP_GUIDE : exercise.guide;
-  const active = (poseFrame && (poseFrame.phaseHint ?? 1) < 0.45) ? "a" : "b";
-  liveRefs.guideCards.forEach((card) => {
-    const key = card.getAttribute("data-guide");
-    const spec = guide[key];
-    card.classList.toggle("is-active", key === active && working);
-    card.querySelector("img").src = figureSrc(spec.image);
-    card.querySelector("b").textContent = spec.kicker;
-    card.querySelector(".guide-tag").textContent = spec.tag;
+  const overlay = showCameraCard || showVeil || framePaused || manual;
+  liveRefs.stage.classList.toggle("has-overlay", overlay);
+  const expanded = stageExpanded();
+  liveRefs.grid.classList.toggle("is-expanded", expanded);
+  liveRefs.guideToggle.classList.toggle("is-on", !!session.peekGuide || !expanded);
+  liveRefs.guideToggle.classList.toggle("is-hidden", !expanded && !session.peekGuide);
+  liveRefs.formDots.classList.toggle("is-hidden", !expanded);
+  if (liveRefs.repDock) liveRefs.repDock.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
+  liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay);
+
+  const lines = howtoLines();
+  liveRefs.howtoItems.forEach((item, index) => {
+    item.querySelector(".howto-text").textContent = lines[index] || "";
   });
-  exercise.checks.forEach((check, index) => {
+  const checks = warmup
+    ? [{ id: "spine", label: "Easy pace" }, { id: "depth", label: "Full body in view" }, { id: "lockout", label: "Ready to start" }]
+    : exercise.checks;
+  checks.forEach((check, index) => {
     const row = liveRefs.checkRows[index];
-    const status = (session.checks && session.checks[check.id]) || "pending";
+    const status = warmup ? (pill.id === "locked" || demo ? "pass" : "pending") : ((session.checks && session.checks[check.id]) || "pending");
     row.querySelector(".check-label").textContent = checkLabel(check, status);
     const icon = row.querySelector(".mark");
     icon.className = `mark${status === "pass" ? "" : status === "fail" ? " bad" : " empty"}`;
     icon.textContent = status === "pass" ? "✓" : status === "fail" ? "×" : "";
-    const next = row.querySelector(".next-tag");
-    next.textContent = status === "pending" && check.id === "lockout" ? "NEXT" : "";
+    const dot = liveRefs.formDots.children[index];
+    if (dot) {
+      dot.className = status === "pass" ? "is-pass" : status === "fail" ? "is-fail" : "";
+    }
   });
   const upcoming = upNext();
-  liveRefs.upTitle.textContent = upcoming.title;
-  liveRefs.upMeta.textContent = upcoming.meta;
-  liveRefs.practiceBtn.classList.toggle("is-hidden", session.input !== "demo");
+  liveRefs.upLine.textContent = `Next: ${upcoming.title} · ${upcoming.meta}`;
 }
 
 function upNext() {
+  if (session.phase === "gate" || session.phase === "warmup") {
+    const first = session.plan.exercises[0];
+    return { title: first.name, meta: formatDose(first).replace(" × ", "×") };
+  }
   const next = session.plan.exercises[session.index + 1];
-  if (next) return { title: next.name, meta: `${formatDose(next)} (${next.rest}s rest)` };
+  if (next) return { title: next.name, meta: formatDose(next).replace(" × ", "×") };
   const exercise = current();
-  if (session.block + 1 < blocksFor(exercise)) return { title: exercise.name, meta: "Last exercise · next set" };
-  return { title: "Summary", meta: "This is the last set" };
+  if (session.block + 1 < blocksFor(exercise)) return { title: exercise.name, meta: "next set" };
+  return { title: "Summary", meta: "last set" };
 }
 
 function clock(ms) {
@@ -1164,60 +1245,33 @@ function clock(ms) {
 }
 
 function projectDemoJoints(joints, bounds) {
-  const box = bounds || { minX: -1.2, maxX: 1.2, minY: -1.6, maxY: 1.8 };
-  const pad = 10;
-  const spanX = Math.max(0.4, box.maxX - box.minX);
-  const spanY = Math.max(0.4, box.maxY - box.minY);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of joints || []) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  if (!Number.isFinite(minX)) {
+    const box = bounds || { minX: -1.2, maxX: 1.2, minY: -1.6, maxY: 1.8 };
+    minX = box.minX;
+    maxX = box.maxX;
+    minY = box.minY;
+    maxY = box.maxY;
+  }
+  const pad = 8;
+  const spanX = Math.max(0.4, maxX - minX);
+  const spanY = Math.max(0.4, maxY - minY);
   const scale = Math.min((100 - pad * 2) / spanX, (100 - pad * 2) / spanY);
-  const ox = (100 - spanX * scale) / 2 - box.minX * scale;
-  const oy = (100 - spanY * scale) / 2 - box.minY * scale;
+  const ox = (100 - spanX * scale) / 2 - minX * scale;
+  const oy = (100 - spanY * scale) / 2 - minY * scale;
   return joints.map(([x, y]) => [x * scale + ox, y * scale + oy]);
 }
 
-function setFigure(poseFrame) {
-  const tone = session.tone === "bad" ? "#ff5b66" : "#d7fff1";
-  if (poseFrame.demoJoints && poseFrame.demoJoints.length === DEMO_JOINTS.length) {
-    liveRefs.imgHinge.style.opacity = "0";
-    liveRefs.imgLock.style.opacity = "0";
-    liveRefs.refHinge.style.opacity = "0";
-    liveRefs.refLock.style.opacity = "0";
-    if (liveRefs.reflect) liveRefs.reflect.classList.add("is-hidden");
-    liveRefs.joints.classList.remove("is-hidden");
-    const points = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
-    const at = (landmark) => points[DEMO_JOINTS.indexOf(landmark)];
-    liveRefs.jointDots.forEach((dot, index) => {
-      const point = points[index];
-      dot.setAttribute("cx", point[0].toFixed(2));
-      dot.setAttribute("cy", point[1].toFixed(2));
-      const spine = DEMO_JOINTS[index] === 0 || DEMO_JOINTS[index] === 11 || DEMO_JOINTS[index] === 12 || DEMO_JOINTS[index] === 23 || DEMO_JOINTS[index] === 24;
-      dot.setAttribute("fill", session.tone === "bad" && spine ? "#ff2e3b" : "#f4f7fb");
-    });
-    liveRefs.jointLines.forEach((line, index) => {
-      const [from, to] = DEMO_EDGES[index];
-      const a = at(from);
-      const b = at(to);
-      line.setAttribute("x1", a[0].toFixed(2));
-      line.setAttribute("y1", a[1].toFixed(2));
-      line.setAttribute("x2", b[0].toFixed(2));
-      line.setAttribute("y2", b[1].toFixed(2));
-      line.setAttribute("stroke", tone);
-    });
-    return;
-  }
-  if (liveRefs.reflect) liveRefs.reflect.classList.remove("is-hidden");
-  liveRefs.joints.classList.add("is-hidden");
-  const hint = poseFrame.phaseHint ?? 0.2;
-  const showLock = hint >= 0.5;
-  liveRefs.imgHinge.style.opacity = showLock ? "0" : "1";
-  liveRefs.imgLock.style.opacity = showLock ? "1" : "0";
-  liveRefs.refHinge.style.opacity = showLock ? "0" : "1";
-  liveRefs.refLock.style.opacity = showLock ? "1" : "0";
-}
-
-function drawLandmarks(poseFrame) {
-  const canvas = liveRefs.canvas;
-  const video = liveRefs.video;
-  if (!canvas) return;
+function fitCanvas(canvas) {
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
   const width = Math.max(1, Math.round(rect.width * dpr));
@@ -1227,32 +1281,42 @@ function drawLandmarks(poseFrame) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, rect.width, rect.height);
-  if (!poseFrame || !poseFrame.landmarks) return;
-  const box = fitBox(video.videoWidth, video.videoHeight, rect.width, rect.height);
-  const color = session.tone === "bad" ? "#ff2e3b" : "#b9ffe4";
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  const point = (index) => {
-    const landmark = poseFrame.landmarks[index];
-    if (!landmark || (landmark.visibility ?? 1) < 0.4) return null;
-    return { x: box.x + landmark.x * box.w, y: box.y + landmark.y * box.h };
-  };
-  for (const [a, b] of POSE_EDGES) {
-    const pa = point(a);
-    const pb = point(b);
-    if (!pa || !pb) continue;
-    ctx.beginPath();
-    ctx.moveTo(pa.x, pa.y);
-    ctx.lineTo(pb.x, pb.y);
-    ctx.stroke();
+  return { ctx, rect };
+}
+
+function drawStageSkeleton(poseFrame) {
+  const canvas = liveRefs.canvas;
+  if (!canvas) return;
+  const { ctx, rect } = fitCanvas(canvas);
+  if (!poseFrame) return;
+  const tone = session.tone === "bad" ? "bad" : "good";
+  const fault = session.tone === "bad" ? session.primary : null;
+  if (poseFrame.landmarks) {
+    const video = liveRefs.video;
+    const box = fitBox(video.videoWidth, video.videoHeight, rect.width, rect.height);
+    drawAnatomicalSkeleton(ctx, {
+      width: rect.width,
+      height: rect.height,
+      tone,
+      fault,
+      point: (index) => canvasPointFromLandmark(poseFrame.landmarks[index], box),
+    });
+    return;
   }
-  for (const index of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
-    const p = point(index);
-    if (!p) continue;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
-    ctx.fill();
+  if (poseFrame.demoJoints && poseFrame.demoJoints.length) {
+    const projected = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
+    const landmarks = landmarksFromDemoJoints(poseFrame.demoJoints, (_joint, i) => {
+      const point = projected[i] || [50, 50];
+      return { x: point[0] / 100, y: point[1] / 100 };
+    });
+    const box = { x: rect.width * 0.22, y: rect.height * 0.04, w: rect.width * 0.56, h: rect.height * 0.9 };
+    drawAnatomicalSkeleton(ctx, {
+      width: rect.width,
+      height: rect.height,
+      tone,
+      fault,
+      point: (index) => canvasPointFromLandmark(landmarks[index], box, 0.2),
+    });
   }
 }
 
@@ -1262,40 +1326,6 @@ function fitBox(vw, vh, cw, ch) {
   const w = vw * scale;
   const h = vh * scale;
   return { x: (cw - w) / 2, y: (ch - h) / 2, w, h };
-}
-
-function fillMeter(fraction) {
-  const lit = Math.round(Math.max(0, Math.min(1, fraction)) * 12);
-  liveRefs.segs.forEach((path, index) => {
-    path.setAttribute("fill", index < lit ? segColor(index) : "rgba(255,255,255,0.1)");
-  });
-}
-
-function segColor(index) {
-  const t = index / 11;
-  if (t < 0.45) return mixHex("#3c8dff", "#10b981", t / 0.45);
-  return mixHex("#10b981", "#eafff6", (t - 0.45) / 0.55);
-}
-
-function mixHex(a, b, t) {
-  const pa = hex(a);
-  const pb = hex(b);
-  const c = pa.map((channel, i) => Math.round(channel + (pb[i] - channel) * t));
-  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
-}
-
-function hex(value) {
-  return [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
-}
-
-function segmentPath(cx, cy, r0, r1, a0, a1) {
-  const polar = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-  const [x0, y0] = polar(r1, a0);
-  const [x1, y1] = polar(r1, a1);
-  const [x2, y2] = polar(r0, a1);
-  const [x3, y3] = polar(r0, a0);
-  const large = a1 - a0 > Math.PI ? 1 : 0;
-  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r1} ${r1} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} L ${x2.toFixed(2)} ${y2.toFixed(2)} A ${r0} ${r0} 0 ${large} 0 ${x3.toFixed(2)} ${y3.toFixed(2)} Z`;
 }
 
 function renderSummary() {
@@ -1376,9 +1406,7 @@ function openFraming() {
   if (state.settings.demo) return;
   pose.startCamera(frameRefs.video, state.settings.cameraFacing).catch((error) => {
     showToast(cameraErrorMessage(error));
-    state.settings.demo = true;
-    persist();
-    render();
+    if (frameRefs.status) frameRefs.status.textContent = cameraErrorMessage(error);
   });
 }
 
@@ -1409,7 +1437,7 @@ function renderFraming() {
           el("p", { class: "kicker", text: "Framing" }),
           el("h2", { class: "ex-name", text: "Phone on its side" }),
           el("p", { class: "sub", text: "The screen can mirror to the TV. You watch the TV. The phone watches you." }),
-          el("button", { class: "start-btn", type: "button", onClick: () => start("program", state.settings.demo) }, "Start Workout"),
+          el("button", { class: "start-btn", type: "button", onClick: () => start("program", false) }, "Start Workout"),
         ]),
       ]),
     ]),
@@ -1436,22 +1464,20 @@ function currentTutorial() {
 }
 
 function paintGuideFigure(poseFrame) {
-  if (!guideRefs.jointDots || !poseFrame || !poseFrame.demoJoints) return;
-  const points = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
-  const at = (landmark) => points[DEMO_JOINTS.indexOf(landmark)];
-  guideRefs.jointDots.forEach((dot, index) => {
-    const point = points[index];
-    dot.setAttribute("cx", point[0].toFixed(2));
-    dot.setAttribute("cy", point[1].toFixed(2));
+  if (!guideRefs.canvas || !poseFrame || !poseFrame.demoJoints) return;
+  const { ctx, rect } = fitCanvas(guideRefs.canvas);
+  const projected = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
+  const landmarks = landmarksFromDemoJoints(poseFrame.demoJoints, (_joint, i) => {
+    const point = projected[i] || [50, 50];
+    return { x: point[0] / 100, y: point[1] / 100 };
   });
-  guideRefs.jointLines.forEach((line, index) => {
-    const [from, to] = DEMO_EDGES[index];
-    const a = at(from);
-    const b = at(to);
-    line.setAttribute("x1", a[0].toFixed(2));
-    line.setAttribute("y1", a[1].toFixed(2));
-    line.setAttribute("x2", b[0].toFixed(2));
-    line.setAttribute("y2", b[1].toFixed(2));
+  const box = { x: rect.width * 0.12, y: rect.height * 0.04, w: rect.width * 0.76, h: rect.height * 0.86 };
+  drawAnatomicalSkeleton(ctx, {
+    width: rect.width,
+    height: rect.height,
+    tone: "good",
+    fault: null,
+    point: (index) => canvasPointFromLandmark(landmarks[index], box, 0.2),
   });
 }
 
@@ -1485,21 +1511,19 @@ function startGuideAnim() {
 
 function renderGuide() {
   const spec = currentTutorial();
-  const jointLines = DEMO_EDGES.map(() => el("line", { "stroke-width": "1.8", "stroke-linecap": "round", stroke: "#d7fff1" }));
-  const jointDots = DEMO_JOINTS.map(() => el("circle", { r: "1.35", fill: "#f4f7fb" }));
   const steps = spec.steps.map((text, index) => el("li", {}, [
     el("b", { text: String(index + 1) }),
     el("span", { text }),
   ]));
+  const canvas = el("canvas", { class: "guide-canvas" });
   guideRefs = {
-    jointLines,
-    jointDots,
+    canvas,
     step: el("div", { class: "guide-step", text: "Step 1" }),
     steps,
   };
-  const sheet = el("div", { class: "card guide-sheet", role: "dialog", "aria-modal": "true", "aria-label": "How to do it" }, [
+  const sheet = el("div", { class: "card guide-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Full Guide" }, [
     el("div", { class: "guide-demo" }, [
-      el("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" }, [...jointLines, ...jointDots]),
+      canvas,
       guideRefs.step,
     ]),
     el("div", { class: "guide-copy" }, [
@@ -1582,18 +1606,28 @@ function renderSettings() {
         openSettings();
       },
     }, { full: "Full Coach", short: "Short Cues", chimes: "Chimes Only" }[mode]))),
+    el("h3", { text: "Camera feed" }),
+    el("button", {
+      class: "ghost-btn",
+      type: "button",
+      onClick: () => {
+        state.settings.cameraFeed = state.settings.cameraFeed === false;
+        persist();
+        showToast(state.settings.cameraFeed ? "Camera feed on." : "Dark stage on.");
+        closeSettings();
+        if (view === "live") paint(session && session.lastPose);
+        else render();
+      },
+    }, state.settings.cameraFeed === false ? "Camera feed: off" : "Camera feed: on"),
     el("h3", { text: "Practice" }),
     el("button", {
       class: "ghost-btn",
       type: "button",
       onClick: () => {
-        state.settings.demo = !state.settings.demo;
-        persist();
-        showToast(state.settings.demo ? "Practice mode on." : "Practice mode off.");
         closeSettings();
-        render();
+        start("program", true);
       },
-    }, state.settings.demo ? "Practice mode: on" : "Practice mode: off"),
+    }, "Try Demo Mode"),
     el("h3", { text: "Skeleton lighting" }),
     el("div", { class: "seg" }, THEMES.map((theme) => {
       const open = state.unlockedThemes.includes(theme.id);
@@ -1759,6 +1793,7 @@ window.addEventListener("resize", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (wakeWanted && document.visibilityState === "visible") holdScreenAwake();
+  if (document.visibilityState === "visible") refreshServiceWorker();
 });
 document.addEventListener("pointerdown", () => audio.unlock(), { once: true });
 document.addEventListener("keydown", (event) => {
@@ -1773,6 +1808,10 @@ window.__kb = {
   async startDay(id) {
     if (id) selectedDay = id;
     await start("program", true);
+  },
+  async startLive(id) {
+    if (id) selectedDay = id;
+    await start("program", false);
   },
   async startExpress() {
     await start("express", true);
@@ -1791,6 +1830,8 @@ window.__kb = {
     session.pausedManual = false;
     session.frame = { paused: false, awaySince: null, backSince: null };
     session.input = "demo";
+    session.cameraState = "demo";
+    session.peekGuide = false;
     const exercise = current();
     session.counter = createRepCounter(exercise.pattern, exercise.id);
     session.counter.prime({ reps: options.reps ?? 8, phase: "bottom", reachedDepth: true });
@@ -1833,8 +1874,10 @@ window.__kb = {
       tone: session && session.tone,
       title: (document.querySelector(".live-title") || document.querySelector(".title") || {}).textContent || "",
       rep: (document.querySelector(".big-num") || {}).textContent || "",
-      banner: (document.querySelector(".cue-banner") || {}).textContent || "",
+      banner: (document.querySelector(".cue-pill") || {}).textContent || "",
       pill: (document.querySelector(".pill-text") || {}).textContent || "",
+      status: (document.querySelector(".status-label") || {}).textContent || "",
+      expanded: !!(document.querySelector(".live-grid") && document.querySelector(".live-grid").classList.contains("is-expanded")),
       overlay: pause ? pause.textContent : "",
       ready: (document.querySelector(".veil-title") || {}).textContent || "",
       version: (document.querySelector(".ver") || {}).textContent || "",
@@ -1856,12 +1899,30 @@ async function loadMotion() {
   }
 }
 
+async function refreshServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.update();
+  } catch {
+    /* Offline foreground checks should not interrupt a workout. */
+  }
+}
+
 async function boot() {
   applyChrome();
   await Promise.all([audio.load(), loadMotion()]);
   renderAndBars();
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || swRefreshing) return;
+      swRefreshing = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker.register("./sw.js").then((reg) => {
+      reg.update().catch(() => {});
+    }).catch(() => {});
   }
 }
 

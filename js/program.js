@@ -45,6 +45,7 @@ export const EXERCISES = {
       lockout: "Lockout — ribs down, glutes on",
       level: "Stay square — don't lean",
     },
+    howto: ["Soft knees, bell close", "Push hips back, flat back", "Stand tall, squeeze glutes"],
   },
   squat: {
     id: "squat",
@@ -83,6 +84,7 @@ export const EXERCISES = {
       lockout: "Stand tall — glutes finish it",
       level: "Weight even through both feet",
     },
+    howto: ["Feet wide, knees soft", "Sit down, chest tall", "Stand up, squeeze glutes"],
   },
   row: {
     id: "row",
@@ -121,6 +123,7 @@ export const EXERCISES = {
       lockout: "Reach long without rounding",
       level: "Hips stay square",
     },
+    howto: ["Hinge, flat back", "Pull the bell to your hip", "Lower with a long arm"],
   },
   swing: {
     id: "swing",
@@ -155,6 +158,7 @@ export const EXERCISES = {
       lockout: "Snap tall — float, don't heave",
       level: "Shoulders level at lockout",
     },
+    howto: ["Feet wide, knees soft", "Push hips back, flat back", "Snap hips forward, squeeze glutes"],
   },
   march: {
     id: "march",
@@ -193,6 +197,7 @@ export const EXERCISES = {
       lockout: "Ribs down, crown up",
       level: "Level shoulders — don't lean",
     },
+    howto: ["Stand tall, bell at your side", "March with short steps", "Keep shoulders level"],
   },
   gorilla: {
     id: "gorilla",
@@ -231,6 +236,7 @@ export const EXERCISES = {
       lockout: "Set the bell down with a long arm",
       level: "Hips don't twist",
     },
+    howto: ["Hinge over both bells", "Row one bell to your hip", "Set it down, switch sides"],
   },
   halo: {
     id: "halo",
@@ -269,6 +275,7 @@ export const EXERCISES = {
       lockout: "Finish tall between circles",
       level: "Don't side-bend to help the bell",
     },
+    howto: ["Stand tall, ribs down", "Circle the bell around your head", "Stay tall, switch direction"],
   },
   plank: {
     id: "plank",
@@ -307,6 +314,7 @@ export const EXERCISES = {
       lockout: "Reset the plank between pulls",
       level: "Hips stay quiet",
     },
+    howto: ["High plank, body long", "Pull the bell through", "Keep hips quiet"],
   },
 };
 
@@ -338,6 +346,8 @@ export const WARMUP_GUIDE = {
   a: { kicker: "1. HINGE", tag: "Hips back, chest proud", image: "hinge" },
   b: { kicker: "2. STAND", tag: "Stand tall and easy", image: "lock" },
 };
+
+export const WARMUP_HOWTO = ["Soft knees, hips back", "Slow shoulder circles", "Long spine, easy sweeps"];
 
 export const WARMUP_TUTORIAL = {
   name: "Warm-up",
