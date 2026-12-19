@@ -36,7 +36,7 @@ import {
 import { DAYS, WARMUP, WARMUP_GUIDE, WARMUP_HOWTO, WARMUP_TUTORIAL, dayPlan, expressPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
-import { canvasPointFromLandmark, drawAnatomicalSkeleton, landmarksFromDemoJoints } from "./skeleton.js";
+import { createSkeletonView, landmarksFromDemoJoints } from "./skeleton.js";
 import { checkRepo, syncWorkout } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
 
@@ -78,6 +78,8 @@ let modalOpen = false;
 let liveRefs = {};
 let frameRefs = {};
 let guideRefs = {};
+let liveSkeleton = null;
+let guideSkeleton = null;
 let guideOpen = false;
 let guideRaf = 0;
 let booting = false;
@@ -302,6 +304,14 @@ function weekChip() {
 
 function render() {
   applyChrome();
+  if (view !== "live" && liveSkeleton) {
+    liveSkeleton.dispose();
+    liveSkeleton = null;
+  }
+  if (guideSkeleton) {
+    guideSkeleton.dispose();
+    guideSkeleton = null;
+  }
   if (view === "home") root.replaceChildren(renderHome());
   else if (view === "live") root.replaceChildren(renderLive());
   else if (view === "framing") root.replaceChildren(renderFraming());
@@ -1271,53 +1281,74 @@ function projectDemoJoints(joints, bounds) {
   return joints.map(([x, y]) => [x * scale + ox, y * scale + oy]);
 }
 
-function fitCanvas(canvas) {
+function canvasSize(canvas) {
   const rect = canvas.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  const width = Math.max(1, Math.round(rect.width * dpr));
-  const height = Math.max(1, Math.round(rect.height * dpr));
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, rect.width, rect.height);
-  return { ctx, rect };
+  return { rect, width: Math.max(1, rect.width), height: Math.max(1, rect.height) };
+}
+
+function landmarksInBox(landmarks, box, width, height, mirror) {
+  if (!landmarks) return null;
+  return landmarks.map((landmark) => {
+    if (!landmark) return landmark;
+    const nx = mirror ? 1 - landmark.x : landmark.x;
+    return {
+      ...landmark,
+      x: (box.x + nx * box.w) / width,
+      y: (box.y + landmark.y * box.h) / height,
+    };
+  });
+}
+
+function ensureLiveSkeleton() {
+  const canvas = liveRefs.canvas;
+  if (!canvas) return null;
+  if (!liveSkeleton || liveSkeleton.canvas !== canvas) {
+    if (liveSkeleton) liveSkeleton.dispose();
+    liveSkeleton = createSkeletonView(canvas);
+  }
+  return liveSkeleton;
 }
 
 function drawStageSkeleton(poseFrame) {
   const canvas = liveRefs.canvas;
   if (!canvas) return;
-  const { ctx, rect } = fitCanvas(canvas);
-  if (!poseFrame) return;
+  const view3d = ensureLiveSkeleton();
+  if (!view3d) return;
+  const { width, height } = canvasSize(canvas);
   const tone = session.tone === "bad" ? "bad" : "good";
   const fault = session.tone === "bad" ? session.primary : null;
-  if (poseFrame.landmarks) {
+  const exerciseId = session.phase === "warmup" || session.phase === "gate" ? current().id : current().id;
+  if (poseFrame && poseFrame.landmarks) {
     const video = liveRefs.video;
-    const box = fitBox(video.videoWidth, video.videoHeight, rect.width, rect.height);
-    drawAnatomicalSkeleton(ctx, {
-      width: rect.width,
-      height: rect.height,
+    const box = fitBox(video.videoWidth, video.videoHeight, width, height);
+    const mirror = (state.settings.cameraFacing || pose.getFacing()) !== "environment";
+    const landmarks = landmarksInBox(poseFrame.landmarks, box, width, height, mirror);
+    view3d.render({
+      poseFrame: { ...poseFrame, landmarks },
       tone,
       fault,
-      point: (index) => canvasPointFromLandmark(poseFrame.landmarks[index], box),
+      exerciseId,
+      mode: "live",
+      mirror: false,
+      box: { x: 0, y: 0, w: width, h: height },
     });
     return;
   }
-  if (poseFrame.demoJoints && poseFrame.demoJoints.length) {
+  if (poseFrame && poseFrame.demoJoints && poseFrame.demoJoints.length) {
     const projected = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
-    const landmarks = landmarksFromDemoJoints(poseFrame.demoJoints, (_joint, i) => {
-      const point = projected[i] || [50, 50];
-      return { x: point[0] / 100, y: point[1] / 100 };
-    });
-    const box = { x: rect.width * 0.22, y: rect.height * 0.04, w: rect.width * 0.56, h: rect.height * 0.9 };
-    drawAnatomicalSkeleton(ctx, {
-      width: rect.width,
-      height: rect.height,
+    const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]));
+    view3d.render({
+      poseFrame: { ...poseFrame, landmarks, demoJoints: null },
       tone,
       fault,
-      point: (index) => canvasPointFromLandmark(landmarks[index], box, 0.2),
+      exerciseId,
+      mode: "demo",
+      mirror: false,
+      box: { x: 0, y: 0, w: width, h: height },
     });
+    return;
   }
+  view3d.render({ poseFrame: null, tone, fault, exerciseId, mode: "demo" });
 }
 
 function fitBox(vw, vh, cw, ch) {
@@ -1465,19 +1496,22 @@ function currentTutorial() {
 
 function paintGuideFigure(poseFrame) {
   if (!guideRefs.canvas || !poseFrame || !poseFrame.demoJoints) return;
-  const { ctx, rect } = fitCanvas(guideRefs.canvas);
+  if (!guideSkeleton || guideSkeleton.canvas !== guideRefs.canvas) {
+    if (guideSkeleton) guideSkeleton.dispose();
+    guideSkeleton = createSkeletonView(guideRefs.canvas);
+  }
+  const { width, height } = canvasSize(guideRefs.canvas);
   const projected = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
-  const landmarks = landmarksFromDemoJoints(poseFrame.demoJoints, (_joint, i) => {
-    const point = projected[i] || [50, 50];
-    return { x: point[0] / 100, y: point[1] / 100 };
-  });
-  const box = { x: rect.width * 0.12, y: rect.height * 0.04, w: rect.width * 0.76, h: rect.height * 0.86 };
-  drawAnatomicalSkeleton(ctx, {
-    width: rect.width,
-    height: rect.height,
+  const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]));
+  const spec = currentTutorial();
+  guideSkeleton.render({
+    poseFrame: { ...poseFrame, landmarks, demoJoints: null },
     tone: "good",
     fault: null,
-    point: (index) => canvasPointFromLandmark(landmarks[index], box, 0.2),
+    exerciseId: spec.exerciseId,
+    mode: "guide",
+    mirror: false,
+    box: { x: 0, y: 0, w: width, h: height },
   });
 }
 
@@ -1558,6 +1592,10 @@ function closeGuide() {
   guideOpen = false;
   if (session) session.guideOpen = false;
   stopGuideAnim();
+  if (guideSkeleton) {
+    guideSkeleton.dispose();
+    guideSkeleton = null;
+  }
   const existing = root.querySelector(".guide-modal");
   if (existing) existing.remove();
   guideRefs = {};
@@ -1885,6 +1923,8 @@ window.__kb = {
       wake: document.body.dataset.wake || "off",
       layout: document.body.dataset.layout || "",
       stage: (document.querySelector(".stage") || {}).className || "",
+      skeletonReady: !!(liveSkeleton && liveSkeleton.ready),
+      guideSkeletonReady: !!(guideSkeleton && guideSkeleton.ready),
     };
   },
 };

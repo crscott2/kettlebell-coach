@@ -3,8 +3,8 @@
  * Imported by the app and by scripts/self-check.mjs.
  */
 
-export const VERSION = "1.2.0";
-export const CACHE_NAME = "kb-coach-v4";
+export const VERSION = "1.3.0";
+export const CACHE_NAME = "kb-coach-v5";
 
 const PATTERN_EXERCISE = {
   swing: "swing",

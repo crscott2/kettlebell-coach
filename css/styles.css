@@ -513,6 +513,7 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
 .joints line { filter: drop-shadow(0 0 4px rgba(215, 255, 241, 0.45)); }
 .joints circle { filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.35)); }
 .cam, .cam-draw { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; }
+.cam-draw, .guide-canvas { display: block; background: transparent; }
 .cam {
   opacity: 0.25;
   transform: scaleX(-1);

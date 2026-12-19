@@ -259,6 +259,7 @@ export function createPoseController(onFrame, onStatus) {
           const result = landmarker.detectForVideo(video, now);
           const landmarks = result && result.landmarks && result.landmarks[0];
           pose = poseFromLandmarks(landmarks);
+          pose.worldLandmarks = (result && result.worldLandmarks && result.worldLandmarks[0]) || null;
           lastLivePose = pose;
         } else if (lastLivePose) {
           pose = { ...lastLivePose };
