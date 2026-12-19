@@ -1853,11 +1853,13 @@ function startGuideAnim() {
     const u = (((t % GUIDE_REP_MS) + GUIDE_REP_MS) % GUIDE_REP_MS) / GUIDE_REP_MS;
     const step = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
     const move = spec.moves && spec.moves[step];
+    const warmupMove = !session || session.warmupOnly || session.phase === "warmup";
     const poseFrame = demoPose(t, {
       pattern: move ? move.pattern : spec.pattern,
       exerciseId: move ? move.exerciseId : spec.exerciseId,
       form: "good",
       calm: true,
+      warmup: warmupMove,
     });
     poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
     paintGuideFigure(poseFrame);
@@ -2199,15 +2201,21 @@ window.__kb = {
     if (!guideOpen) openGuide();
     stopGuideAnim();
     const spec = currentTutorial();
+    const u = (((t % GUIDE_REP_MS) + GUIDE_REP_MS) % GUIDE_REP_MS) / GUIDE_REP_MS;
+    const step = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+    const move = spec.moves && spec.moves[step];
+    const warmupMove = !session || session.warmupOnly || session.phase === "warmup";
     const poseFrame = demoPose(t, {
-      pattern: spec.pattern,
-      exerciseId: spec.exerciseId,
+      pattern: move ? move.pattern : spec.pattern,
+      exerciseId: move ? move.exerciseId : spec.exerciseId,
       form: "good",
       repMs: GUIDE_REP_MS,
       calm: true,
+      warmup: warmupMove,
     });
-    paintGuideFigure(poseFrame);
-    if (guideRefs.step) guideRefs.step.textContent = "Step 2";
+    poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
+    for (let i = 0; i < 6; i += 1) paintGuideFigure(poseFrame);
+    if (guideRefs.step) guideRefs.step.textContent = `Step ${step + 1}`;
   },
   skipCalibration() {
     skipCalibration();

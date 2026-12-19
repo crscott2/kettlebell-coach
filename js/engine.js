@@ -3,8 +3,10 @@
  * Imported by the app and by scripts/self-check.mjs.
  */
 
-export const VERSION = "1.3.3";
-export const CACHE_NAME = "kb-coach-v8";
+import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
+
+export const VERSION = "1.3.4";
+export const CACHE_NAME = "kb-coach-v9";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -657,10 +659,11 @@ function curvePose(tMs, options, curve) {
     source: "demo",
     landmarks: null,
     haloAngle: wrapAngle(read("haloAngleAppUnwrapped", read("haloAngleMidUnwrapped", 0))),
-    demoJoints: options.pin ? null : sampleSeries(curve.poses, u),
-    demoBounds: curve.bounds || null,
-    exerciseId: options.exerciseId || null,
+    demoJoints: options.pin ? null : textbookDemoJoints(exerciseId, u, { warmup: !!options.warmup }),
+    demoBounds: null,
+    exerciseId: options.exerciseId || exerciseId,
   };
+  if (pose.demoJoints) pose.demoBounds = demoJointBounds(pose.demoJoints);
   if (options.pin) Object.assign(pose, options.pin);
   return pose;
 }
@@ -728,7 +731,10 @@ export function demoPose(tMs, options = {}) {
     source: "demo",
     landmarks: null,
     haloAngle: pattern === "halo" ? (tMs / 700) * Math.PI * 2 : 0,
+    demoJoints: options.pin ? null : textbookDemoJoints(options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift", u, { warmup: !!options.warmup }),
+    exerciseId: options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift",
   };
+  if (pose.demoJoints) pose.demoBounds = demoJointBounds(pose.demoJoints);
   if (options.pin) Object.assign(pose, options.pin);
   return pose;
 }

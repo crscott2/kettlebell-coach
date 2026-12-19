@@ -484,7 +484,7 @@ function poseHeadNeck(view, targets) {
     const rise = look.y - targets.shoulder.y;
     const reach = Math.max(0.08, Math.hypot(look.x - targets.shoulder.x, rise));
     pitch = clampAngle(Math.atan2(look.x - targets.shoulder.x, Math.max(0.05, rise)) * 0.35, 25);
-    if (targets.ear) pitch = clampAngle(Math.atan2(targets.ear.y - look.y, reach), 25);
+    if (targets.ear) pitch = clampAngle(Math.atan2(targets.ear.y - look.y, reach), targets.mode === "live" ? 25 : 12);
   }
 
   _headEuler.set(pitch * 0.35, yaw * 0.35, roll * 0.35, "XYZ");
@@ -495,7 +495,7 @@ function poseHeadNeck(view, targets) {
   _headTarget.setFromEuler(_headEuler);
   if (headRest) _headTarget.premultiply(headRest.quaternion);
   if (!view.headQuat) view.headQuat = _headTarget.clone();
-  else view.headQuat.slerp(_headTarget, 0.22);
+  else view.headQuat.slerp(_headTarget, targets.mode === "live" ? 0.22 : 0.7);
   bones.head.quaternion.copy(view.headQuat);
   bones.neck.updateWorldMatrix(false, true);
 }
@@ -613,8 +613,9 @@ function poseHands(view, grip) {
         curlBoneAround(mid, across, 1.85 * sign);
         curlBoneAround(dist, across, 1.25 * sign);
       } else {
-        curlBoneAround(prox, across, 0.16 * sign);
-        curlBoneAround(mid, across, 0.1 * sign);
+        curlBoneAround(prox, across, 0.62 * sign);
+        curlBoneAround(mid, across, 0.55 * sign);
+        curlBoneAround(dist, across, 0.35 * sign);
       }
     }
     if (hold) {
@@ -649,10 +650,6 @@ function flattenFoot(view, side) {
     toe.quaternion.copy(toeRest.quaternion);
     toe.updateWorldMatrix(false, true);
   }
-  const quat = foot.getWorldQuaternion(new THREE.Quaternion()).invert();
-  const local = new THREE.Vector3(0, 0, 1).applyQuaternion(quat).normalize();
-  foot.rotateOnAxis(local, -0.55);
-  foot.updateWorldMatrix(false, true);
 }
 
 function plantedSides(view, exerciseId) {
@@ -785,7 +782,8 @@ function poseSkeleton(view, targets, fault) {
 
   correctFacing(view, scaled);
   root.updateWorldMatrix(true, true);
-  smoothPose(view, scaled.mode === "live" ? 0.38 : 0.55);
+  const demoMode = scaled.mode !== "live";
+  smoothPose(view, scaled.mode === "live" ? 0.38 : 0.92, demoMode);
   flattenPlantedFeet(view, scaled.exerciseId, scaled.plantFeet);
   poseHands(view, scaled.grip || "open");
   view.lastTargets = scaled;
@@ -842,9 +840,23 @@ function capturePose(view) {
   return pose;
 }
 
-function smoothPose(view, alpha) {
+function poseJump(prev, next) {
+  if (!prev || !next || prev.length !== next.length) return 1;
+  let max = 0;
+  for (let i = 0; i < next.length; i += 1) {
+    if (!prev[i] || prev[i].bone !== next[i].bone) return 1;
+    max = Math.max(max, prev[i].quaternion.angleTo(next[i].quaternion));
+  }
+  return max;
+}
+
+function smoothPose(view, alpha, snapOnJump = false) {
   const next = capturePose(view);
   if (!view.prevPose || view.prevPose.length !== next.length) {
+    view.prevPose = next;
+    return;
+  }
+  if (snapOnJump && poseJump(view.prevPose, next) > 0.42) {
     view.prevPose = next;
     return;
   }

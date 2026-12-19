@@ -327,7 +327,7 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.3.3" && CACHE_NAME === "kb-coach-v8" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v7") && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
+check("version", VERSION === "1.3.4" && CACHE_NAME === "kb-coach-v9" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && !sw.includes("kb-coach-v8") && !sw.includes("kb-coach-v7") && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
