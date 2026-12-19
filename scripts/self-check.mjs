@@ -1,0 +1,312 @@
+import fs from "node:fs";
+import path from "node:path";
+import {
+  assessForm,
+  applyDifficulty,
+  buildEntry,
+  buildIcs,
+  consecutiveRhythm,
+  createBagStore,
+  createRepCounter,
+  demoPose,
+  encodeB64,
+  decodeB64,
+  evaluateMilestones,
+  formatSummary,
+  framePause,
+  freshState,
+  handHold,
+  mergeRemoteList,
+  momentumPhase,
+  normalizeState,
+  parseRepo,
+  parseToken,
+  poseFromLandmarks,
+  setMotionLibrary,
+  programWeek,
+  weekKey,
+  VERSION,
+  CACHE_NAME,
+} from "../js/engine.js";
+import { dayPlan, expressPlan, formatDose } from "../js/program.js";
+import { buildManifest, validateCatalog } from "./ara-catalog.mjs";
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+let failed = 0;
+function check(name, cond) {
+  if (!cond) {
+    failed += 1;
+    console.error(`FAIL ${name}`);
+  }
+}
+
+const catalog = validateCatalog();
+check("catalog range", catalog.errors.length === 0);
+if (catalog.errors.length) console.error(catalog.errors.join("\n"));
+
+const manifest = JSON.parse(fs.readFileSync(path.join(root, "assets/audio/manifest.json"), "utf8"));
+const built = buildManifest(manifest);
+check("manifest count", manifest.clipCount === built.clipCount && manifest.clipCount >= 120 && manifest.clipCount <= 150);
+check("manifest voice", manifest.voice === "ara");
+
+let mp3Count = 0;
+const mp3Missing = [];
+for (const [category, items] of Object.entries(manifest.categories || {})) {
+  for (const item of items || []) {
+    const expected = `${category}/${item.id}.mp3`;
+    const filePath = item.file ? path.join(root, "assets/audio", item.file) : "";
+    let ok = item.file === expected && fs.existsSync(filePath);
+    if (ok) {
+      const buf = fs.readFileSync(filePath);
+      ok = buf.length > 400 && (buf[0] === 0xff || buf.subarray(0, 3).toString() === "ID3");
+    }
+    if (ok) mp3Count += 1;
+    else mp3Missing.push(item.id || expected);
+  }
+}
+check(`mp3 files ${mp3Count}`, mp3Count === 140 && mp3Missing.length === 0);
+if (mp3Missing.length) console.error(mp3Missing.join(","));
+
+const motionPath = path.join(root, "assets/data/motion-curves.json");
+const motion = JSON.parse(fs.readFileSync(motionPath, "utf8"));
+const motionBytes = fs.statSync(motionPath).size;
+check("motion size", motionBytes >= 50000 && motionBytes <= 150000);
+check("motion exercises", ["swing", "deadlift", "squat", "row", "gorilla", "march", "halo", "plank"].every((id) => motion.exercises[id] && motion.exercises[id].poses.length === 41));
+check("raw curves not shipped", !fs.existsSync(path.join(root, "trained-motion-curves.json")));
+setMotionLibrary(motion);
+
+const day = dayPlan("A", { repDelta: 0, timeDelta: 0, restDelta: 0 });
+check("day title", day.name === "Core, Pull, Lift & Legs");
+check("day dose", formatDose(day.exercises[0]) === "3 × 8");
+check("swing dose", formatDose(day.exercises[3]) === "3 × 10");
+check("march dose", formatDose(day.exercises[4]) === "3 × 30s/side");
+check("no weight copy", !JSON.stringify(day).includes("lb") && !JSON.stringify(day).match(/road to june/i));
+
+const express = expressPlan({ repDelta: 0, timeDelta: 0, restDelta: 0 });
+check("express", express.exercises.length === 4 && express.name === "10-Min Express");
+
+const counter = createRepCounter("swing");
+let clean = 0;
+let reps = 0;
+for (let t = 0; t <= 24000; t += 40) {
+  const result = counter.update(demoPose(t, { pattern: "swing", form: "good" }), t);
+  if (result.counted) {
+    reps += 1;
+    if (result.clean) clean += 1;
+  }
+}
+check(`swing reps ${reps}`, reps >= 10 && reps <= 16);
+check("swing clean", clean === reps);
+
+const dirty = createRepCounter("swing");
+let badReps = 0;
+let badClean = 0;
+for (let t = 0; t <= 24000; t += 40) {
+  const result = dirty.update(demoPose(t, { pattern: "swing", form: "bad" }), t);
+  if (result.counted) {
+    badReps += 1;
+    if (result.clean) badClean += 1;
+  }
+}
+check(`bad reps ${badReps}`, badReps >= 9);
+check("bad not clean", badClean < badReps);
+
+const idle = createRepCounter("hinge");
+for (let t = 0; t <= 4000; t += 50) idle.update(demoPose(0, { pin: { hipAngle: 170, spineAngle: 172, inFrame: true, kneeAngle: 170, wristHeight: 0 } }), t);
+check("no phantom reps", idle.snapshot().reps === 0);
+
+const squat = createRepCounter("squat");
+let squats = 0;
+for (let t = 0; t <= 18000; t += 40) {
+  if (squat.update(demoPose(t, { pattern: "squat", exerciseId: "squat", form: "good" }), t).counted) squats += 1;
+}
+check(`squat reps ${squats}`, squats >= 4);
+
+const plank = createRepCounter("plank", "plank");
+const plankPose = (elbow) => ({ inFrame: true, elbowAngle: elbow, elbowAngleWorking: elbow, spineAngle: 170, spineAngleMidline: 170, shoulderLevel: 0.01, torsoFromHorizontal: 80 });
+plank.update(plankPose(172), 0);
+plank.update(plankPose(130), 400);
+const plankCount = plank.update(plankPose(172), 1000);
+check("plank real pull counts", plankCount.counted === true && plank.snapshot().reps === 1);
+const plankOld = createRepCounter("plank", "plank");
+plankOld.update(plankPose(172), 0);
+plankOld.update(plankPose(150), 400);
+check("plank shallow pull waits", plankOld.snapshot().reps === 0);
+
+const rowClean = assessForm({ spineAngle: 112, spineAngleMidline: 150, elbowAngle: 80, elbowAngleWorking: 80, hipAngle: 110, kneeAngle: 160, torsoFromHorizontal: 40, kneeCave: 0, kneeForward: 0, shoulderLevel: 0.01 }, "row", { exerciseId: "row", phase: "bottom", reachedDepth: true });
+check("row midline stays green", rowClean.spine === "pass" && rowClean.primary == null);
+const gorillaClean = assessForm({ spineAngle: 104, spineAngleMidline: 156, elbowAngle: 70, elbowAngleWorking: 70, hipAngle: 100, kneeAngle: 160, torsoFromHorizontal: 30, kneeCave: 0, kneeForward: 0, shoulderLevel: 0.01 }, "row", { exerciseId: "gorilla", phase: "bottom", reachedDepth: true });
+check("gorilla midline stays green", gorillaClean.spine === "pass");
+const rowRound = assessForm({ spineAngle: 170, spineAngleMidline: 128, elbowAngle: 80, elbowAngleWorking: 80, hipAngle: 110, kneeAngle: 160, torsoFromHorizontal: 40, kneeCave: 0, kneeForward: 0, shoulderLevel: 0.01 }, "row", { exerciseId: "row", phase: "bottom", reachedDepth: true });
+check("row midline flags rounding", rowRound.primary === "spine");
+
+const march = createRepCounter("march", "march");
+const marchPose = (standing, lifted) => ({ inFrame: true, kneeAngle: standing, kneeAngleLift: lifted, spineAngle: 170, spineAngleMidline: 172, shoulderLevel: 0.01, torsoFromHorizontal: 84 });
+march.update(marchPose(172, 168), 0);
+march.update(marchPose(172, 120), 200);
+const marchCount = march.update(marchPose(172, 170), 700);
+check("march uses lifted knee", marchCount.counted === true);
+
+let curveReps = 0;
+const curveSwing = createRepCounter("swing", "swing");
+for (let t = 0; t <= 12000; t += 40) {
+  if (curveSwing.update(demoPose(t, { pattern: "swing", exerciseId: "swing", form: "good" }), t).counted) curveReps += 1;
+}
+check(`curve swing reps ${curveReps}`, curveReps >= 5);
+const curveSample = demoPose(400, { pattern: "swing", exerciseId: "swing", form: "good" });
+check("curve drives demo joints", Array.isArray(curveSample.demoJoints) && curveSample.demoJoints.length === motion.jointIndex.length);
+
+const halo = createRepCounter("halo", "halo");
+let haloReps = 0;
+for (let t = 0; t <= 16000; t += 40) {
+  if (halo.update(demoPose(t, { pattern: "halo", exerciseId: "halo", form: "good" }), t).counted) haloReps += 1;
+}
+check(`halo curve reps ${haloReps}`, haloReps >= 4);
+check("halo curve present", Array.isArray(motion.exercises.halo.curves.haloAngleAppUnwrapped));
+
+let plankFaults = 0;
+for (let t = 0; t <= 4370; t += 40) {
+  const pose = demoPose(t, { pattern: "plank", exerciseId: "plank", form: "good" });
+  if (assessForm(pose, "plank", { exerciseId: "plank", phase: "bottom", reachedDepth: true }).primary) plankFaults += 1;
+}
+check("plank coach curve stays green", plankFaults === 0);
+check("halo audio fallback", fs.readFileSync(path.join(root, "js/audio.js"), "utf8").includes("speakText(clip.text"));
+
+let hand = { since: null, fired: false };
+hand = handHold(hand, { handRaised: true, inFrame: true }, 1000);
+check("hand not yet", hand.justFired === false);
+hand = handHold(hand, { handRaised: true, inFrame: true }, 1000 + 799);
+check("hand still short", hand.justFired === false);
+hand = handHold(hand, { handRaised: true, inFrame: true }, 1000 + 800);
+check("hand fires", hand.justFired === true);
+hand = handHold(hand, { handRaised: true, inFrame: true }, 1000 + 900);
+check("hand once", hand.justFired === false);
+hand = handHold(hand, { handRaised: false, inFrame: true }, 2000);
+check("hand resets", hand.since == null);
+
+let frame = { paused: false, awaySince: null, backSince: null };
+frame = framePause(frame, false, 0);
+check("not paused immediately", frame.paused === false);
+frame = framePause(frame, false, 1999);
+check("under two seconds", frame.paused === false);
+frame = framePause(frame, false, 2000);
+check("pauses at two seconds", frame.paused === true);
+frame = framePause(frame, true, 2100);
+check("waits to resume", frame.paused === true);
+frame = framePause(frame, true, 2500);
+check("resumes after return", frame.paused === false);
+
+const mods = applyDifficulty({ repDelta: 0, timeDelta: 0, restDelta: 0 }, "easy");
+check("easy reps", mods.repDelta === 2 && mods.timeDelta === 5);
+const tough = applyDifficulty(mods, "tough");
+check("tough rest", tough.restDelta === 10 && tough.repDelta === 2);
+check("phase labels", momentumPhase(5, 12).id === "groove" && momentumPhase(9, 12).id === "final");
+
+const good = assessForm(demoPose(800, { pattern: "swing", form: "good", pin: { hipAngle: 105, spineAngle: 172, kneeAngle: 164, torsoFromHorizontal: 48, kneeCave: 0, kneeForward: 0 } }), "swing", { phase: "bottom", reachedDepth: true });
+check("good spine", good.spine === "pass" && good.depth === "pass" && good.lockout === "pending" && good.primary == null);
+const rounded = assessForm(demoPose(800, { pin: { hipAngle: 105, spineAngle: 128, kneeAngle: 164, torsoFromHorizontal: 48, kneeCave: 0, kneeForward: 0, inFrame: true } }), "swing", { phase: "bottom", reachedDepth: true });
+check("rounded spine", rounded.primary === "spine" && rounded.spine === "fail");
+
+check("repo", parseRepo("crscott2/kettlebell-log") === "crscott2/kettlebell-log");
+check("bad repo", parseRepo("../etc/passwd") == null && parseRepo("nope") == null);
+check("token", parseToken(`github_pat_${"a".repeat(20)}`) && parseToken("short") == null);
+
+const entry = buildEntry({
+  id: "w_test",
+  date: "2026-12-18",
+  program: "Day A",
+  duration: 1200,
+  totalReps: 40,
+  cleanPct: 90,
+  difficulty: "right",
+  prs: ["First session"],
+  weeklyCount: 1,
+});
+check("entry fields", ["date", "program", "duration", "totalReps", "cleanPct", "difficulty", "prs", "weeklyCount"].every((key) => key in entry));
+const merged = mergeRemoteList([{ id: "w_test", totalReps: 1 }], entry);
+check("idempotent sync", merged.ok && merged.list.length === 1 && merged.list[0].totalReps === 40);
+check("summary text", formatSummary(entry).includes("Clean: 90%") && !formatSummary(entry).includes("github_pat"));
+
+const ics = buildIcs({ days: ["MO", "WE", "FR"], time: "07:00", now: new Date(2026, 11, 18, 12, 0, 0) });
+check("ics", ics.includes("BEGIN:VCALENDAR") && ics.includes("RRULE:FREQ=WEEKLY") && ics.includes("SUMMARY:Kettlebell Coach"));
+
+const encoded = encodeB64("héllo kettlebell");
+check("b64", decodeB64(encoded) === "héllo kettlebell");
+
+const angle = poseFromLandmarks([
+  { x: 0.6, y: 0.2, visibility: 0.9 },
+  ...Array.from({ length: 6 }, () => ({ x: 0.5, y: 0.2, visibility: 0.2 })),
+  { x: 0.58, y: 0.24, visibility: 0.9 },
+  { x: 0.62, y: 0.24, visibility: 0.2 },
+  { x: 0.2, y: 0.2, visibility: 0.1 },
+  { x: 0.2, y: 0.2, visibility: 0.1 },
+  { x: 0.55, y: 0.35, visibility: 0.95 },
+  { x: 0.7, y: 0.35, visibility: 0.2 },
+  { x: 0.55, y: 0.5, visibility: 0.9 },
+  { x: 0.7, y: 0.5, visibility: 0.2 },
+  { x: 0.58, y: 0.62, visibility: 0.9 },
+  { x: 0.72, y: 0.62, visibility: 0.2 },
+  { x: 0.4, y: 0.55, visibility: 0.95 },
+  { x: 0.7, y: 0.55, visibility: 0.2 },
+  { x: 0.5, y: 0.75, visibility: 0.95 },
+  { x: 0.72, y: 0.75, visibility: 0.2 },
+  { x: 0.48, y: 0.92, visibility: 0.95 },
+  { x: 0.74, y: 0.92, visibility: 0.2 },
+]);
+check("landmarks parsed", angle && typeof angle.hipAngle === "number");
+
+let bag = createBagStore({}, () => 0.1);
+const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
+const seen = [];
+for (let i = 0; i < 3; i += 1) seen.push(bag.next("demo", items).id);
+check("bag unique", new Set(seen).size === 3);
+const again = bag.next("demo", items).id;
+check("bag reshuffle", seen.includes(again));
+
+const state = freshState(new Date(2026, 11, 18));
+state.stats.sessions = 1;
+state.stats.cleanReps = 50;
+state.stats.cleanSwings = 100;
+const unlocked = evaluateMilestones(normalizeState(state), { rhythmWeeks: 3, weekMet: true });
+check("milestones", unlocked.newly.some((item) => item.id === "first_workout") && unlocked.unlockedThemes.includes("gold") && unlocked.unlockedThemes.includes("violet"));
+check("week math", programWeek("2026-12-18", new Date(2026, 11, 18)) === 1);
+check("week math later", programWeek("2026-12-18", new Date(2026, 11, 25)) === 2);
+check("week key stable", weekKey(new Date(2026, 11, 18)) === weekKey(new Date(2026, 11, 18)));
+const rhythmLogs = [
+  { weekKey: weekKey(new Date(2026, 11, 7)), id: "1", date: "2026-12-07" },
+  { weekKey: weekKey(new Date(2026, 11, 8)), id: "2", date: "2026-12-08" },
+  { weekKey: weekKey(new Date(2026, 11, 9)), id: "3", date: "2026-12-09" },
+  { weekKey: weekKey(new Date(2026, 10, 24)), id: "4", date: "2026-11-24" },
+  { weekKey: weekKey(new Date(2026, 10, 25)), id: "5", date: "2026-11-25" },
+  { weekKey: weekKey(new Date(2026, 10, 26)), id: "6", date: "2026-11-26" },
+];
+check("rhythm run", consecutiveRhythm(rhythmLogs, 3, new Date(2026, 11, 18)) >= 1);
+
+const banned = [];
+for (const file of fs.readdirSync(path.join(root, "js"))) {
+  const text = fs.readFileSync(path.join(root, "js", file), "utf8");
+  if (/innerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/.test(text)) banned.push(file);
+  if (/github_pat_[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|XAI_API_KEY\s*=\s*['"][^'"]+['"]/.test(text)) banned.push(`${file} secret`);
+  if (/Road to June|20 lb/i.test(text)) banned.push(`${file} copy`);
+}
+check(`source hygiene ${banned.join(",")}`, banned.length === 0);
+
+const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
+check("version", VERSION === "1.1.0" && CACHE_NAME === "kb-coach-v2" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v1"));
+check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
+const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
+const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
+check("standalone landscape", manifestJson.display === "standalone" && manifestJson.orientation === "landscape" && String(manifestJson.background_color).toLowerCase() === "#090b0f");
+check("ios headers", html.includes('apple-mobile-web-app-capable" content="yes"') && html.includes('apple-mobile-web-app-status-bar-style" content="black-translucent"') && html.includes("viewport-fit=cover"));
+check("tv bleed", css.includes("#090B0F") && css.includes("100dvh") && css.includes("100vw") && css.includes("safe-area-inset-top") && css.includes("overflow: hidden"));
+check("wake lock", mainJs.includes("navigator.wakeLock") && mainJs.includes("keep-awake.mp4") && mainJs.includes("Full-Screen TV"));
+check("sw assets", [...sw.matchAll(/"\.\/[^"]+"/g)].every((match) => {
+  const rel = match[0].slice(3, -1);
+  if (rel === "") return true;
+  return fs.existsSync(path.join(root, rel));
+}));
+
+console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
+process.exit(failed ? 1 : 0);

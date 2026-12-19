@@ -1,0 +1,783 @@
+{
+  "version": 1,
+  "voice": "ara",
+  "clipCount": 140,
+  "categories": {
+    "rep_counts": [
+      {
+        "id": "rep-01a",
+        "text": "One.",
+        "file": "rep_counts/rep-01a.mp3",
+        "rep": 1
+      },
+      {
+        "id": "rep-02a",
+        "text": "Two.",
+        "file": "rep_counts/rep-02a.mp3",
+        "rep": 2
+      },
+      {
+        "id": "rep-02b",
+        "text": "Two. Quiet feet.",
+        "file": "rep_counts/rep-02b.mp3",
+        "rep": 2
+      },
+      {
+        "id": "rep-03a",
+        "text": "Three.",
+        "file": "rep_counts/rep-03a.mp3",
+        "rep": 3
+      },
+      {
+        "id": "rep-04a",
+        "text": "Four.",
+        "file": "rep_counts/rep-04a.mp3",
+        "rep": 4
+      },
+      {
+        "id": "rep-04b",
+        "text": "Four. Stay long.",
+        "file": "rep_counts/rep-04b.mp3",
+        "rep": 4
+      },
+      {
+        "id": "rep-05a",
+        "text": "Five.",
+        "file": "rep_counts/rep-05a.mp3",
+        "rep": 5
+      },
+      {
+        "id": "rep-05b",
+        "text": "Five. Halfway energy, same shape.",
+        "file": "rep_counts/rep-05b.mp3",
+        "rep": 5
+      },
+      {
+        "id": "rep-06a",
+        "text": "Six.",
+        "file": "rep_counts/rep-06a.mp3",
+        "rep": 6
+      },
+      {
+        "id": "rep-06b",
+        "text": "Six. Breathe.",
+        "file": "rep_counts/rep-06b.mp3",
+        "rep": 6
+      },
+      {
+        "id": "rep-07a",
+        "text": "Seven.",
+        "file": "rep_counts/rep-07a.mp3",
+        "rep": 7
+      },
+      {
+        "id": "rep-08a",
+        "text": "Eight.",
+        "file": "rep_counts/rep-08a.mp3",
+        "rep": 8
+      },
+      {
+        "id": "rep-08b",
+        "text": "Eight. Hips through.",
+        "file": "rep_counts/rep-08b.mp3",
+        "rep": 8
+      },
+      {
+        "id": "rep-09a",
+        "text": "Nine.",
+        "file": "rep_counts/rep-09a.mp3",
+        "rep": 9
+      },
+      {
+        "id": "rep-10a",
+        "text": "Ten.",
+        "file": "rep_counts/rep-10a.mp3",
+        "rep": 10
+      },
+      {
+        "id": "rep-10b",
+        "text": "Ten. Strong and unhurried.",
+        "file": "rep_counts/rep-10b.mp3",
+        "rep": 10
+      },
+      {
+        "id": "rep-11a",
+        "text": "Eleven.",
+        "file": "rep_counts/rep-11a.mp3",
+        "rep": 11
+      },
+      {
+        "id": "rep-12a",
+        "text": "Twelve.",
+        "file": "rep_counts/rep-12a.mp3",
+        "rep": 12
+      },
+      {
+        "id": "rep-12b",
+        "text": "Twelve. Close it clean.",
+        "file": "rep_counts/rep-12b.mp3",
+        "rep": 12
+      },
+      {
+        "id": "rep-13a",
+        "text": "Thirteen.",
+        "file": "rep_counts/rep-13a.mp3",
+        "rep": 13
+      },
+      {
+        "id": "rep-14a",
+        "text": "Fourteen.",
+        "file": "rep_counts/rep-14a.mp3",
+        "rep": 14
+      },
+      {
+        "id": "rep-15a",
+        "text": "Fifteen.",
+        "file": "rep_counts/rep-15a.mp3",
+        "rep": 15
+      },
+      {
+        "id": "rep-16a",
+        "text": "Sixteen.",
+        "file": "rep_counts/rep-16a.mp3",
+        "rep": 16
+      },
+      {
+        "id": "rep-17a",
+        "text": "Seventeen.",
+        "file": "rep_counts/rep-17a.mp3",
+        "rep": 17
+      },
+      {
+        "id": "rep-18a",
+        "text": "Eighteen.",
+        "file": "rep_counts/rep-18a.mp3",
+        "rep": 18
+      },
+      {
+        "id": "rep-19a",
+        "text": "Nineteen.",
+        "file": "rep_counts/rep-19a.mp3",
+        "rep": 19
+      },
+      {
+        "id": "rep-20a",
+        "text": "Twenty.",
+        "file": "rep_counts/rep-20a.mp3",
+        "rep": 20
+      },
+      {
+        "id": "rep-20b",
+        "text": "Twenty. That'll do.",
+        "file": "rep_counts/rep-20b.mp3",
+        "rep": 20
+      }
+    ],
+    "form_corrections": [
+      {
+        "id": "form-spine-01",
+        "text": "Neutral spine. Keep the chest proud.",
+        "file": "form_corrections/form-spine-01.mp3"
+      },
+      {
+        "id": "form-spine-02",
+        "text": "Flatten the back before you pull.",
+        "file": "form_corrections/form-spine-02.mp3"
+      },
+      {
+        "id": "form-spine-03",
+        "text": "Long neck. Don't chase the bell with your chin.",
+        "file": "form_corrections/form-spine-03.mp3"
+      },
+      {
+        "id": "form-spine-04",
+        "text": "Ribs down, crown up.",
+        "file": "form_corrections/form-spine-04.mp3"
+      },
+      {
+        "id": "form-spine-05",
+        "text": "You're rounding. Pause and stack the ribs.",
+        "file": "form_corrections/form-spine-05.mp3"
+      },
+      {
+        "id": "form-spine-06",
+        "text": "Eyes a few feet ahead, not in your lap.",
+        "file": "form_corrections/form-spine-06.mp3"
+      },
+      {
+        "id": "form-hinge-01",
+        "text": "Hips back. The knees are just along for the ride.",
+        "file": "form_corrections/form-hinge-01.mp3"
+      },
+      {
+        "id": "form-hinge-02",
+        "text": "Sit deeper into the hinge, then stand.",
+        "file": "form_corrections/form-hinge-02.mp3"
+      },
+      {
+        "id": "form-hinge-03",
+        "text": "That hinge was short. Reach the hips back.",
+        "file": "form_corrections/form-hinge-03.mp3"
+      },
+      {
+        "id": "form-hinge-04",
+        "text": "Bell close on the way down.",
+        "file": "form_corrections/form-hinge-04.mp3"
+      },
+      {
+        "id": "form-knee-01",
+        "text": "Soft knees at the bottom. Don't dive forward.",
+        "file": "form_corrections/form-knee-01.mp3"
+      },
+      {
+        "id": "form-knee-02",
+        "text": "Knees track over the midfoot.",
+        "file": "form_corrections/form-knee-02.mp3"
+      },
+      {
+        "id": "form-knee-03",
+        "text": "That's a squat hiding in a swing. Hinge instead.",
+        "file": "form_corrections/form-knee-03.mp3"
+      },
+      {
+        "id": "form-lock-01",
+        "text": "Stand all the way up. Glutes finish the rep.",
+        "file": "form_corrections/form-lock-01.mp3"
+      },
+      {
+        "id": "form-lock-02",
+        "text": "Lockout means tall, not a lean back.",
+        "file": "form_corrections/form-lock-02.mp3"
+      },
+      {
+        "id": "form-lock-03",
+        "text": "Float the bell with the hips, not the arms.",
+        "file": "form_corrections/form-lock-03.mp3"
+      },
+      {
+        "id": "form-brace-01",
+        "text": "Brace before you move. Then hinge.",
+        "file": "form_corrections/form-brace-01.mp3"
+      },
+      {
+        "id": "form-brace-02",
+        "text": "Shoulders away from the ears.",
+        "file": "form_corrections/form-brace-02.mp3"
+      },
+      {
+        "id": "form-carry-01",
+        "text": "Level shoulders. Don't lean into the carry.",
+        "file": "form_corrections/form-carry-01.mp3"
+      },
+      {
+        "id": "form-carry-02",
+        "text": "Switch the grip. Same tall trunk.",
+        "file": "form_corrections/form-carry-02.mp3"
+      },
+      {
+        "id": "form-plank-01",
+        "text": "Plank line from crown to heel.",
+        "file": "form_corrections/form-plank-01.mp3"
+      },
+      {
+        "id": "form-plank-02",
+        "text": "Hips quiet. Let the arms do the reaching.",
+        "file": "form_corrections/form-plank-02.mp3"
+      },
+      {
+        "id": "form-reset-01",
+        "text": "Reset. One clean breath, then the next rep.",
+        "file": "form_corrections/form-reset-01.mp3"
+      },
+      {
+        "id": "form-reset-02",
+        "text": "Finish tall. Then we go again.",
+        "file": "form_corrections/form-reset-02.mp3"
+      }
+    ],
+    "encouragement": [
+      {
+        "id": "enc-warm-01",
+        "text": "Ease in. Groove before grind.",
+        "file": "encouragement/enc-warm-01.mp3",
+        "phase": "warm"
+      },
+      {
+        "id": "enc-warm-02",
+        "text": "First reps are for position.",
+        "file": "encouragement/enc-warm-02.mp3",
+        "phase": "warm"
+      },
+      {
+        "id": "enc-warm-03",
+        "text": "Smooth is fast enough right now.",
+        "file": "encouragement/enc-warm-03.mp3",
+        "phase": "warm"
+      },
+      {
+        "id": "enc-warm-04",
+        "text": "Find the hinge, then add speed.",
+        "file": "encouragement/enc-warm-04.mp3",
+        "phase": "warm"
+      },
+      {
+        "id": "enc-warm-05",
+        "text": "Warming the pattern. Stay exact.",
+        "file": "encouragement/enc-warm-05.mp3",
+        "phase": "warm"
+      },
+      {
+        "id": "enc-groove-01",
+        "text": "There it is. Same shape.",
+        "file": "encouragement/enc-groove-01.mp3",
+        "phase": "groove"
+      },
+      {
+        "id": "enc-groove-02",
+        "text": "Now it looks like you.",
+        "file": "encouragement/enc-groove-02.mp3",
+        "phase": "groove"
+      },
+      {
+        "id": "enc-groove-03",
+        "text": "Tempo's honest. Keep it.",
+        "file": "encouragement/enc-groove-03.mp3",
+        "phase": "groove"
+      },
+      {
+        "id": "enc-groove-04",
+        "text": "Breathe on the way down.",
+        "file": "encouragement/enc-groove-04.mp3",
+        "phase": "groove"
+      },
+      {
+        "id": "enc-groove-05",
+        "text": "Good. Don't add drama.",
+        "file": "encouragement/enc-groove-05.mp3",
+        "phase": "groove"
+      },
+      {
+        "id": "enc-locked-01",
+        "text": "Locked in. Trust the hips.",
+        "file": "encouragement/enc-locked-01.mp3",
+        "phase": "locked"
+      },
+      {
+        "id": "enc-locked-02",
+        "text": "This is the set. Stay with it.",
+        "file": "encouragement/enc-locked-02.mp3",
+        "phase": "locked"
+      },
+      {
+        "id": "enc-locked-03",
+        "text": "Strong and quiet.",
+        "file": "encouragement/enc-locked-03.mp3",
+        "phase": "locked"
+      },
+      {
+        "id": "enc-locked-04",
+        "text": "You know this position.",
+        "file": "encouragement/enc-locked-04.mp3",
+        "phase": "locked"
+      },
+      {
+        "id": "enc-locked-05",
+        "text": "Hold the standard.",
+        "file": "encouragement/enc-locked-05.mp3",
+        "phase": "locked"
+      },
+      {
+        "id": "enc-final-01",
+        "text": "Final push. Clean reps only.",
+        "file": "encouragement/enc-final-01.mp3",
+        "phase": "final"
+      },
+      {
+        "id": "enc-final-02",
+        "text": "Last reps. Long spine, full hip.",
+        "file": "encouragement/enc-final-02.mp3",
+        "phase": "final"
+      },
+      {
+        "id": "enc-final-03",
+        "text": "Close it tall.",
+        "file": "encouragement/enc-final-03.mp3",
+        "phase": "final"
+      },
+      {
+        "id": "enc-final-04",
+        "text": "Done when the last one is honest.",
+        "file": "encouragement/enc-final-04.mp3",
+        "phase": "final"
+      },
+      {
+        "id": "enc-final-05",
+        "text": "Finish like you started.",
+        "file": "encouragement/enc-final-05.mp3",
+        "phase": "final"
+      }
+    ],
+    "rest_finish": [
+      {
+        "id": "rest-01",
+        "text": "Set down. Shake the hands out.",
+        "file": "rest_finish/rest-01.mp3"
+      },
+      {
+        "id": "rest-02",
+        "text": "Rest. You earned the quiet.",
+        "file": "rest_finish/rest-02.mp3"
+      },
+      {
+        "id": "rest-03",
+        "text": "Good set. Breathe through the nose.",
+        "file": "rest_finish/rest-03.mp3"
+      },
+      {
+        "id": "rest-04",
+        "text": "Park the bell. Shoulders down.",
+        "file": "rest_finish/rest-04.mp3"
+      },
+      {
+        "id": "rest-05",
+        "text": "That's the set. Walk it off for a moment.",
+        "file": "rest_finish/rest-05.mp3"
+      },
+      {
+        "id": "rest-06",
+        "text": "Nicely done. Water if you want it.",
+        "file": "rest_finish/rest-06.mp3"
+      },
+      {
+        "id": "rest-07",
+        "text": "Reset the feet before the next one.",
+        "file": "rest_finish/rest-07.mp3"
+      },
+      {
+        "id": "rest-08",
+        "text": "Heart rate can come down. Position stays.",
+        "file": "rest_finish/rest-08.mp3"
+      },
+      {
+        "id": "rest-09",
+        "text": "Strong finish. Take the full rest.",
+        "file": "rest_finish/rest-09.mp3"
+      },
+      {
+        "id": "rest-10",
+        "text": "Bell down. Unclench the jaw.",
+        "file": "rest_finish/rest-10.mp3"
+      },
+      {
+        "id": "rest-11",
+        "text": "Next set is the same standard, not a new one.",
+        "file": "rest_finish/rest-11.mp3"
+      },
+      {
+        "id": "rest-12",
+        "text": "You have time. Use it to stand tall.",
+        "file": "rest_finish/rest-12.mp3"
+      },
+      {
+        "id": "rest-13",
+        "text": "Last set coming up. Make it the cleanest.",
+        "file": "rest_finish/rest-13.mp3"
+      },
+      {
+        "id": "rest-14",
+        "text": "Session's in the book. Breathe.",
+        "file": "rest_finish/rest-14.mp3"
+      },
+      {
+        "id": "rest-15",
+        "text": "That's the workout. You showed up and finished.",
+        "file": "rest_finish/rest-15.mp3"
+      },
+      {
+        "id": "rest-16",
+        "text": "Clean work. We'll write it down.",
+        "file": "rest_finish/rest-16.mp3"
+      }
+    ],
+    "warmup": [
+      {
+        "id": "warm-01",
+        "text": "Hip hinges. Soft knees, hips reach back.",
+        "file": "warmup/warm-01.mp3"
+      },
+      {
+        "id": "warm-02",
+        "text": "Think of closing a car door with your hips.",
+        "file": "warmup/warm-02.mp3"
+      },
+      {
+        "id": "warm-03",
+        "text": "Chest stays proud while the hips travel.",
+        "file": "warmup/warm-03.mp3"
+      },
+      {
+        "id": "warm-04",
+        "text": "Shoulder openers. Ribs heavy, arms wide.",
+        "file": "warmup/warm-04.mp3"
+      },
+      {
+        "id": "warm-05",
+        "text": "Slow circle. No shrugging.",
+        "file": "warmup/warm-05.mp3"
+      },
+      {
+        "id": "warm-06",
+        "text": "Open the chest without flaring the ribs.",
+        "file": "warmup/warm-06.mp3"
+      },
+      {
+        "id": "warm-07",
+        "text": "Hamstring sweeps. Long spine, soft knees.",
+        "file": "warmup/warm-07.mp3"
+      },
+      {
+        "id": "warm-08",
+        "text": "Hands sweep down the legs and back up.",
+        "file": "warmup/warm-08.mp3"
+      },
+      {
+        "id": "warm-09",
+        "text": "Only go as far as the back stays flat.",
+        "file": "warmup/warm-09.mp3"
+      },
+      {
+        "id": "warm-10",
+        "text": "Two minutes. Then we lift.",
+        "file": "warmup/warm-10.mp3"
+      },
+      {
+        "id": "warm-11",
+        "text": "This is the first set of good positions.",
+        "file": "warmup/warm-11.mp3"
+      },
+      {
+        "id": "warm-12",
+        "text": "Skip it if you're already warm. Otherwise, stay with me.",
+        "file": "warmup/warm-12.mp3"
+      }
+    ],
+    "prompts": [
+      {
+        "id": "prompt-01",
+        "text": "Raise a hand when you're ready.",
+        "file": "prompts/prompt-01.mp3"
+      },
+      {
+        "id": "prompt-02",
+        "text": "Hand up to start the set.",
+        "file": "prompts/prompt-02.mp3"
+      },
+      {
+        "id": "prompt-03",
+        "text": "Whenever you're set, raise a hand.",
+        "file": "prompts/prompt-03.mp3"
+      },
+      {
+        "id": "prompt-04",
+        "text": "Raise a hand and we begin the warm-up.",
+        "file": "prompts/prompt-04.mp3"
+      },
+      {
+        "id": "prompt-05",
+        "text": "Hand up for the next exercise.",
+        "file": "prompts/prompt-05.mp3"
+      },
+      {
+        "id": "prompt-06",
+        "text": "Ready when you are. A hand is enough.",
+        "file": "prompts/prompt-06.mp3"
+      },
+      {
+        "id": "prompt-07",
+        "text": "Step to your mark, then raise a hand.",
+        "file": "prompts/prompt-07.mp3"
+      },
+      {
+        "id": "prompt-08",
+        "text": "Raise a hand to continue.",
+        "file": "prompts/prompt-08.mp3"
+      },
+      {
+        "id": "prompt-09",
+        "text": "I'll wait. Hand up starts the clock.",
+        "file": "prompts/prompt-09.mp3"
+      },
+      {
+        "id": "prompt-10",
+        "text": "Next one. Raise a hand to go.",
+        "file": "prompts/prompt-10.mp3"
+      },
+      {
+        "id": "prompt-11",
+        "text": "Switch sides, then a hand to start.",
+        "file": "prompts/prompt-11.mp3"
+      },
+      {
+        "id": "prompt-12",
+        "text": "Last set. Raise a hand and finish.",
+        "file": "prompts/prompt-12.mp3"
+      }
+    ],
+    "banter": [
+      {
+        "id": "banter-01",
+        "text": "The bell does not care about your inbox.",
+        "file": "banter/banter-01.mp3"
+      },
+      {
+        "id": "banter-02",
+        "text": "Gravity called. It would like a word with your hips.",
+        "file": "banter/banter-02.mp3"
+      },
+      {
+        "id": "banter-03",
+        "text": "We are not negotiating with your lumbar spine today.",
+        "file": "banter/banter-03.mp3"
+      },
+      {
+        "id": "banter-04",
+        "text": "If it looks rushed, it is rushed.",
+        "file": "banter/banter-04.mp3"
+      },
+      {
+        "id": "banter-05",
+        "text": "Hero reps are how backs file complaints.",
+        "file": "banter/banter-05.mp3"
+      },
+      {
+        "id": "banter-06",
+        "text": "Your future self prefers the boring, clean one.",
+        "file": "banter/banter-06.mp3"
+      },
+      {
+        "id": "banter-07",
+        "text": "The playlist can be dramatic. The hinge should not.",
+        "file": "banter/banter-07.mp3"
+      },
+      {
+        "id": "banter-08",
+        "text": "Impressive is finishing with the same shape you started.",
+        "file": "banter/banter-08.mp3"
+      },
+      {
+        "id": "banter-09",
+        "text": "We can go heavier in your head. The rep still has to be clean.",
+        "file": "banter/banter-09.mp3"
+      },
+      {
+        "id": "banter-10",
+        "text": "Kettlebells are patient. They will wait for the lockout.",
+        "file": "banter/banter-10.mp3"
+      },
+      {
+        "id": "banter-11",
+        "text": "That rep had ambition. Give me accuracy.",
+        "file": "banter/banter-11.mp3"
+      },
+      {
+        "id": "banter-12",
+        "text": "No one has ever regretted a neutral spine.",
+        "file": "banter/banter-12.mp3"
+      },
+      {
+        "id": "banter-13",
+        "text": "Leave a little pride on the floor. Take your back home.",
+        "file": "banter/banter-13.mp3"
+      },
+      {
+        "id": "banter-14",
+        "text": "Good. Annoyingly consistent. That's the whole sport.",
+        "file": "banter/banter-14.mp3"
+      },
+      {
+        "id": "banter-15",
+        "text": "Rest is part of the set. So is putting the phone down.",
+        "file": "banter/banter-15.mp3"
+      },
+      {
+        "id": "banter-16",
+        "text": "I'll take quiet and clean over loud and lucky.",
+        "file": "banter/banter-16.mp3"
+      }
+    ],
+    "milestones": [
+      {
+        "id": "mile-first",
+        "text": "First session is in the book. That's the hard rep.",
+        "file": "milestones/mile-first.mp3",
+        "milestone": "first_workout"
+      },
+      {
+        "id": "mile-clean-50",
+        "text": "Fifty clean reps. The standard is sticking.",
+        "file": "milestones/mile-clean-50.mp3",
+        "milestone": "clean_50"
+      },
+      {
+        "id": "mile-swings",
+        "text": "One hundred clean swings. The hinge is yours.",
+        "file": "milestones/mile-swings.mp3",
+        "milestone": "swings_100"
+      },
+      {
+        "id": "mile-rhythm",
+        "text": "Three weeks of rhythm. That's a program, not a mood.",
+        "file": "milestones/mile-rhythm.mp3",
+        "milestone": "rhythm_3"
+      },
+      {
+        "id": "mile-ten",
+        "text": "Ten sessions. You are past the tourist reps.",
+        "file": "milestones/mile-ten.mp3",
+        "milestone": "sessions_10"
+      },
+      {
+        "id": "mile-express",
+        "text": "Five express days. Low energy, still showed up.",
+        "file": "milestones/mile-express.mp3",
+        "milestone": "express_5"
+      },
+      {
+        "id": "mile-250",
+        "text": "Two hundred fifty clean reps. Quietly excellent.",
+        "file": "milestones/mile-250.mp3",
+        "milestone": "clean_250"
+      },
+      {
+        "id": "mile-25",
+        "text": "Twenty-five sessions. This is just how you train.",
+        "file": "milestones/mile-25.mp3",
+        "milestone": "sessions_25"
+      },
+      {
+        "id": "mile-perfect",
+        "text": "A fully clean set. That's the feeling to keep.",
+        "file": "milestones/mile-perfect.mp3",
+        "milestone": "perfect_set"
+      },
+      {
+        "id": "mile-week",
+        "text": "Week goal met. Rhythm, not a guilt streak.",
+        "file": "milestones/mile-week.mp3",
+        "milestone": "week_complete"
+      },
+      {
+        "id": "mile-phase",
+        "text": "Volume phase. Same positions, a little more work.",
+        "file": "milestones/mile-phase.mp3",
+        "milestone": "phase_2"
+      },
+      {
+        "id": "mile-run",
+        "text": "Ten clean reps in a row. String them together.",
+        "file": "milestones/mile-run.mp3",
+        "milestone": "clean_run_10"
+      }
+    ]
+  }
+}

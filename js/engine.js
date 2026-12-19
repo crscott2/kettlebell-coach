@@ -1,0 +1,1012 @@
+/**
+ * Pure coaching logic. No DOM, no network, no secrets.
+ * Imported by the app and by scripts/self-check.mjs.
+ */
+
+export const VERSION = "1.1.0";
+export const CACHE_NAME = "kb-coach-v2";
+
+const PATTERN_EXERCISE = {
+  swing: "swing",
+  hinge: "deadlift",
+  squat: "squat",
+  row: "row",
+  march: "march",
+  halo: "halo",
+  plank: "plank",
+};
+
+let motionLibrary = null;
+
+export function setMotionLibrary(data) {
+  motionLibrary = data && data.exercises ? data : null;
+}
+
+export function motionLibraryReady() {
+  return !!motionLibrary;
+}
+
+function exerciseCurve(options = {}) {
+  if (!motionLibrary) return null;
+  const id = options.exerciseId || PATTERN_EXERCISE[options.pattern || "hinge"];
+  return motionLibrary.exercises[id] || null;
+}
+
+function thresholdBag(pattern, exerciseId) {
+  const curve = exerciseCurve({ pattern, exerciseId });
+  return (curve && curve.thresholds) || {};
+}
+
+function sampleSeries(values, u) {
+  if (!values || !values.length) return 0;
+  const x = clamp(u, 0, 1) * (values.length - 1);
+  const index = Math.floor(x);
+  const frac = x - index;
+  const a = values[index];
+  const b = values[Math.min(values.length - 1, index + 1)];
+  if (Array.isArray(a)) {
+    return a.map((point, joint) => [
+      point[0] + (b[joint][0] - point[0]) * frac,
+      point[1] + (b[joint][1] - point[1]) * frac,
+    ]);
+  }
+  return a + (b - a) * frac;
+}
+
+export const THEMES = [
+  { id: "emerald", name: "Emerald Default", good: "#10B981", rgb: "16, 185, 129", unlock: null },
+  { id: "cyan", name: "Cyan Pulse", good: "#22D3EE", rgb: "34, 211, 238", unlock: "first_workout" },
+  { id: "gold", name: "Solar Gold", good: "#F5B942", rgb: "245, 185, 66", unlock: "clean_50" },
+  { id: "violet", name: "Ultraviolet", good: "#A78BFA", rgb: "167, 139, 250", unlock: "swings_100" },
+];
+
+export const MILESTONES = [
+  { id: "first_workout", label: "First session", theme: "cyan", test: (s) => s.stats.sessions >= 1 },
+  { id: "clean_50", label: "50 clean reps", theme: "gold", test: (s) => s.stats.cleanReps >= 50 },
+  { id: "swings_100", label: "100 clean swings", theme: "violet", test: (s) => s.stats.cleanSwings >= 100 },
+  { id: "rhythm_3", label: "3-week rhythm", theme: "violet", test: (s) => s.rhythmWeeks >= 3 },
+  { id: "sessions_10", label: "10 sessions", test: (s) => s.stats.sessions >= 10 },
+  { id: "express_5", label: "5 express sessions", test: (s) => s.stats.expressSessions >= 5 },
+  { id: "clean_250", label: "250 clean reps", test: (s) => s.stats.cleanReps >= 250 },
+  { id: "sessions_25", label: "25 sessions", test: (s) => s.stats.sessions >= 25 },
+  { id: "perfect_set", label: "Fully clean set", test: (s) => s.stats.perfectSets >= 1 },
+  { id: "week_complete", label: "Week goal met", test: (s) => s.weekMet === true },
+  { id: "phase_2", label: "Volume phase", test: (s) => s.stats.daySessions >= 4 },
+  { id: "clean_run_10", label: "10 clean reps in a row", test: (s) => s.stats.bestCleanStreak >= 10 },
+];
+
+export function freshState(now = new Date()) {
+  return {
+    version: 1,
+    startedOn: localISODate(now),
+    settings: {
+      audioMode: "full",
+      demo: false,
+      weight: null,
+      weightUnit: "lb",
+      sessionsPerWeek: 3,
+      reminderDays: ["MO", "WE", "FR"],
+      reminderTime: "07:00",
+      theme: "emerald",
+      tvMode: "auto",
+      cameraFacing: "user",
+    },
+    modifiers: { repDelta: 0, timeDelta: 0, restDelta: 0 },
+    logs: [],
+    stats: {
+      sessions: 0,
+      daySessions: 0,
+      expressSessions: 0,
+      cleanReps: 0,
+      cleanSwings: 0,
+      bestCleanStreak: 0,
+      bestSessionCleanPct: 0,
+      bestSwingSession: 0,
+      perfectSets: 0,
+    },
+    milestones: {},
+    unlockedThemes: ["emerald"],
+  };
+}
+
+export function normalizeState(raw) {
+  const base = freshState();
+  if (!raw || typeof raw !== "object") return base;
+  const settings = { ...base.settings, ...(raw.settings || {}) };
+  if (!["full", "short", "chimes"].includes(settings.audioMode)) settings.audioMode = "full";
+  if (!["auto", "tv", "phone"].includes(settings.tvMode)) settings.tvMode = "auto";
+  if (!["user", "environment"].includes(settings.cameraFacing)) settings.cameraFacing = "user";
+  if (!["lb", "kg"].includes(settings.weightUnit)) settings.weightUnit = "lb";
+  settings.demo = !!settings.demo;
+  const weight = Number(settings.weight);
+  settings.weight = Number.isFinite(weight) && weight > 0 && weight < 200 ? Math.round(weight * 10) / 10 : null;
+  const perWeek = Number(settings.sessionsPerWeek);
+  settings.sessionsPerWeek = perWeek >= 1 && perWeek <= 7 ? Math.round(perWeek) : 3;
+  const days = Array.isArray(settings.reminderDays) ? settings.reminderDays.filter((d) => ["MO", "TU", "WE", "TH", "FR", "SA", "SU"].includes(d)) : [];
+  settings.reminderDays = days.length ? days : ["MO", "WE", "FR"];
+  if (!/^\d{2}:\d{2}$/.test(settings.reminderTime || "")) settings.reminderTime = "07:00";
+  if (!THEMES.some((t) => t.id === settings.theme)) settings.theme = "emerald";
+  const modifiers = { ...base.modifiers, ...(raw.modifiers || {}) };
+  for (const key of ["repDelta", "timeDelta", "restDelta"]) {
+    const n = Number(modifiers[key]);
+    modifiers[key] = Number.isFinite(n) ? Math.round(n) : 0;
+  }
+  modifiers.repDelta = clamp(modifiers.repDelta, -4, 6);
+  modifiers.timeDelta = clamp(modifiers.timeDelta, -10, 20);
+  modifiers.restDelta = clamp(modifiers.restDelta, -15, 30);
+  const logs = Array.isArray(raw.logs) ? raw.logs.filter((l) => l && typeof l === "object" && l.id && l.date).slice(-400) : [];
+  const stats = { ...base.stats, ...(raw.stats || {}) };
+  for (const key of Object.keys(base.stats)) {
+    const n = Number(stats[key]);
+    stats[key] = Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+  }
+  const milestones = {};
+  if (raw.milestones && typeof raw.milestones === "object") {
+    for (const m of MILESTONES) milestones[m.id] = !!raw.milestones[m.id];
+  }
+  const unlocked = new Set(["emerald"]);
+  if (Array.isArray(raw.unlockedThemes)) {
+    for (const id of raw.unlockedThemes) {
+      if (THEMES.some((t) => t.id === id)) unlocked.add(id);
+    }
+  }
+  for (const milestone of MILESTONES) {
+    if (milestones[milestone.id] && milestone.theme) unlocked.add(milestone.theme);
+  }
+  if (milestones.rhythm_3 || milestones.swings_100) unlocked.add("violet");
+  const startedOn = /^\d{4}-\d{2}-\d{2}$/.test(raw.startedOn || "") ? raw.startedOn : base.startedOn;
+  if (settings.theme !== "emerald" && !unlocked.has(settings.theme)) settings.theme = "emerald";
+  return {
+    version: 1,
+    startedOn,
+    settings,
+    modifiers,
+    logs,
+    stats,
+    milestones,
+    unlockedThemes: [...unlocked],
+  };
+}
+
+export function clamp(n, min, max) {
+  return Math.min(max, Math.max(min, n));
+}
+
+export function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+export function localISODate(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function programWeek(startedOn, now = new Date()) {
+  const [y, m, d] = String(startedOn).split("-").map(Number);
+  const start = new Date(y, (m || 1) - 1, d || 1);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diff = Math.round((today - start) / 86400000);
+  return Math.max(1, Math.floor(Math.max(0, diff) / 7) + 1);
+}
+
+export function weekKey(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const dayNr = (d.getDay() + 6) % 7;
+  const thursday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dayNr + 3);
+  const isoYear = thursday.getFullYear();
+  const jan4 = new Date(isoYear, 0, 4);
+  const jan4Day = (jan4.getDay() + 6) % 7;
+  const week1Monday = new Date(isoYear, 0, 4 - jan4Day);
+  const week = 1 + Math.round((thursday - week1Monday) / 86400000 / 7);
+  return `${isoYear}-W${String(week).padStart(2, "0")}`;
+}
+
+export function countWeek(logs, now = new Date()) {
+  const key = weekKey(now);
+  return logs.reduce((n, log) => n + (log.weekKey === key ? 1 : 0), 0);
+}
+
+export function consecutiveRhythm(logs, goal, now = new Date()) {
+  const seen = [];
+  for (let i = 0; i < 18; i += 1) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i * 7);
+    const key = weekKey(d);
+    if (!seen.includes(key)) seen.push(key);
+  }
+  const count = (key) => logs.reduce((n, log) => n + (log.weekKey === key ? 1 : 0), 0);
+  let index = count(seen[0]) >= goal ? 0 : 1;
+  let run = 0;
+  for (let i = index; i < seen.length; i += 1) {
+    if (count(seen[i]) >= goal) run += 1;
+    else break;
+  }
+  return run;
+}
+
+export function phaseIndex(daySessions) {
+  if (daySessions >= 15) return 3;
+  if (daySessions >= 9) return 2;
+  if (daySessions >= 4) return 1;
+  return 0;
+}
+
+export const PHASES = [
+  { id: "base", name: "Form & Base" },
+  { id: "volume", name: "Volume" },
+  { id: "single", name: "Single-Arm" },
+  { id: "peak", name: "Strength Peak" },
+];
+
+export function applyDifficulty(modifiers, choice) {
+  const next = { ...modifiers };
+  if (choice === "easy") {
+    next.repDelta = clamp(next.repDelta + 2, -4, 6);
+    next.timeDelta = clamp(next.timeDelta + 5, -10, 20);
+  } else if (choice === "tough") {
+    next.restDelta = clamp(next.restDelta + 10, -15, 30);
+  }
+  return next;
+}
+
+export function describeAdjustment(choice, modifiers) {
+  if (choice === "easy") {
+    return `Next session adds ${modifiers.repDelta > 0 ? `+${modifiers.repDelta} reps` : "a little more work"} and a touch more time on holds.`;
+  }
+  if (choice === "tough") {
+    return `Next session rests ${modifiers.restDelta > 0 ? `+${modifiers.restDelta}s` : "a little longer"} between sets.`;
+  }
+  return "Next session stays right where it is.";
+}
+
+export function momentumPhase(displayRep, target) {
+  if (!target || displayRep <= 0) return { id: "warm", label: "Warm-up" };
+  const p = displayRep / target;
+  if (p < 0.34) return { id: "warm", label: "Warm-up" };
+  if (p < 0.55) return { id: "groove", label: "Groove" };
+  if (p < 0.75) return { id: "locked", label: "Locked In" };
+  return { id: "final", label: "Final Push" };
+}
+
+export function displayRep(snapshot) {
+  if (!snapshot) return 0;
+  if (snapshot.phase && snapshot.phase !== "top") return snapshot.reps + 1;
+  return snapshot.reps;
+}
+
+export function remainingReps(display, target) {
+  return Math.max(0, target - display);
+}
+
+export function bannerCopy({ fault, phase, remaining, timed, secondsLeft }) {
+  if (fault === "spine") return "Reset posture — flatten back before next rep";
+  if (fault === "depth") return "Get the depth — hips back before you stand";
+  if (fault === "knees") return "Line the knees up before the next rep";
+  if (fault === "level") return "Level the shoulders — stay tall";
+  if (fault === "lockout") return "Finish tall before the next rep";
+  if (timed) {
+    const s = Math.max(0, Math.ceil((secondsLeft || 0) / 1000));
+    if (phase === "final") return `LOCKED IN — ${s}s LEFT, FINISH STRONG!`;
+    if (phase === "locked") return "Locked in — quiet, tall, steady";
+    return "Easy breath. Hold the shape.";
+  }
+  if (phase === "final") {
+    const word = remaining === 1 ? "REP" : "REPS";
+    return `LOCKED IN — ${remaining} ${word} LEFT, FINISH STRONG!`;
+  }
+  if (phase === "locked") return "Locked in — stay long through the crown";
+  if (phase === "groove") return "In the groove — same shape each rep";
+  return "Smooth start — set your hinge";
+}
+
+export function angleFor(pattern, pose) {
+  if (pattern === "squat") return pose.kneeAngle;
+  if (pattern === "row" || pattern === "plank") return pose.elbowAngle;
+  return pose.hipAngle;
+}
+
+export function assessForm(pose, pattern, ctx = {}) {
+  const tuned = thresholdBag(pattern, ctx.exerciseId);
+  const midlineSpine = pattern === "row" || pattern === "plank";
+  const spineValue = midlineSpine && Number.isFinite(pose.spineAngleMidline) ? pose.spineAngleMidline : pose.spineAngle;
+  const spineCut = tuned.spineFailBelow ?? (midlineSpine ? 140 : 150);
+  const checks = {
+    spine: spineValue < spineCut ? "fail" : "pass",
+    depth: "pending",
+    lockout: "pending",
+    knees: "pass",
+    level: "pass",
+  };
+  const angle = pattern === "row" || pattern === "plank"
+    ? (Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : pose.elbowAngle)
+    : angleFor(pattern, pose);
+  const depthCut = pattern === "squat"
+    ? (tuned.depthCutKneeAngle ?? 110)
+    : pattern === "row"
+      ? (tuned.depthCutElbowAngle ?? 95)
+      : pattern === "plank"
+        ? (tuned.pullDetectElbowBelow ?? 145)
+        : (tuned.depthCutHipAngle ?? 120);
+  const lockCut = pattern === "squat"
+    ? (tuned.lockCutKneeAngle ?? 158)
+    : pattern === "row"
+      ? (tuned.lockCutElbowAngle ?? 150)
+      : pattern === "plank"
+        ? (tuned.resetCountElbowAbove ?? 165)
+        : (tuned.lockCutHipAngle ?? 158);
+
+  if (pattern === "march" || pattern === "halo") {
+    const tall = tuned.torsoFromHorizontalMin ?? 75;
+    const levelCut = tuned.shoulderLevelFailAbove ?? 0.08;
+    checks.lockout = pose.torsoFromHorizontal > tall ? "pass" : "pending";
+    checks.depth = "pending";
+    checks.level = pose.shoulderLevel > levelCut ? "fail" : "pass";
+  } else if (pattern !== "timed") {
+    if (angle <= depthCut || ctx.reachedDepth) checks.depth = "pass";
+    else if (ctx.phase === "up") checks.depth = "fail";
+    else checks.depth = "pending";
+    checks.lockout = angle >= lockCut ? "pass" : "pending";
+  }
+
+  const kneeFloor = tuned.kneeAngleMinAllowed ?? (pattern === "hinge" ? 125 : 130);
+  const kneeForwardCut = tuned.kneeForwardFailAbove ?? 0.42;
+  const kneeBad =
+    (pattern === "squat" && (pose.kneeForward > kneeForwardCut || pose.kneeCave > 0.055)) ||
+    ((pattern === "swing" || pattern === "hinge") && (pose.kneeCave > 0.07 || pose.kneeAngle < kneeFloor));
+  if (kneeBad) checks.knees = "fail";
+
+  let primary = null;
+  if (checks.spine === "fail") primary = "spine";
+  else if (checks.knees === "fail") primary = "knees";
+  else if (checks.level === "fail") primary = "level";
+  else if (checks.depth === "fail") primary = "depth";
+
+  return { ...checks, primary, angle, torso: Math.round(pose.torsoFromHorizontal || 0) };
+}
+
+export function createRepCounter(pattern, exerciseId) {
+  let phase = "top";
+  let reps = 0;
+  let cleanReps = 0;
+  let streak = 0;
+  let bestStreak = 0;
+  let dirty = false;
+  let reachedDepth = false;
+  let lastCountAt = -1e12;
+  let kneeLift = false;
+  let haloPrev = null;
+  let haloAccum = 0;
+  let crossArmed = false;
+  let swingLocked = false;
+  let lockedAt = 0;
+  let wristPeak = 0;
+  let swingEligible = false;
+
+  function snapshot(extra) {
+    return {
+      reps,
+      cleanReps,
+      streak,
+      bestStreak,
+      phase,
+      reachedDepth,
+      ...extra,
+    };
+  }
+
+  function note(clean) {
+    reps += 1;
+    if (clean) {
+      cleanReps += 1;
+      streak += 1;
+      bestStreak = Math.max(bestStreak, streak);
+    } else {
+      streak = 0;
+    }
+  }
+
+  function update(pose, now) {
+    const faults = assessForm(pose, pattern, { phase, reachedDepth, exerciseId });
+    if (faults.primary) dirty = true;
+    let counted = false;
+    let clean = false;
+    if (!pose.inFrame) return snapshot({ counted, clean, faults });
+
+    if (pattern === "halo") {
+      const ang = pose.haloAngle || 0;
+      if (haloPrev == null) haloPrev = ang;
+      const d = Math.atan2(Math.sin(ang - haloPrev), Math.cos(ang - haloPrev));
+      haloAccum += d;
+      haloPrev = ang;
+      const haloTune = thresholdBag(pattern, exerciseId);
+      const haloNeed = haloTune.haloAccumRadToCount ?? 5.2;
+      const haloWrist = haloTune.wristHeightMin ?? 0.6;
+      if (Math.abs(haloAccum) > haloNeed && now - lastCountAt >= 500 && pose.wristHeight > haloWrist) {
+        clean = !dirty && faults.spine !== "fail";
+        note(clean);
+        counted = true;
+        lastCountAt = now;
+        haloAccum = 0;
+        dirty = false;
+      }
+      return snapshot({ counted, clean, faults });
+    }
+
+    if (pattern === "march") {
+      const tuned = thresholdBag(pattern, exerciseId);
+      const liftBelow = tuned.kneeLiftDetectBelow ?? 150;
+      const downAbove = tuned.kneeDownCountAbove ?? 165;
+      const lifted = Number.isFinite(pose.kneeAngleLift) ? pose.kneeAngleLift : pose.kneeAngle;
+      if (!kneeLift && lifted < liftBelow) kneeLift = true;
+      if (kneeLift && lifted > downAbove && now - lastCountAt >= 350) {
+        kneeLift = false;
+        clean = !dirty && faults.spine !== "fail" && faults.level !== "fail";
+        note(clean);
+        counted = true;
+        lastCountAt = now;
+        dirty = false;
+      }
+      return snapshot({ counted, clean, faults });
+    }
+
+    if (pattern === "plank") {
+      const tuned = thresholdBag(pattern, exerciseId);
+      const pullBelow = tuned.pullDetectElbowBelow ?? 145;
+      const resetAbove = tuned.resetCountElbowAbove ?? 165;
+      const elbow = Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : pose.elbowAngle;
+      if (elbow < pullBelow) crossArmed = true;
+      if (crossArmed && elbow > resetAbove && now - lastCountAt >= 450) {
+        crossArmed = false;
+        clean = !dirty && faults.spine !== "fail";
+        note(clean);
+        counted = true;
+        lastCountAt = now;
+        dirty = false;
+      }
+      return snapshot({ counted, clean, faults });
+    }
+
+    const angle = pattern === "row" && Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : angleFor(pattern, pose);
+    const tuned = thresholdBag(pattern, exerciseId);
+    const depth = pattern === "squat" ? (tuned.depthCutKneeAngle ?? 110) : pattern === "row" ? (tuned.depthCutElbowAngle ?? 95) : (tuned.depthCutHipAngle ?? 120);
+    const lock = pattern === "row" ? (tuned.lockCutElbowAngle ?? 150) : pattern === "squat" ? (tuned.lockCutKneeAngle ?? 158) : (tuned.lockCutHipAngle ?? 158);
+
+    if (phase === "top" && angle < depth + 30) phase = "down";
+    if ((phase === "down" || phase === "top") && angle <= depth) {
+      phase = "bottom";
+      reachedDepth = true;
+    }
+    if (phase === "bottom" && angle > depth + 12) phase = "up";
+    if (phase === "up" && angle >= lock) {
+      if (pattern === "swing") {
+        if (!swingLocked) {
+          swingLocked = true;
+          lockedAt = now;
+          wristPeak = Number(pose.wristHeight) || 0;
+          swingEligible = !dirty && reachedDepth;
+        }
+      } else if (now - lastCountAt >= 450) {
+        clean = !dirty && reachedDepth;
+        note(clean);
+        counted = true;
+        lastCountAt = now;
+        phase = "top";
+        dirty = false;
+        reachedDepth = false;
+      } else {
+        phase = "top";
+        dirty = false;
+        reachedDepth = false;
+      }
+    } else if ((phase === "down" || phase === "up") && angle >= lock && !reachedDepth) {
+      phase = "top";
+      dirty = false;
+    }
+    if (pattern === "swing" && swingLocked) {
+      wristPeak = Math.max(wristPeak, Number(pose.wristHeight) || 0);
+      if (faults.primary) swingEligible = false;
+      const wristMin = thresholdBag(pattern, exerciseId).swingCleanWristHeightMin ?? 0.45;
+      const floated = wristPeak >= wristMin;
+      const settled = angle < lock - 12 || now - lockedAt >= 900;
+      if ((floated || settled) && now - lastCountAt >= 450) {
+        clean = swingEligible && floated && !dirty;
+        note(clean);
+        counted = true;
+        lastCountAt = now;
+        phase = "top";
+        dirty = false;
+        reachedDepth = false;
+        swingLocked = false;
+      }
+    }
+    return snapshot({ counted, clean, faults });
+  }
+
+  function prime(partial = {}) {
+    if (partial.reps != null) reps = partial.reps;
+    if (partial.phase) phase = partial.phase;
+    if (partial.reachedDepth != null) reachedDepth = partial.reachedDepth;
+    dirty = false;
+  }
+
+  function reset() {
+    phase = "top";
+    reps = 0;
+    cleanReps = 0;
+    streak = 0;
+    bestStreak = 0;
+    dirty = false;
+    reachedDepth = false;
+    lastCountAt = -1e12;
+    kneeLift = false;
+    haloPrev = null;
+    haloAccum = 0;
+    crossArmed = false;
+    swingLocked = false;
+    lockedAt = 0;
+    wristPeak = 0;
+    swingEligible = false;
+  }
+
+  return { update, prime, reset, snapshot: () => snapshot({ counted: false, clean: false, faults: null }) };
+}
+
+function wrapAngle(angle) {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+function ease(t) {
+  return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
+}
+
+function wave(u, top, bottom) {
+  if (u < 0.45) return lerp(top, bottom, ease(u / 0.45));
+  if (u < 0.55) return bottom;
+  if (u < 0.92) return lerp(bottom, top, ease((u - 0.55) / 0.37));
+  return top;
+}
+
+function curvePose(tMs, options, curve) {
+  const pattern = options.pattern || curve.pattern || "hinge";
+  const repMs = options.repMs || Math.round((curve.repDurationSec || 2) * 1000);
+  const u = (((tMs % repMs) + repMs) % repMs) / repMs;
+  const curves = curve.curves || {};
+  const read = (name, fallback) => (curves[name] ? sampleSeries(curves[name], u) : fallback);
+  let spine = read("spineAngle", 172);
+  let midline = read("spineAngleMidline", spine);
+  if (options.form === "bad") {
+    spine = 128;
+    midline = 128;
+  }
+  const kneeLift = read("kneeAngleLift", read("kneeAngle", 166));
+  const pose = {
+    inFrame: !options.out,
+    hipAngle: read("hipAngle", 168),
+    kneeAngle: pattern === "march" ? kneeLift : read("kneeAngle", 166),
+    kneeAngleLift: kneeLift,
+    elbowAngle: read("elbowAngleWorking", read("elbowAngle", 168)),
+    elbowAngleWorking: read("elbowAngleWorking", read("elbowAngle", 168)),
+    torsoFromHorizontal: read("torsoFromHorizontal", 80),
+    spineAngle: spine,
+    spineAngleMidline: midline,
+    kneeCave: options.form === "cave" ? 0.1 : read("kneeCave", 0),
+    kneeForward: options.form === "cave" ? 0.5 : read("kneeForward", 0.05),
+    shoulderLevel: options.form === "lean" ? 0.12 : read("shoulderLevel", 0.01),
+    wristHeight: read("wristHeight", 0.1),
+    handRaised: !!options.hand,
+    visibility: options.out ? 0.08 : 0.98,
+    phaseHint: read("phaseHint", 1),
+    source: "demo",
+    landmarks: null,
+    haloAngle: wrapAngle(read("haloAngleAppUnwrapped", read("haloAngleMidUnwrapped", 0))),
+    demoJoints: options.pin ? null : sampleSeries(curve.poses, u),
+    demoBounds: curve.bounds || null,
+    exerciseId: options.exerciseId || null,
+  };
+  if (options.pin) Object.assign(pose, options.pin);
+  return pose;
+}
+
+export function demoPose(tMs, options = {}) {
+  const curve = exerciseCurve(options);
+  if (curve) return curvePose(tMs, options, curve);
+  const pattern = options.pattern || "hinge";
+  const repMs = options.repMs || 2000;
+  const u = (((tMs % repMs) + repMs) % repMs) / repMs;
+  let hip = 168;
+  let knee = 166;
+  let elbow = 168;
+  let wristHeight = 0.1;
+  let phaseHint = 1;
+  if (pattern === "squat") {
+    knee = wave(u, 168, 96);
+    const depthness = clamp((168 - knee) / (168 - 96), 0, 1);
+    hip = lerp(168, 115, depthness);
+    phaseHint = 1 - depthness;
+  } else if (pattern === "row") {
+    elbow = wave(u, 168, 72);
+    hip = 108;
+    phaseHint = 1 - clamp((168 - elbow) / (168 - 72), 0, 1);
+    wristHeight = 0.25;
+  } else if (pattern === "plank") {
+    elbow = wave(u, 168, 74);
+    hip = 168;
+    phaseHint = 0.5;
+    wristHeight = 0.3;
+  } else if (pattern === "march") {
+    hip = 172;
+    knee = 158 + Math.sin(tMs / 180) * 22;
+    phaseHint = 1;
+    wristHeight = 0.15;
+  } else if (pattern === "halo") {
+    hip = 172;
+    phaseHint = 1;
+    wristHeight = 0.95;
+  } else {
+    hip = wave(u, 168, 92);
+    const depthness = clamp((168 - hip) / (168 - 92), 0, 1);
+    phaseHint = 1 - depthness;
+    knee = 164;
+    wristHeight = pattern === "swing" ? phaseHint : 0.08;
+  }
+  const torso = pattern === "march" || pattern === "halo" ? 88 : lerp(88, 40, clamp((168 - hip) / 78, 0, 1));
+  let spine = 172;
+  if (options.form === "bad" && hip < 155 && pattern !== "march") spine = 128;
+  if (options.form === "bad" && (pattern === "march" || pattern === "halo")) spine = 130;
+  const pose = {
+    inFrame: !options.out,
+    hipAngle: hip,
+    kneeAngle: knee,
+    elbowAngle: elbow,
+    torsoFromHorizontal: torso,
+    spineAngle: spine,
+    kneeCave: options.form === "cave" ? 0.1 : 0,
+    kneeForward: options.form === "cave" ? 0.5 : 0.05,
+    shoulderLevel: options.form === "lean" ? 0.12 : 0.01,
+    wristHeight,
+    handRaised: !!options.hand,
+    visibility: options.out ? 0.08 : 0.98,
+    phaseHint,
+    source: "demo",
+    landmarks: null,
+    haloAngle: pattern === "halo" ? (tMs / 700) * Math.PI * 2 : 0,
+  };
+  if (options.pin) Object.assign(pose, options.pin);
+  return pose;
+}
+
+export function poseFromLandmarks(landmarks) {
+  if (!landmarks || landmarks.length < 29) {
+    return demoPose(0, { out: true, pin: { inFrame: false, visibility: 0, source: "camera" } });
+  }
+  const g = (i) => landmarks[i] || { x: 0, y: 0, visibility: 0 };
+  const vis = (p) => p.visibility ?? p.presence ?? 0;
+  const leftScore = (vis(g(11)) + vis(g(23)) + vis(g(25)) + vis(g(27))) / 4;
+  const rightScore = (vis(g(12)) + vis(g(24)) + vis(g(26)) + vis(g(28))) / 4;
+  const side = leftScore >= rightScore ? "left" : "right";
+  const shoulder = side === "left" ? g(11) : g(12);
+  const elbow = side === "left" ? g(13) : g(14);
+  const wrist = side === "left" ? g(15) : g(16);
+  const hip = side === "left" ? g(23) : g(24);
+  const knee = side === "left" ? g(25) : g(26);
+  const ankle = side === "left" ? g(27) : g(28);
+  const ear = side === "left" ? g(7) : g(8);
+  const nose = g(0);
+  const lShoulder = g(11);
+  const rShoulder = g(12);
+  const lHip = g(23);
+  const rHip = g(24);
+  const lKnee = g(25);
+  const rKnee = g(26);
+  const lAnkle = g(27);
+  const rAnkle = g(28);
+  const hipAngle = jointAngle(shoulder, hip, knee);
+  const kneeAngle = jointAngle(hip, knee, ankle);
+  const kneeLeft = jointAngle(lHip, lKnee, lAnkle);
+  const kneeRight = jointAngle(rHip, rKnee, rAnkle);
+  const kneeAngleLift = Math.min(kneeLeft, kneeRight);
+  const elbowAngle = jointAngle(shoulder, elbow, wrist);
+  const elbowLeft = jointAngle(lShoulder, g(13), g(15));
+  const elbowRight = jointAngle(rShoulder, g(14), g(16));
+  const elbowAngleWorking = Math.min(elbowLeft, elbowRight);
+  const spineAngle = jointAngle(ear, shoulder, hip);
+  const midPoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const spineAngleMidline = jointAngle(midPoint(g(7), g(8)), midPoint(lShoulder, rShoulder), midPoint(lHip, rHip));
+  const torsoFromHorizontal = torsoAngle(shoulder, hip);
+  const centerX = (lHip.x + rHip.x) / 2;
+  const leftGap = Math.abs(lAnkle.x - centerX) - Math.abs(lKnee.x - centerX);
+  const rightGap = Math.abs(rAnkle.x - centerX) - Math.abs(rKnee.x - centerX);
+  const kneeCave = Math.max(leftGap, rightGap);
+  const face = nose.x >= (lShoulder.x + rShoulder.x) / 2 ? 1 : -1;
+  const shin = Math.hypot(knee.x - ankle.x, knee.y - ankle.y) || 1;
+  const kneeForward = ((knee.x - ankle.x) * face) / shin;
+  const shoulderLevel = Math.abs(lShoulder.y - rShoulder.y);
+  const wristHeight = clamp((hip.y - wrist.y) / (Math.abs(shoulder.y - hip.y) || 0.2), 0, 1.4);
+  const otherWrist = side === "left" ? g(16) : g(15);
+  const handRaised =
+    (vis(wrist) > 0.45 && wrist.y < shoulder.y - 0.06) ||
+    (vis(otherWrist) > 0.45 && otherWrist.y < (side === "left" ? rShoulder.y : lShoulder.y) - 0.06);
+  const keyVis = [nose, lShoulder, rShoulder, lHip, rHip, lAnkle, rAnkle].filter((p) => vis(p) > 0.5).length;
+  const inFrame = keyVis >= 5 && vis(shoulder) > 0.4 && vis(hip) > 0.4;
+  const visibility = clamp(keyVis / 7, 0, 1);
+  const haloAngle = Math.atan2(wrist.y - nose.y, wrist.x - nose.x);
+  return {
+    inFrame,
+    hipAngle,
+    kneeAngle,
+    kneeAngleLift,
+    elbowAngle,
+    elbowAngleWorking,
+    torsoFromHorizontal,
+    spineAngle: Number.isFinite(spineAngle) ? spineAngle : 170,
+    spineAngleMidline: Number.isFinite(spineAngleMidline) ? spineAngleMidline : 170,
+    kneeCave,
+    kneeForward,
+    shoulderLevel,
+    wristHeight,
+    handRaised: !!(handRaised && inFrame),
+    visibility,
+    phaseHint: clamp((hipAngle - 90) / 80, 0, 1),
+    source: "camera",
+    landmarks,
+    haloAngle,
+  };
+}
+
+export function jointAngle(a, b, c) {
+  const abx = a.x - b.x;
+  const aby = a.y - b.y;
+  const cbx = c.x - b.x;
+  const cby = c.y - b.y;
+  const dot = abx * cbx + aby * cby;
+  const mag = Math.hypot(abx, aby) * Math.hypot(cbx, cby);
+  if (!mag) return 180;
+  return (Math.acos(clamp(dot / mag, -1, 1)) * 180) / Math.PI;
+}
+
+export function torsoAngle(shoulder, hip) {
+  const dx = shoulder.x - hip.x;
+  const dy = shoulder.y - hip.y;
+  const fromHorizontal = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
+  return fromHorizontal;
+}
+
+export function handHold(prev, pose, now, holdMs = 800) {
+  const up = !!(pose && pose.handRaised && pose.inFrame);
+  if (!up) return { since: null, fired: false, justFired: false };
+  const since = prev && prev.since != null ? prev.since : now;
+  const ready = now - since >= holdMs;
+  const justFired = ready && !(prev && prev.fired);
+  return { since, fired: ready, justFired };
+}
+
+export function framePause(prev, inFrame, now, awayMs = 2000, backMs = 400) {
+  const state = prev || { paused: false, awaySince: null, backSince: null };
+  if (!inFrame) {
+    const awaySince = state.awaySince == null ? now : state.awaySince;
+    const paused = state.paused || now - awaySince >= awayMs;
+    return { paused, awaySince, backSince: null };
+  }
+  if (!state.paused) return { paused: false, awaySince: null, backSince: null };
+  const backSince = state.backSince == null ? now : state.backSince;
+  if (now - backSince >= backMs) return { paused: false, awaySince: null, backSince: null };
+  return { paused: true, awaySince: null, backSince };
+}
+
+export function shuffle(list, rng = Math.random) {
+  const arr = list.slice();
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export function createBagStore(initial = {}, rng = Math.random) {
+  const bags = { ...initial };
+  function next(poolKey, items) {
+    if (!items || !items.length) return null;
+    const ids = items.map((item) => item.id);
+    let bag = bags[poolKey];
+    const valid = bag && Array.isArray(bag.order) && bag.order.length === ids.length && bag.order.every((id) => ids.includes(id));
+    if (!valid || bag.cursor >= bag.order.length) {
+      const last = bag && bag.order && bag.order.length ? bag.order[bag.order.length - 1] : null;
+      const order = shuffle(ids, rng);
+      if (last && order.length > 1 && order[0] === last) {
+        const swapWith = 1 + Math.floor(rng() * (order.length - 1));
+        [order[0], order[swapWith]] = [order[swapWith], order[0]];
+      }
+      bag = { order, cursor: 0 };
+    }
+    const id = bag.order[bag.cursor];
+    bag = { order: bag.order, cursor: bag.cursor + 1 };
+    bags[poolKey] = bag;
+    return items.find((item) => item.id === id) || null;
+  }
+  return {
+    next,
+    snapshot: () => JSON.parse(JSON.stringify(bags)),
+  };
+}
+
+export function parseRepo(input) {
+  const value = String(input || "").trim();
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)) return null;
+  return value;
+}
+
+export function parseToken(input) {
+  const value = String(input || "").trim();
+  if (value.length < 20 || value.length > 300) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  return value;
+}
+
+export function encodeB64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const byte of bytes) bin += String.fromCharCode(byte);
+  return btoa(bin);
+}
+
+export function decodeB64(value) {
+  const bin = atob(String(value || "").replace(/\s/g, ""));
+  const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+export function safeError(message) {
+  return String(message || "Something went wrong")
+    .replace(/github_pat_[A-Za-z0-9_]+/g, "[token]")
+    .replace(/ghp_[A-Za-z0-9_]+/g, "[token]")
+    .replace(/Bearer\s+[A-Za-z0-9_\-]+/g, "Bearer [token]")
+    .slice(0, 180);
+}
+
+export function newId() {
+  if (globalThis.crypto && crypto.randomUUID) return `w_${crypto.randomUUID()}`;
+  return `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function evaluateMilestones(state, extras = {}) {
+  const context = {
+    stats: state.stats,
+    rhythmWeeks: extras.rhythmWeeks || 0,
+    weekMet: !!extras.weekMet,
+  };
+  const unlocked = new Set(state.unlockedThemes);
+  const milestones = { ...state.milestones };
+  const newly = [];
+  for (const milestone of MILESTONES) {
+    if (milestones[milestone.id]) continue;
+    if (!milestone.test(context)) continue;
+    milestones[milestone.id] = true;
+    newly.push(milestone);
+    if (milestone.theme) unlocked.add(milestone.theme);
+    if (milestone.id === "rhythm_3") unlocked.add("violet");
+    if (milestone.id === "swings_100") unlocked.add("violet");
+  }
+  return { milestones, unlockedThemes: [...unlocked], newly };
+}
+
+export function buildEntry(summary) {
+  return {
+    id: summary.id,
+    date: summary.date,
+    program: summary.program,
+    duration: summary.duration,
+    totalReps: summary.totalReps,
+    cleanPct: summary.cleanPct,
+    difficulty: summary.difficulty,
+    prs: summary.prs || [],
+    weeklyCount: summary.weeklyCount,
+  };
+}
+
+export function formatSummary(entry) {
+  const mins = Math.max(1, Math.round((entry.duration || 0) / 60));
+  const prs = entry.prs && entry.prs.length ? entry.prs.join("; ") : "None";
+  const difficulty = { easy: "Too easy", right: "Just right", tough: "Tough" }[entry.difficulty] || "Not set";
+  return [
+    `Kettlebell Coach — ${entry.date}`,
+    `Program: ${entry.program}`,
+    `Duration: ${mins} min`,
+    `Reps: ${entry.totalReps} · Clean: ${entry.cleanPct}%`,
+    `Difficulty: ${difficulty}`,
+    `PRs: ${prs}`,
+    `Week: ${entry.weeklyCount} session${entry.weeklyCount === 1 ? "" : "s"}`,
+  ].join("\n");
+}
+
+export function collectPRs(before, session) {
+  const prs = [];
+  if (session.bestStreak > before.bestCleanStreak && session.bestStreak >= 5) {
+    prs.push(`Clean-rep streak ${session.bestStreak}`);
+  }
+  if (session.totalReps >= 8 && session.cleanPct > before.bestSessionCleanPct) {
+    prs.push(`Session clean ${session.cleanPct}%`);
+  }
+  if (session.swingsClean > before.bestSwingSession && session.swingsClean > 0) {
+    prs.push(`Clean swings ${session.swingsClean}`);
+  }
+  if (before.sessions === 0) prs.push("First session");
+  return prs;
+}
+
+export function applySessionToStats(stats, session) {
+  const next = { ...stats };
+  next.sessions += 1;
+  if (session.express) next.expressSessions += 1;
+  else next.daySessions += 1;
+  next.cleanReps += session.totalClean;
+  next.cleanSwings += session.swingsClean;
+  next.bestCleanStreak = Math.max(next.bestCleanStreak, session.bestStreak);
+  if (session.totalReps >= 8) next.bestSessionCleanPct = Math.max(next.bestSessionCleanPct, session.cleanPct);
+  next.bestSwingSession = Math.max(next.bestSwingSession, session.swingsClean);
+  next.perfectSets += session.perfectSets || 0;
+  return next;
+}
+
+const WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
+export function buildIcs({ days, time, now = new Date() }) {
+  const [hh, mm] = String(time || "07:00").split(":").map(Number);
+  const wanted = new Set(days && days.length ? days : ["MO", "WE", "FR"]);
+  let start = null;
+  for (let i = 0; i < 8 && !start; i += 1) {
+    const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, hh || 7, mm || 0, 0, 0);
+    const code = WEEKDAYS[candidate.getDay()];
+    if (!wanted.has(code)) continue;
+    if (i === 0 && candidate.getTime() <= now.getTime()) continue;
+    start = candidate;
+  }
+  if (!start) start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, hh || 7, mm || 0, 0, 0);
+  const end = new Date(start.getTime() + 45 * 60000);
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const pad = (n) => String(n).padStart(2, "0");
+  const dt = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  const byday = [...wanted].join(",");
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//KB Coach//Kettlebell Coach//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:kb-${start.getTime()}@kb-coach`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART:${dt(start)}`,
+    `DTEND:${dt(end)}`,
+    `RRULE:FREQ=WEEKLY;BYDAY=${byday}`,
+    "SUMMARY:Kettlebell Coach",
+    "DESCRIPTION:Strength session. Open KB Coach for the day's work or a 10-minute express.",
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+}
+
+export function mergeRemoteList(list, entry) {
+  if (!Array.isArray(list)) return { ok: false, error: "workouts.json is not a list. Sync skipped." };
+  const next = list.slice();
+  const index = next.findIndex((item) => item && item.id === entry.id);
+  if (index >= 0) next[index] = entry;
+  else next.push(entry);
+  return { ok: true, list: next };
+}
+
+export function checkLabel(check, status) {
+  if (status === "fail" && check.id === "spine") return "Neutral spine — rounding";
+  if (status === "fail" && check.id === "depth") return `${check.label} — short`;
+  if (status === "fail" && check.id === "knees") return `${check.label} — drifting`;
+  if (status === "fail" && check.id === "level") return `${check.label} — leaning`;
+  return check.label;
+}
+
+export const POSE_EDGES = [
+  [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+  [11, 23], [12, 24], [23, 24],
+  [23, 25], [25, 27], [24, 26], [26, 28],
+  [15, 17], [16, 18],
+];
