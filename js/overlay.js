@@ -1,0 +1,153 @@
+/**
+ * 2D body-point overlay for the live camera stage.
+ * Maps MediaPipe landmarks through the same object-fit transform as the <video>.
+ */
+
+export const OVERLAY_JOINTS = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+
+export const OVERLAY_EDGES = [
+  [7, 0], [0, 8], [7, 8],
+  [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+  [11, 23], [12, 24], [23, 24],
+  [23, 25], [25, 27], [24, 26], [26, 28],
+];
+
+const FAULT_JOINTS = {
+  spine: [0, 7, 8, 11, 12, 23, 24],
+  knees: [23, 24, 25, 26, 27, 28],
+  level: [11, 12],
+  depth: [23, 24, 25, 26],
+  lockout: [11, 12, 23, 24],
+};
+
+const GOOD = "#10B981";
+const BAD = "#FF2E3B";
+
+function vis(landmark) {
+  if (!landmark) return 0;
+  return landmark.visibility ?? landmark.presence ?? 1;
+}
+
+export function videoFitBox(videoWidth, videoHeight, canvasWidth, canvasHeight, fit = "cover") {
+  if (!videoWidth || !videoHeight) return { x: 0, y: 0, w: canvasWidth, h: canvasHeight };
+  const scale = fit === "contain"
+    ? Math.min(canvasWidth / videoWidth, canvasHeight / videoHeight)
+    : Math.max(canvasWidth / videoWidth, canvasHeight / videoHeight);
+  const w = videoWidth * scale;
+  const h = videoHeight * scale;
+  return { x: (canvasWidth - w) / 2, y: (canvasHeight - h) / 2, w, h };
+}
+
+export function projectLandmark(landmark, box, canvasWidth, canvasHeight, mirror) {
+  const nx = mirror ? 1 - landmark.x : landmark.x;
+  return {
+    x: box.x + nx * box.w,
+    y: box.y + landmark.y * box.h,
+    nx: (box.x + nx * box.w) / canvasWidth,
+    ny: (box.y + landmark.y * box.h) / canvasHeight,
+  };
+}
+
+function faultSet(checks, primary) {
+  const bad = new Set();
+  const keys = [];
+  if (checks && typeof checks === "object") {
+    for (const key of ["spine", "knees", "level", "depth", "lockout"]) {
+      if (checks[key] === "fail") keys.push(key);
+    }
+  }
+  if (!keys.length && primary) keys.push(primary);
+  for (const key of keys) {
+    for (const index of FAULT_JOINTS[key] || []) bad.add(index);
+  }
+  return bad;
+}
+
+function resizeCanvas(canvas) {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cssW = Math.max(1, rect.width);
+  const cssH = Math.max(1, rect.height);
+  const width = Math.max(1, Math.round(cssW * dpr));
+  const height = Math.max(1, Math.round(cssH * dpr));
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, width: cssW, height: cssH };
+}
+
+export function drawPoseOverlay(canvas, options = {}) {
+  if (!canvas) return null;
+  const { ctx, width, height } = resizeCanvas(canvas);
+  ctx.clearRect(0, 0, width, height);
+  if (options.hidden) return { width, height, points: [] };
+
+  const landmarks = options.landmarks;
+  if (!landmarks || !landmarks.length) return { width, height, points: [] };
+
+  const video = options.video;
+  const fit = options.fit || (video ? getComputedStyle(video).objectFit : "cover") || "cover";
+  const box = videoFitBox(video && video.videoWidth, video && video.videoHeight, width, height, fit === "contain" ? "contain" : "cover");
+  const mirror = !!options.mirror;
+  const badJoints = faultSet(options.checks, options.fault);
+  const minVis = options.minVis ?? 0.28;
+  const points = [];
+
+  const pointAt = (index) => {
+    const landmark = landmarks[index];
+    if (!landmark || vis(landmark) < minVis) return null;
+    const projected = projectLandmark(landmark, box, width, height, mirror);
+    return { index, ...projected, bad: badJoints.has(index) };
+  };
+
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const [a, b] of OVERLAY_EDGES) {
+    const pa = pointAt(a);
+    const pb = pointAt(b);
+    if (!pa || !pb) continue;
+    const bad = pa.bad || pb.bad;
+    ctx.beginPath();
+    ctx.moveTo(pa.x, pa.y);
+    ctx.lineTo(pb.x, pb.y);
+    ctx.strokeStyle = bad ? "rgba(255, 46, 59, 0.92)" : "rgba(16, 185, 129, 0.88)";
+    ctx.lineWidth = bad ? 3.4 : 2.6;
+    ctx.shadowColor = bad ? "rgba(255, 46, 59, 0.85)" : "rgba(16, 185, 129, 0.7)";
+    ctx.shadowBlur = bad ? 12 : 8;
+    ctx.stroke();
+  }
+
+  ctx.shadowBlur = 0;
+  for (const index of OVERLAY_JOINTS) {
+    const point = pointAt(index);
+    if (!point) continue;
+    points.push(point);
+    const radius = index === 0 ? 6.2 : 5.2;
+    if (point.bad) {
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, radius + 7, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255, 46, 59, 0.22)";
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, radius + 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = point.bad ? "rgba(255, 46, 59, 0.35)" : "rgba(16, 185, 129, 0.28)";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = point.bad ? BAD : GOOD;
+    ctx.shadowColor = point.bad ? "rgba(255, 46, 59, 0.95)" : "rgba(16, 185, 129, 0.9)";
+    ctx.shadowBlur = 10;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, Math.max(1.6, radius - 2.6), 0, Math.PI * 2);
+    ctx.fillStyle = "#F4FFF9";
+    ctx.fill();
+  }
+
+  return { width, height, box, points, fit, mirror };
+}

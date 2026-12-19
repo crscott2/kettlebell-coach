@@ -97,6 +97,7 @@ export function createPoseController(onFrame, onStatus) {
   let fpsFrames = 0;
   let fps = 30;
   let lastStatus = "";
+  let cameraTicket = 0;
   const landmarkSmoother = createLandmarkSmoother();
   const worldSmoother = createLandmarkSmoother();
 
@@ -307,6 +308,7 @@ export function createPoseController(onFrame, onStatus) {
   }
 
   function startCamera(videoEl, nextFacing = "environment") {
+    const ticket = ++cameraTicket;
     stopTracks();
     usingDemo = false;
     facing = nextFacing === "user" ? "user" : "environment";
@@ -316,11 +318,17 @@ export function createPoseController(onFrame, onStatus) {
     emitStatus();
     const pending = requestStream(facing);
     return pending.then(async (mediaStream) => {
+      if (ticket !== cameraTicket) {
+        stopMediaStream(mediaStream);
+        return;
+      }
       stream = mediaStream;
       attachVideo(videoEl, stream);
       await playVideo();
+      if (ticket !== cameraTicket) return;
       emitStatus();
       await loadLandmarker();
+      if (ticket !== cameraTicket) return;
       running = true;
       lastNow = 0;
       lastVideoTime = -1;
@@ -341,6 +349,7 @@ export function createPoseController(onFrame, onStatus) {
       return Promise.resolve(facing);
     }
     const videoEl = video;
+    const ticket = ++cameraTicket;
     stopTracks();
     facing = next;
     cameraWide = false;
@@ -348,9 +357,14 @@ export function createPoseController(onFrame, onStatus) {
     emitStatus();
     const pending = requestStream(facing);
     return pending.then(async (mediaStream) => {
+      if (ticket !== cameraTicket) {
+        stopMediaStream(mediaStream);
+        return facing;
+      }
       stream = mediaStream;
       attachVideo(videoEl, stream);
       await playVideo();
+      if (ticket !== cameraTicket) return facing;
       landmarkSmoother.reset();
       worldSmoother.reset();
       lastVideoTime = -1;
@@ -364,6 +378,7 @@ export function createPoseController(onFrame, onStatus) {
   }
 
   function startDemo() {
+    cameraTicket += 1;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     stopTracks();
@@ -386,7 +401,14 @@ export function createPoseController(onFrame, onStatus) {
     if (video) video.srcObject = null;
   }
 
+  function hold() {
+    running = false;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
   function stop() {
+    cameraTicket += 1;
     running = false;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
@@ -467,6 +489,7 @@ export function createPoseController(onFrame, onStatus) {
     flipCamera,
     setFacing,
     stop,
+    hold,
     getFacing() {
       return facing;
     },

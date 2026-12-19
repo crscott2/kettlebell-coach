@@ -51,7 +51,7 @@ body {
   overscroll-behavior: none;
 }
 button, input, select { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: rgba(255, 255, 255, 0.12); }
 button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
@@ -96,6 +96,10 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
   justify-content: space-between;
   gap: 16px;
   min-height: 48px;
+  position: relative;
+  z-index: 40;
+  pointer-events: auto;
+  flex: none;
 }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .logo {
@@ -116,8 +120,8 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
   color: rgba(255, 255, 255, 0.42);
   font-weight: 560;
 }
-.top-actions { display: flex; align-items: center; gap: 8px; }
-.pill, .tv-btn, .icon-btn, .audio-pill, .pause-btn, .set-pill {
+.top-actions { display: flex; align-items: center; gap: 8px; position: relative; z-index: 41; pointer-events: auto; }
+.pill, .tv-btn, .icon-btn, .audio-pill, .pause-btn, .set-pill, .exit-btn {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.03);
   border-radius: 999px;
@@ -125,6 +129,7 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
   color: #d7e0ea;
   font-size: 13px;
   font-weight: 500;
+  min-height: 40px;
 }
 .tv-btn { display: inline-flex; align-items: center; gap: 8px; }
 .tv-full {
@@ -169,8 +174,10 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
 }
 .tv-btn:not(.is-on) .dot { background: #5c6b7a; box-shadow: none; }
 .icon-btn {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   display: grid;
   place-items: center;
@@ -354,7 +361,8 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
   background: transparent;
   color: #d7e0ea;
   border-radius: 999px;
-  padding: 6px 10px;
+  padding: 8px 12px;
+  min-height: 36px;
   font-size: 12px;
   font-weight: 620;
   white-space: nowrap;
@@ -573,17 +581,22 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
 .joints { position: absolute; inset: 8% 18% 6%; width: 64%; height: 86%; overflow: visible; }
 .joints line { filter: drop-shadow(0 0 4px rgba(215, 255, 241, 0.45)); }
 .joints circle { filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.35)); }
-.cam, .cam-draw { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; }
-.cam-draw, .guide-canvas { display: block; background: transparent; }
+.cam, .cam-draw, .skel-draw { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: transparent; }
+.cam-draw, .skel-draw, .guide-canvas { display: block; background: transparent; }
 .cam {
-  opacity: 0.25;
+  opacity: 1;
   transform: scaleX(-1);
-  filter: saturate(0.85) brightness(0.92);
+  filter: none;
+  pointer-events: none;
 }
 .cam.is-rear { transform: none; }
 .cam.is-off { opacity: 0; }
-.cam-draw { pointer-events: none; z-index: 1; }
+.cam-draw, .skel-draw { pointer-events: none; z-index: 2; }
 .guide-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage.is-live-video .halo,
+.stage.is-live-video .floor { opacity: 0; }
+.stage.is-live-video .stage-inner { background: #05080c; }
+.stage.is-live-video.is-bad { box-shadow: 0 0 0 2px #ff2e3b, 0 0 28px rgba(255, 46, 59, 0.45), 0 16px 40px rgba(0, 0, 0, 0.35); }
 .is-hidden { display: none !important; }
 
 .hud-top, .hud-left, .cue-stack, .angle-tag, .veil, .pause-veil { position: absolute; z-index: 3; }
@@ -963,7 +976,7 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
   display: grid;
   place-items: center;
   z-index: 20;
-  padding: 20px;
+  padding: max(64px, calc(env(safe-area-inset-top, 0px) + 52px)) 20px 20px;
 }
 .guide-modal {
   position: fixed;
@@ -972,7 +985,7 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
   display: grid;
   place-items: center;
   padding:
-    max(12px, env(safe-area-inset-top, 0px))
+    max(64px, calc(env(safe-area-inset-top, 0px) + 52px))
     max(48px, env(safe-area-inset-right, 0px))
     max(12px, env(safe-area-inset-bottom, 0px))
     max(48px, env(safe-area-inset-left, 0px));
@@ -980,7 +993,8 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
 }
 .guide-sheet {
   width: min(1080px, 100%);
-  height: min(680px, calc(100dvh - 20px));
+  height: 100%;
+  max-height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
   gap: 16px;
@@ -1154,7 +1168,7 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   body[data-layout="tv"] .shell { gap: 4px; }
   body[data-layout="tv"] .title { font-size: 22px; }
   body[data-layout="tv"] .sub { margin: 0; font-size: 12px; }
-  body[data-layout="tv"] .topbar { min-height: 32px; }
+  body[data-layout="tv"] .topbar { min-height: 40px; }
   body[data-layout="tv"] .logo { width: 28px; height: 28px; }
   body[data-layout="tv"] .home { gap: 8px; }
   body[data-layout="tv"] .cam-card { gap: 6px; padding: 8px; }
@@ -1222,13 +1236,14 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   .hand-meter-label { font-size: 13px; }
   .guide-modal {
     padding:
-      max(8px, env(safe-area-inset-top, 0px))
+      max(52px, calc(env(safe-area-inset-top, 0px) + 44px))
       max(48px, env(safe-area-inset-right, 0px))
       max(8px, env(safe-area-inset-bottom, 0px))
       max(48px, env(safe-area-inset-left, 0px));
   }
   .guide-sheet {
-    height: calc(100dvh - 16px);
+    height: 100%;
+    max-height: 100%;
     padding: 10px 12px;
     gap: 10px;
     grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
@@ -1254,7 +1269,7 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
 
 .live-brand { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .live-top .live-title { font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.status-pill, .feed-btn, .guide-toggle {
+.status-pill, .feed-btn, .guide-toggle, .exit-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1266,6 +1281,12 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   font-size: 13px;
   font-weight: 560;
   white-space: nowrap;
+  min-height: 40px;
+}
+.status-pill { pointer-events: none; }
+.audio-pill.is-on, .pause-btn.is-on, .feed-btn.is-on, .guide-toggle.is-on {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #d9fff0;
 }
 .status-pill .dot, .corner-live .dot {
   width: 8px;
@@ -1293,6 +1314,9 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   color: rgba(255, 255, 255, 0.55);
   font-size: 11px;
   letter-spacing: 0.08em;
+}
+.corner-live, .form-dots, .rep-dock, .cue-stack, .cam-badge, .halo, .floor {
+  pointer-events: none;
 }
 .form-dots {
   position: absolute;
@@ -1373,8 +1397,9 @@ body[data-view="live"] .shell { height: 100%; }
 
 @media (max-height: 430px) {
   .live-top .top-actions { gap: 6px; }
-  .status-pill, .feed-btn, .guide-toggle, .audio-pill, .pause-btn { padding: 6px 9px; font-size: 12px; }
-  .live-top .cam-switch.is-compact .cam-switch-btn { padding: 4px 7px; font-size: 11px; }
+  .status-pill, .feed-btn, .guide-toggle, .audio-pill, .pause-btn, .exit-btn { padding: 6px 9px; font-size: 12px; min-height: 36px; }
+  .live-top .cam-switch.is-compact .cam-switch-btn { padding: 6px 8px; font-size: 11px; min-height: 36px; }
+  .live-top .icon-btn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
   .cam-badge { top: 8px; right: 8px; font-size: 10px; padding: 3px 8px; }
   .howto-step { font-size: 15px; gap: 8px; }
   .coach-card { padding: 12px; gap: 10px; }

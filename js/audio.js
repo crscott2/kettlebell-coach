@@ -2,6 +2,10 @@
  * Ara audio engine.
  * Plays manifest MP3s when they exist, otherwise Web Speech + soft chimes.
  * Shuffle bags persist in localStorage so a line is not repeated until the pool is done.
+ *
+ * iOS Safari blocks HTMLAudioElement.play() unless a single reusable element was
+ * started synchronously inside a user tap. Unlock that element (and AudioContext)
+ * on Start / Voice / Got it, then swap .src for every later coaching cue.
  */
 
 import { createBagStore } from "./engine.js";
@@ -40,6 +44,10 @@ export function clearAudioBags() {
   }
 }
 
+function clipUrl(file) {
+  return new URL(`../assets/audio/${file}`, import.meta.url).href;
+}
+
 export class AudioEngine {
   constructor() {
     this.mode = "full";
@@ -47,10 +55,12 @@ export class AudioEngine {
     this.bags = createBagStore(loadBags());
     this.ctx = null;
     this.speaking = false;
-    this.currentAudio = null;
+    this.player = null;
     this.faultAt = {};
     this.voice = null;
     this.unlocked = false;
+    this.playToken = 0;
+    this.silentUrl = clipUrl("silent.wav");
   }
 
   async load() {
@@ -95,10 +105,68 @@ export class AudioEngine {
     this.voice = voices.find((voice) => /^en/i.test(voice.lang)) || voices[0] || null;
   }
 
+  ensurePlayer() {
+    if (this.player) return this.player;
+    const audio = new Audio();
+    audio.preload = "auto";
+    audio.playsInline = true;
+    audio.setAttribute("playsinline", "");
+    audio.setAttribute("webkit-playsinline", "");
+    audio.volume = 0.92;
+    audio.addEventListener("ended", () => {
+      this.speaking = false;
+    });
+    audio.addEventListener("error", () => {
+      this.speaking = false;
+    });
+    this.player = audio;
+    return audio;
+  }
+
   unlock() {
     this.unlocked = true;
     const ctx = this.context();
-    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+    if (ctx) {
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      try {
+        const buffer = ctx.createBuffer(1, 1, 22050);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start(0);
+      } catch {
+        /* Context unlock is best-effort; the HTMLAudio element is the iOS path. */
+      }
+    }
+    const audio = this.ensurePlayer();
+    audio.muted = false;
+    const keepGoing = this.speaking && audio.src && !audio.src.endsWith("silent.wav") && !audio.paused;
+    if (keepGoing) return;
+    const previousVolume = audio.volume;
+    audio.volume = 0.01;
+    try {
+      audio.src = this.silentUrl;
+      const pending = audio.play();
+      if (pending && typeof pending.then === "function") {
+        pending.then(() => {
+          if (this.speaking) return;
+          if (!String(audio.src).includes("silent.wav")) return;
+          audio.pause();
+          try {
+            audio.currentTime = 0;
+          } catch {
+            /* ignore */
+          }
+          audio.volume = 0.92;
+        }).catch(() => {
+          audio.volume = previousVolume || 0.92;
+        });
+      } else {
+        audio.volume = 0.92;
+      }
+    } catch {
+      audio.volume = 0.92;
+    }
   }
 
   context() {
@@ -146,10 +214,14 @@ export class AudioEngine {
   }
 
   stopSpeech() {
-    if (this.currentAudio) {
-      this.currentAudio.pause();
-      this.currentAudio.src = "";
-      this.currentAudio = null;
+    this.playToken += 1;
+    if (this.player) {
+      this.player.pause();
+      try {
+        this.player.currentTime = 0;
+      } catch {
+        /* ignore */
+      }
     }
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     this.speaking = false;
@@ -194,31 +266,73 @@ export class AudioEngine {
     }
   }
 
+  async playViaContext(url, token) {
+    const ctx = this.context();
+    if (!ctx) return false;
+    if (ctx.state === "suspended") {
+      try {
+        await ctx.resume();
+      } catch {
+        return false;
+      }
+    }
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return false;
+      const raw = await response.arrayBuffer();
+      const buffer = await ctx.decodeAudioData(raw.slice(0));
+      if (token !== this.playToken) return true;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      this.speaking = true;
+      source.onended = () => {
+        if (token === this.playToken) this.speaking = false;
+      };
+      source.start(0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   playClip(clip, { preempt = false } = {}) {
     if (!clip) return;
     if (this.speaking && !preempt) return;
     if (clip.file) {
       this.stopSpeech();
-      const audio = new Audio(new URL(`../assets/audio/${clip.file}`, import.meta.url));
-      audio.preload = "auto";
-      audio.volume = 0.9;
-      this.currentAudio = audio;
+      const token = this.playToken;
+      const audio = this.ensurePlayer();
+      const url = clipUrl(clip.file);
+      audio.muted = false;
+      audio.volume = 0.92;
+      audio.src = url;
       this.speaking = true;
-      audio.addEventListener("ended", () => {
-        this.speaking = false;
-      });
-      audio.addEventListener("error", () => {
-        this.speaking = false;
-        this.currentAudio = null;
-        this.speakText(clip.text, { preempt: true });
-      });
-      audio.play().catch(() => {
-        this.speaking = false;
-        this.speakText(clip.text, { preempt: true });
-      });
+      const pending = audio.play();
+      if (pending && typeof pending.then === "function") {
+        pending.catch(async () => {
+          if (token !== this.playToken) return;
+          const played = await this.playViaContext(url, token);
+          if (played || token !== this.playToken) return;
+          this.speaking = false;
+          this.speakText(clip.text, { preempt: true });
+        });
+      }
       return;
     }
     this.speakText(clip.text, { preempt });
+  }
+
+  preview() {
+    this.unlock();
+    if (this.mode === "chimes") {
+      this.chime("prompt");
+      return;
+    }
+    const clip = this.nextClip("prompts", (item) => item.id === "prompt-08", "prompts:preview")
+      || this.nextClip("prompts")
+      || { file: "prompts/prompt-08.mp3", text: "Raise a hand to continue." };
+    this.playClip(clip, { preempt: true });
   }
 
   allowed(category) {
@@ -271,6 +385,12 @@ export class AudioEngine {
       this.playClip(this.nextClip("rest_finish"));
       return;
     }
+    if (event === "rest") {
+      this.chime("phase");
+      if (!this.allowed("rest_finish")) return;
+      this.playClip(this.nextClip("rest_finish", (item) => /rest|breathe|quiet|water|walk/i.test(item.text), "rest_finish:rest"));
+      return;
+    }
     if (event === "workout-end") {
       this.chime("complete");
       if (!this.allowed("rest_finish")) return;
@@ -281,6 +401,24 @@ export class AudioEngine {
       this.chime("prompt");
       if (!this.allowed("prompts")) return;
       this.playClip(this.nextClip("prompts"));
+      return;
+    }
+    if (event === "calibrate") {
+      this.chime("prompt");
+      if (!this.allowed("prompts")) return;
+      this.playClip(this.nextClip("prompts", (item) => /mark|ready|continue|wait/i.test(item.text), "prompts:calibrate") || this.nextClip("prompts"), { preempt: true });
+      return;
+    }
+    if (event === "calibrated") {
+      this.chime("complete");
+      if (!this.allowed("encouragement")) return;
+      this.playClip(this.nextClip("encouragement", (item) => item.phase === "locked", "encouragement:calibrated") || this.nextClip("prompts"), { preempt: true });
+      return;
+    }
+    if (event === "exercise") {
+      this.chime("prompt");
+      if (!this.allowed("prompts")) return;
+      this.playClip(this.nextClip("prompts"), { preempt: true });
       return;
     }
     if (event === "warmup") {

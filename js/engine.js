@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.3.4";
-export const CACHE_NAME = "kb-coach-v9";
+export const VERSION = "1.3.5";
+export const CACHE_NAME = "kb-coach-v10";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -104,6 +104,7 @@ export function freshState(now = new Date()) {
       tvMode: "auto",
       cameraFacing: "environment",
       cameraFeed: true,
+      showPoints: true,
     },
     modifiers: { repDelta: 0, timeDelta: 0, restDelta: 0 },
     logs: [],
@@ -133,6 +134,7 @@ export function normalizeState(raw) {
   if (!["lb", "kg"].includes(settings.weightUnit)) settings.weightUnit = "lb";
   settings.demo = !!settings.demo;
   settings.cameraFeed = settings.cameraFeed !== false;
+  settings.showPoints = settings.showPoints !== false;
   const weight = Number(settings.weight);
   settings.weight = Number.isFinite(weight) && weight > 0 && weight < 200 ? Math.round(weight * 10) / 10 : null;
   const perWeek = Number(settings.sessionsPerWeek);

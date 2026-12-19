@@ -327,7 +327,7 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.3.4" && CACHE_NAME === "kb-coach-v9" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && !sw.includes("kb-coach-v8") && !sw.includes("kb-coach-v7") && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
+check("version", VERSION === "1.3.5" && CACHE_NAME === "kb-coach-v10" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/overlay.js") && !sw.includes("kb-coach-v9") && !sw.includes("kb-coach-v8") && !sw.includes("kb-coach-v7") && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
@@ -363,6 +363,12 @@ check("three vendor", ["vendor/three.module.js", "vendor/three.core.js", "vendor
 check("skeleton glb", fs.existsSync(glbPath) && fs.statSync(glbPath).size > 200000 && fs.statSync(glbPath).size < 4 * 1024 * 1024);
 check("world landmarks", poseJs.includes("worldLandmarks") && mainJs.includes("createSkeletonView"));
 check("planted feet and grip", skeletonJs.includes("flattenPlantedFeet") && skeletonJs.includes("poseHands") && skeletonJs.includes("anchorFeetToFloor") && skeletonJs.includes("thumb_01_") && mainJs.includes("skeletonGrip"));
+const overlayJs = fs.readFileSync(path.join(root, "js/overlay.js"), "utf8");
+const audioJs = fs.readFileSync(path.join(root, "js/audio.js"), "utf8");
+check("live overlay", overlayJs.includes("videoFitBox") && overlayJs.includes("#FF2E3B") && overlayJs.includes("cover") && mainJs.includes("drawPoseOverlay") && mainJs.includes("drawLiveOverlay") && css.includes("object-fit: cover") && css.includes("opacity: 1"));
+check("demo skeleton only", mainJs.includes("drawDemoSkeleton") && mainJs.includes("skel-draw") && mainJs.includes("How to do it"));
+check("topbar hit targets", css.includes("z-index: 40") && css.includes("min-height: 36px") && mainJs.includes("leaveLive") && mainJs.includes("Points"));
+check("ios audio unlock", audioJs.includes("ensurePlayer") && audioJs.includes("silent.wav") && audioJs.includes("playsinline") && audioJs.includes("preview()") && mainJs.includes("Test Voice") && fs.existsSync(path.join(root, "assets/audio/silent.wav")));
 
 console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
 process.exit(failed ? 1 : 0);

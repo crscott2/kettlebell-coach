@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v9. App version v1.3.4. */
-const CACHE = "kb-coach-v9";
+/* KB Coach service worker. Cache name kb-coach-v10. App version v1.3.5. */
+const CACHE = "kb-coach-v10";
 const ASSETS = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const ASSETS = [
   "./js/audio.js",
   "./js/pose.js",
   "./js/skeleton.js",
+  "./js/overlay.js",
   "./js/sync.js",
   "./js/storage.js",
   "./vendor/three.module.js",
@@ -21,6 +22,7 @@ const ASSETS = [
   "./vendor/addons/utils/SkeletonUtils.js",
   "./assets/models/ivory-skeleton.glb",
   "./assets/audio/manifest.json",
+  "./assets/audio/silent.wav",
   "./assets/data/motion-curves.json",
   "./assets/skeleton-swing.jpg",
   "./assets/skeleton-lockout.jpg",

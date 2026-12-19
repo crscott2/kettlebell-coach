@@ -40,6 +40,7 @@ import { DAYS, WARMUP, WARMUP_GUIDE, WARMUP_HOWTO, WARMUP_TUTORIAL, dayPlan, exp
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
 import { createSkeletonView, landmarksFromDemoJoints } from "./skeleton.js";
+import { drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
 
@@ -83,6 +84,7 @@ let frameRefs = {};
 let guideRefs = {};
 let liveSkeleton = null;
 let guideSkeleton = null;
+let lastOverlay = null;
 let guideOpen = false;
 let guideRaf = 0;
 let booting = false;
@@ -171,7 +173,36 @@ function brand() {
 }
 
 function settingsButton() {
-  return el("button", { class: "icon-btn", type: "button", "aria-label": "Settings", onClick: openSettings }, [gearIcon()]);
+  return el("button", {
+    class: "icon-btn",
+    type: "button",
+    "aria-label": "Settings",
+    onClick: () => {
+      audio.unlock();
+      if (modalOpen) closeSettings();
+      else openSettings();
+    },
+  }, [gearIcon()]);
+}
+
+function leaveLive() {
+  audio.unlock();
+  pose.stop();
+  stopGuideAnim();
+  guideOpen = false;
+  modalOpen = false;
+  if (liveSkeleton) {
+    liveSkeleton.dispose();
+    liveSkeleton = null;
+  }
+  if (guideSkeleton) {
+    guideSkeleton.dispose();
+    guideSkeleton = null;
+  }
+  session = null;
+  view = "home";
+  releaseScreenAwake();
+  render();
 }
 
 function tvButton() {
@@ -182,6 +213,7 @@ function tvButton() {
     "data-tv": "1",
     "aria-pressed": on ? "true" : "false",
     onClick: () => {
+      audio.unlock();
       state.settings.tvMode = document.body.dataset.layout === "tv" ? "phone" : "tv";
       persist();
       applyChrome();
@@ -197,7 +229,10 @@ function fullScreenTvButton() {
     type: "button",
     "data-tv-lock": "1",
     "aria-pressed": on ? "true" : "false",
-    onClick: () => toggleFullScreenTv(),
+    onClick: () => {
+      audio.unlock();
+      toggleFullScreenTv();
+    },
   }, [el("span", { class: "dot" }), "Full-Screen TV"]);
 }
 
@@ -377,17 +412,17 @@ function renderHome() {
           cameraFacingToggle("home"),
           el("p", { class: "cam-hint", text: "Back Wide: stand 4–6 ft away. Head to knees in frame — ankles can sit below the edge." }),
           el("div", { class: "cam-actions" }, [
-            el("button", { class: "ghost-btn", type: "button", onClick: openFraming }, [svgIcon("M9 7l10 5-10 5V7z"), "Test Camera Framing"]),
+            el("button", { class: "ghost-btn", type: "button", onClick: () => { audio.unlock(); openFraming(); } }, [svgIcon("M9 7l10 5-10 5V7z"), "Test Camera Framing"]),
           ]),
-          el("button", { class: "text-btn", type: "button", onClick: () => start("program", true) }, "Practice without camera"),
+          el("button", { class: "text-btn", type: "button", onClick: () => { audio.unlock(); start("program", true); } }, "Practice without camera"),
           state.settings.demo ? el("p", { class: "practice-note", text: "Practice mode is on — the camera stays off." }) : null,
         ]),
-        el("button", { class: "start-btn", type: "button", onClick: () => start("program", false) }, [svgIcon("M8 5l12 7-12 7z", "#12181f"), "Start Workout"]),
-        el("button", { class: "express-btn", type: "button", onClick: () => start("express", false) }, [
+        el("button", { class: "start-btn", type: "button", onClick: () => { audio.unlock(); start("program", false); } }, [svgIcon("M8 5l12 7-12 7z", "#12181f"), "Start Workout"]),
+        el("button", { class: "express-btn", type: "button", onClick: () => { audio.unlock(); start("express", false); } }, [
           el("b", { text: "10-Min Express" }),
           el("span", { text: "Low-energy day" }),
         ]),
-        el("button", { class: "warmup-btn", type: "button", onClick: () => start("warmup", false) }, [
+        el("button", { class: "warmup-btn", type: "button", onClick: () => { audio.unlock(); start("warmup", false); } }, [
           el("b", { text: "Warm-Up" }),
           el("span", { text: "2 min · hinges, circles, sweeps" }),
         ]),
@@ -442,13 +477,19 @@ function cameraFacingToggle(place) {
       class: `cam-switch-btn${facing === "user" ? " is-on" : ""}`,
       type: "button",
       "data-facing": "user",
-      onClick: () => chooseCameraFacing("user"),
+      onClick: () => {
+        audio.unlock();
+        chooseCameraFacing("user");
+      },
     }, "Front"),
     el("button", {
       class: `cam-switch-btn${facing === "environment" ? " is-on" : ""}`,
       type: "button",
       "data-facing": "environment",
-      onClick: () => chooseCameraFacing("environment"),
+      onClick: () => {
+        audio.unlock();
+        chooseCameraFacing("environment");
+      },
     }, compact ? "Back" : "Back (Wide)"),
   ]);
   return wrap;
@@ -584,6 +625,10 @@ async function enableCamera() {
     await pose.startCamera(liveRefs.video, state.settings.cameraFacing || "environment");
     session.cameraState = poseStatus.trackerReady ? "live" : "loading";
     session.cameraError = "";
+    if (session.phase === "calibrate" && session.promptedFor !== "calibrate") {
+      session.promptedFor = "calibrate";
+      audio.cue("calibrate");
+    }
   } catch (error) {
     pose.stop();
     session.input = "camera";
@@ -664,6 +709,12 @@ async function start(kind, forceDemo) {
   booting = false;
 }
 
+function audioModeLabel(mode = state.settings.audioMode) {
+  if (mode === "short") return "Short";
+  if (mode === "chimes") return "Muted";
+  return "Voice";
+}
+
 function beginWarmup() {
   session.phase = "warmup";
   session.warmupIndex = 0;
@@ -726,6 +777,7 @@ function advanceAfterSet() {
     }
     session.phase = "rest";
     session.restLeft = exercise.rest * 1000;
+    audio.cue("rest");
     maybeBanter();
     return;
   }
@@ -738,6 +790,7 @@ function advanceAfterSet() {
     pose.setOptions({ pattern: next.pattern, exerciseId: next.id, form: session.formMode });
     session.phase = "rest";
     session.restLeft = Math.max(previousRest, next.rest) * 1000;
+    audio.cue("rest");
     maybeBanter();
     return;
   }
@@ -891,6 +944,10 @@ function presentHowTo() {
   if (session.guideAutoOpened && guideOpen) return;
   session.guideAutoOpened = true;
   finishCalibrationReady();
+  if (session.input === "camera" && session.promptedFor !== "calibrated") {
+    session.promptedFor = "calibrated";
+    audio.cue("calibrated");
+  }
   if (session.warmupOnly) session.phase = "gate";
   else session.phase = "ready";
   openGuide({ startAfter: true });
@@ -1066,6 +1123,7 @@ function renderLive() {
   video.setAttribute("playsinline", "");
   video.setAttribute("webkit-playsinline", "");
   const canvas = el("canvas", { class: "cam-draw" });
+  const skeletonCanvas = el("canvas", { class: "skel-draw is-hidden" });
   const checkRows = [0, 1, 2].map(() => el("div", { class: "check" }, [
     el("span", { class: "mark empty" }),
     el("span", { class: "check-label" }),
@@ -1077,6 +1135,7 @@ function renderLive() {
   liveRefs = {
     video,
     canvas,
+    skeletonCanvas,
     stage: el("div", { class: "stage is-idle" }),
     title: el("h1", { class: "live-title", text: "Warm-up" }),
     status: el("div", { class: "status-pill", "data-status": "off" }, [
@@ -1085,9 +1144,10 @@ function renderLive() {
     ]),
     flip: cameraFacingToggle("live"),
     camBadge: el("div", { class: "cam-badge", text: "Back camera" }),
-    feed: el("button", { class: "feed-btn", type: "button", text: "Camera feed" }),
+    exit: el("button", { class: "exit-btn", type: "button", text: "Exit" }),
+    points: el("button", { class: "feed-btn points-btn", type: "button", text: "Points" }),
     guideToggle: el("button", { class: "guide-toggle", type: "button", text: "Guide" }),
-    audio: el("button", { class: "audio-pill", type: "button", text: "Voice" }),
+    audio: el("button", { class: "audio-pill", type: "button", text: audioModeLabel() }),
     pause: el("button", { class: "pause-btn", type: "button", text: "Pause" }),
     formDots: el("div", { class: "form-dots", "aria-label": "Form checks" }, [0, 1, 2].map(() => el("i"))),
     big: el("div", { class: "big-num", text: "00" }),
@@ -1132,32 +1192,39 @@ function renderLive() {
     corner: el("div", { class: "corner-live" }, [el("span", { class: "dot" }), el("span", { class: "corner-label", text: "Live" })]),
   };
   liveRefs.pauseTitle = liveRefs.pauseVeil.querySelector("h2");
+  liveRefs.exit.addEventListener("click", () => leaveLive());
   liveRefs.audio.addEventListener("click", () => {
+    audio.unlock();
     const order = ["full", "short", "chimes"];
     const next = order[(order.indexOf(state.settings.audioMode) + 1) % order.length];
     state.settings.audioMode = next;
     audio.setMode(next);
     persist();
+    if (next !== "chimes") audio.preview();
     paint(session && session.lastPose);
   });
   liveRefs.pause.addEventListener("click", () => {
+    audio.unlock();
     if (!session) return;
     session.pausedManual = !session.pausedManual;
     if (session.pausedManual) audio.cue("pause");
     paint(session.lastPose);
   });
-  liveRefs.feed.addEventListener("click", () => {
-    state.settings.cameraFeed = !state.settings.cameraFeed;
+  liveRefs.points.addEventListener("click", () => {
+    audio.unlock();
+    state.settings.showPoints = state.settings.showPoints === false;
     persist();
     paint(session && session.lastPose);
   });
   liveRefs.guideToggle.addEventListener("click", () => {
+    audio.unlock();
     if (!session) return;
     session.peekGuide = !session.peekGuide;
     paint(session.lastPose);
   });
-  const tap = el("button", { class: "text-btn quiet-tap", type: "button", onClick: () => onHand() }, "Tap to continue");
+  const tap = el("button", { class: "text-btn quiet-tap", type: "button", onClick: () => { audio.unlock(); onHand(); } }, "Tap to continue");
   const skip = el("button", { class: "text-btn", type: "button", onClick: () => {
+    audio.unlock();
     if (!session) return;
     if (session.phase === "calibrate") skipCalibration();
     else if (session.warmupOnly) completeWorkout();
@@ -1174,8 +1241,8 @@ function renderLive() {
       el("div", { class: "veil-actions" }, [tap, skip]),
     ]),
   );
-  const allowBtn = el("button", { class: "start-btn allow-btn", type: "button", onClick: () => enableCamera() }, "Allow Camera");
-  const demoLink = el("button", { class: "text-btn demo-link", type: "button", onClick: () => enterDemoMode() }, "Try Demo Mode");
+  const allowBtn = el("button", { class: "start-btn allow-btn", type: "button", onClick: () => { audio.unlock(); enableCamera(); } }, "Allow Camera");
+  const demoLink = el("button", { class: "text-btn demo-link", type: "button", onClick: () => { audio.unlock(); enterDemoMode(); } }, "Try Demo Mode");
   liveRefs.allowBtn = allowBtn;
   liveRefs.demoLink = demoLink;
   liveRefs.cameraVeil.append(
@@ -1199,6 +1266,7 @@ function renderLive() {
     el("div", { class: "floor" }),
     video,
     canvas,
+    skeletonCanvas,
     liveRefs.camBadge,
     liveRefs.corner,
     liveRefs.formDots,
@@ -1218,7 +1286,7 @@ function renderLive() {
       el("section", { class: "card rail-card coach-card" }, [
         el("div", { class: "guide-head" }, [
           el("p", { class: "guide-kicker", text: "How to do it" }),
-          el("button", { class: "text-btn how-link", type: "button", onClick: () => openGuide() }, "Full Guide"),
+          el("button", { class: "text-btn how-link", type: "button", onClick: () => { audio.unlock(); openGuide(); } }, "Full Guide"),
         ]),
         el("ol", { class: "howto-list" }, howtoItems),
         el("div", { class: "check-block" }, checkRows),
@@ -1229,11 +1297,15 @@ function renderLive() {
   liveRefs.panel = liveRefs.grid.querySelector(".coach-panel");
   return el("div", { class: "shell" }, [
     el("header", { class: "topbar live-top" }, [
-      el("div", { class: "live-brand" }, [liveRefs.title, el("div", { class: "ver", text: `v${VERSION}` })]),
+      el("div", { class: "live-brand" }, [
+        liveRefs.exit,
+        liveRefs.title,
+        el("div", { class: "ver", text: `v${VERSION}` }),
+      ]),
       el("div", { class: "top-actions" }, [
         liveRefs.status,
         liveRefs.flip,
-        liveRefs.feed,
+        liveRefs.points,
         liveRefs.guideToggle,
         liveRefs.audio,
         liveRefs.pause,
@@ -1295,20 +1367,25 @@ function paint(poseFrame) {
       ? (session.phase === "warmup" ? WARMUP[session.warmupIndex].name : "Warm-up")
       : exercise.name;
   liveRefs.pause.textContent = session.pausedManual ? "Resume" : "Pause";
-  liveRefs.audio.textContent = "Voice";
-  liveRefs.feed.classList.toggle("is-on", state.settings.cameraFeed !== false);
-  liveRefs.feed.textContent = state.settings.cameraFeed === false ? "Dark stage" : "Camera feed";
+  liveRefs.pause.classList.toggle("is-on", !!session.pausedManual);
+  liveRefs.audio.textContent = audioModeLabel();
+  liveRefs.audio.classList.toggle("is-on", state.settings.audioMode !== "chimes");
+  liveRefs.audio.setAttribute("aria-pressed", state.settings.audioMode !== "chimes" ? "true" : "false");
   const demo = session.input === "demo";
   const cameraReady = !demo && poseStatus.streamActive;
-  const showFeed = cameraReady && state.settings.cameraFeed !== false;
+  const showPoints = state.settings.showPoints !== false;
+  liveRefs.points.classList.toggle("is-on", showPoints);
+  liveRefs.points.classList.toggle("is-hidden", demo);
+  liveRefs.points.textContent = showPoints ? "Points" : "Points off";
+  liveRefs.points.setAttribute("aria-pressed", showPoints ? "true" : "false");
   liveRefs.video.classList.toggle("is-hidden", !cameraReady);
-  liveRefs.video.classList.toggle("is-dim", showFeed);
-  liveRefs.video.classList.toggle("is-off", cameraReady && !showFeed);
+  liveRefs.video.classList.remove("is-dim", "is-off");
   liveRefs.video.classList.toggle("is-rear", currentFacing() === "environment");
+  liveRefs.stage.classList.toggle("is-live-video", cameraReady);
+  liveRefs.stage.classList.toggle("is-demo-stage", demo);
   if (liveRefs.flip) liveRefs.flip.classList.toggle("is-hidden", demo);
   paintCameraChrome();
-  liveRefs.canvas.classList.remove("is-hidden");
-  drawStageSkeleton(poseFrame);
+  drawLiveStage(poseFrame);
 
   const pill = cameraPillState(poseFrame);
   liveRefs.status.dataset.status = pill.id;
@@ -1390,7 +1467,7 @@ function paint(poseFrame) {
     liveRefs.tap.textContent = "Tap to continue";
   } else if (lockConfirm) {
     liveRefs.veilTitle.textContent = "Body locked — raise a hand to start";
-    liveRefs.veilCopy.textContent = "The skeleton is tracking your body. Raise a hand when you are ready.";
+    liveRefs.veilCopy.textContent = "Body points are tracking you. Raise a hand when you are ready.";
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "gate") {
     liveRefs.veilTitle.textContent = pill.id === "locked" || demo ? "✋ Raise a hand to continue" : "Step into view";
@@ -1601,7 +1678,7 @@ function landmarksInBox(landmarks, box, width, height, mirror) {
 }
 
 function ensureLiveSkeleton() {
-  const canvas = liveRefs.canvas;
+  const canvas = liveRefs.skeletonCanvas;
   if (!canvas) return null;
   if (!liveSkeleton || liveSkeleton.canvas !== canvas) {
     if (liveSkeleton) liveSkeleton.dispose();
@@ -1610,9 +1687,36 @@ function ensureLiveSkeleton() {
   return liveSkeleton;
 }
 
-function drawStageSkeleton(poseFrame) {
+function drawLiveOverlay(poseFrame) {
   const canvas = liveRefs.canvas;
   if (!canvas) return;
+  const showPoints = state.settings.showPoints !== false;
+  canvas.classList.toggle("is-hidden", !showPoints);
+  if (liveRefs.skeletonCanvas) liveRefs.skeletonCanvas.classList.add("is-hidden");
+  if (liveSkeleton) {
+    liveSkeleton.dispose();
+    liveSkeleton = null;
+  }
+  lastOverlay = drawPoseOverlay(canvas, {
+    video: liveRefs.video,
+    landmarks: (poseFrame && poseFrame.landmarks) || (session && session.previewLandmarks) || null,
+    mirror: currentFacing() !== "environment",
+    checks: (session && session.previewChecks) || (session && session.checks),
+    fault: (session && session.previewFault) || (session && session.tone === "bad" ? session.primary : null),
+    hidden: !showPoints,
+    fit: "cover",
+  });
+}
+
+function drawDemoSkeleton(poseFrame) {
+  const canvas = liveRefs.skeletonCanvas;
+  if (!canvas) return;
+  if (liveRefs.canvas) {
+    liveRefs.canvas.classList.add("is-hidden");
+    const ctx = liveRefs.canvas.getContext("2d");
+    if (ctx) ctx.clearRect(0, 0, liveRefs.canvas.width, liveRefs.canvas.height);
+  }
+  canvas.classList.remove("is-hidden");
   const view3d = ensureLiveSkeleton();
   if (!view3d) return;
   const { width, height } = canvasSize(canvas);
@@ -1624,26 +1728,6 @@ function drawStageSkeleton(poseFrame) {
     : current().id;
   const grip = skeletonGrip(exerciseId, warmupMove);
   const plantFeet = exerciseId !== "plank";
-  if (poseFrame && poseFrame.landmarks) {
-    const video = liveRefs.video;
-    const box = fitBox(video.videoWidth, video.videoHeight, width, height);
-    const mirror = (state.settings.cameraFacing || pose.getFacing()) !== "environment";
-    const landmarks = landmarksInBox(poseFrame.landmarks, box, width, height, mirror);
-    view3d.render({
-      poseFrame: { ...poseFrame, landmarks },
-      tone,
-      fault,
-      exerciseId,
-      grip,
-      plantFeet,
-      warmup: warmupMove,
-      mode: "live",
-      mirror: false,
-      box: { x: 0, y: 0, w: width, h: height },
-      calibration: session.calib && session.calib.baseline,
-    });
-    return;
-  }
   if (poseFrame && poseFrame.demoJoints && poseFrame.demoJoints.length) {
     const projected = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
     const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]));
@@ -1664,12 +1748,10 @@ function drawStageSkeleton(poseFrame) {
   view3d.render({ poseFrame: null, tone, fault, exerciseId, mode: "demo" });
 }
 
-function fitBox(vw, vh, cw, ch) {
-  if (!vw || !vh) return { x: 0, y: 0, w: cw, h: ch };
-  const scale = Math.min(cw / vw, ch / vh);
-  const w = vw * scale;
-  const h = vh * scale;
-  return { x: (cw - w) / 2, y: (ch - h) / 2, w, h };
+function drawLiveStage(poseFrame) {
+  if (!session) return;
+  if (session.input === "demo") drawDemoSkeleton(poseFrame);
+  else drawLiveOverlay(poseFrame);
 }
 
 function renderSummary() {
@@ -1785,7 +1867,7 @@ function renderFraming() {
           el("p", { class: "kicker", text: "Framing" }),
           el("h2", { class: "ex-name", text: "Phone on its side" }),
           el("p", { class: "sub", text: "The screen can mirror to the TV. You watch the TV. The phone watches you." }),
-          el("button", { class: "start-btn", type: "button", onClick: () => start("program", false) }, "Start Workout"),
+          el("button", { class: "start-btn", type: "button", onClick: () => { audio.unlock(); start("program", false); } }, "Start Workout"),
         ]),
       ]),
     ]),
@@ -1894,7 +1976,7 @@ function renderGuide() {
       el("ol", { class: "guide-steps" }, steps),
       el("p", { class: "guide-watch", text: `Watch out for: ${spec.watch}` }),
       el("p", { class: "guide-hand", text: "✋ Raise a hand to continue" }),
-      el("button", { class: "guide-gotit", type: "button", onClick: closeGuide }, "Got it"),
+      el("button", { class: "guide-gotit", type: "button", onClick: () => { audio.unlock(); closeGuide(); } }, "Got it"),
     ]),
   ]);
   const scrim = el("div", {
@@ -1918,6 +2000,7 @@ function openGuide(options = {}) {
 
 function closeGuide() {
   if (!guideOpen) return;
+  audio.unlock();
   const shouldContinue = !!(session && session.guideContinue);
   guideOpen = false;
   if (session) {
@@ -1971,34 +2054,53 @@ function renderSettings() {
       class: `ghost-btn${state.settings.audioMode === mode ? " is-on" : ""}`,
       type: "button",
       onClick: () => {
+        audio.unlock();
         state.settings.audioMode = mode;
         audio.setMode(mode);
         persist();
+        if (mode !== "chimes") audio.preview();
         closeSettings();
         openSettings();
       },
     }, { full: "Full Coach", short: "Short Cues", chimes: "Chimes Only" }[mode]))),
+    el("button", {
+      class: "ghost-btn test-voice",
+      type: "button",
+      onClick: () => {
+        audio.unlock();
+        if (state.settings.audioMode === "chimes") {
+          state.settings.audioMode = "full";
+          audio.setMode("full");
+          persist();
+        }
+        audio.preview();
+        showToast("If you still hear nothing, check the iPhone Ring/Silent switch and volume.");
+      },
+    }, "Test Voice"),
+    el("p", { class: "help", text: "Ara’s coaching needs one tap to unlock sound on iPhone. If the Ring/Silent switch is on mute, or volume is down, Safari stays quiet." }),
     el("h3", { text: "Camera" }),
     cameraFacingToggle("settings"),
     el("p", { class: "help", text: "Back (Wide) uses the rear ultra-wide lens when this phone exposes it. Front stays mirrored." }),
-    el("h3", { text: "Camera feed" }),
+    el("h3", { text: "Body points" }),
     el("button", {
       class: "ghost-btn",
       type: "button",
       onClick: () => {
-        state.settings.cameraFeed = state.settings.cameraFeed === false;
+        audio.unlock();
+        state.settings.showPoints = state.settings.showPoints === false;
         persist();
-        showToast(state.settings.cameraFeed ? "Camera feed on." : "Dark stage on.");
+        showToast(state.settings.showPoints ? "Body points on." : "Body points hidden.");
         closeSettings();
         if (view === "live") paint(session && session.lastPose);
         else render();
       },
-    }, state.settings.cameraFeed === false ? "Camera feed: off" : "Camera feed: on"),
+    }, state.settings.showPoints === false ? "Body points: off" : "Body points: on"),
     el("h3", { text: "Practice" }),
     el("button", {
       class: "ghost-btn",
       type: "button",
       onClick: () => {
+        audio.unlock();
         closeSettings();
         start("program", true);
       },
@@ -2170,7 +2272,9 @@ document.addEventListener("visibilitychange", () => {
   if (wakeWanted && document.visibilityState === "visible") holdScreenAwake();
   if (document.visibilityState === "visible") refreshServiceWorker();
 });
-document.addEventListener("pointerdown", () => audio.unlock(), { once: true });
+document.addEventListener("pointerdown", () => {
+  if (!audio.unlocked) audio.unlock();
+}, { capture: true });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (guideOpen) closeGuide();
@@ -2294,8 +2398,28 @@ window.__kb = {
       stage: (document.querySelector(".stage") || {}).className || "",
       skeletonReady: !!(liveSkeleton && liveSkeleton.ready),
       guideSkeletonReady: !!(guideSkeleton && guideSkeleton.ready),
+      liveVideo: !!(liveRefs.video && !liveRefs.video.classList.contains("is-hidden") && poseStatus.streamActive),
+      videoOpacity: liveRefs.video ? getComputedStyle(liveRefs.video).opacity : "",
+      overlayPoints: lastOverlay && lastOverlay.points ? lastOverlay.points.length : 0,
+      demoStage: !!(session && session.input === "demo"),
+      showPoints: state.settings.showPoints !== false,
+      audioMode: state.settings.audioMode,
+      audioUnlocked: !!audio.unlocked,
     };
   },
+  holdPose() {
+    pose.hold();
+  },
+  previewOverlay(landmarks, options = {}) {
+    if (!session || !liveRefs.canvas) return null;
+    session.input = "camera";
+    session.previewLandmarks = landmarks;
+    session.previewChecks = options.checks || null;
+    session.previewFault = options.fault || null;
+    paint(session.lastPose);
+    return lastOverlay;
+  },
+  overlayMath: { drawPoseOverlay },
 };
 
 async function loadMotion() {
