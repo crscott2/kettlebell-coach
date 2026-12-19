@@ -3,8 +3,8 @@
  * Imported by the app and by scripts/self-check.mjs.
  */
 
-export const VERSION = "1.3.1";
-export const CACHE_NAME = "kb-coach-v6";
+export const VERSION = "1.3.2";
+export const CACHE_NAME = "kb-coach-v7";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -37,20 +37,31 @@ function thresholdBag(pattern, exerciseId) {
   return (curve && curve.thresholds) || {};
 }
 
+function catmull(p0, p1, p2, p3, t) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
+
 function sampleSeries(values, u) {
   if (!values || !values.length) return 0;
-  const x = clamp(u, 0, 1) * (values.length - 1);
-  const index = Math.floor(x);
+  const last = values.length - 1;
+  const x = clamp(u, 0, 1) * last;
+  const index = Math.min(last - 1, Math.floor(x));
   const frac = x - index;
-  const a = values[index];
-  const b = values[Math.min(values.length - 1, index + 1)];
+  const i0 = Math.max(0, index - 1);
+  const i1 = index;
+  const i2 = Math.min(last, index + 1);
+  const i3 = Math.min(last, index + 2);
+  const a = values[i1];
+  const b = values[i2];
   if (Array.isArray(a)) {
     return a.map((point, joint) => [
-      point[0] + (b[joint][0] - point[0]) * frac,
-      point[1] + (b[joint][1] - point[1]) * frac,
+      catmull(values[i0][joint][0], point[0], b[joint][0], values[i3][joint][0], frac),
+      catmull(values[i0][joint][1], point[1], b[joint][1], values[i3][joint][1], frac),
     ]);
   }
-  return a + (b - a) * frac;
+  return catmull(values[i0], a, b, values[i3], frac);
 }
 
 export const THEMES = [
@@ -579,7 +590,8 @@ function wave(u, top, bottom) {
 
 function curvePose(tMs, options, curve) {
   const pattern = options.pattern || curve.pattern || "hinge";
-  const repMs = options.repMs || Math.round((curve.repDurationSec || 2) * 1000);
+  const tempo = options.calm ? 1.28 : 1.1;
+  const repMs = options.repMs || Math.round((curve.repDurationSec || 2) * 1000 * tempo);
   const u = (((tMs % repMs) + repMs) % repMs) / repMs;
   const curves = curve.curves || {};
   const read = (name, fallback) => (curves[name] ? sampleSeries(curves[name], u) : fallback);
@@ -1095,8 +1107,10 @@ export function collectPRs(before, session) {
 
 export function applySessionToStats(stats, session) {
   const next = { ...stats };
-  next.sessions += 1;
-  if (session.express) next.expressSessions += 1;
+  next.sessions += session.warmupOnly ? 0 : 1;
+  if (session.warmupOnly) {
+    /* Warm-up is its own session and does not advance the strength program. */
+  } else if (session.express) next.expressSessions += 1;
   else next.daySessions += 1;
   next.cleanReps += session.totalClean;
   next.cleanSwings += session.swingsClean;

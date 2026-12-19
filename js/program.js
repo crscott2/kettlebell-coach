@@ -369,17 +369,41 @@ export const WARMUP_GUIDE = {
 export const WARMUP_HOWTO = ["Push hips back, stand tall", "Slow shoulder circles", "Sweep hands down, stand tall"];
 
 export const WARMUP_TUTORIAL = {
-  name: "Warm-up",
+  name: "Warm-Up",
   pattern: "hinge",
   exerciseId: "deadlift",
   camera: "Stand sideways to the camera, full body in frame.",
   steps: [
     "Hip hinges: Soft knees, push your hips back like closing a car door with your butt, chest stays proud.",
-    "Shoulder openers: Ribs heavy, arms wide, slow circles. Don't shrug.",
+    "Arm circles: Ribs heavy, arms wide, slow circles forward, then back. Don't shrug.",
     "Hamstring sweeps: Long spine. Hands sweep down your legs and back up.",
   ],
   watch: "Don't rush or bounce. If anything pinches, make the move smaller.",
+  moves: [
+    { pattern: "hinge", exerciseId: "deadlift" },
+    { pattern: "halo", exerciseId: "halo" },
+    { pattern: "hinge", exerciseId: "deadlift" },
+  ],
 };
+
+export function warmupPlan() {
+  return {
+    id: "warmup",
+    name: "Warm-Up",
+    express: false,
+    warmupOnly: true,
+    exercises: [
+      resolveExercise({
+        ...EXERCISES.deadlift,
+        id: "deadlift",
+        name: "Warm-Up",
+        sets: 1,
+        reps: 8,
+        rest: 10,
+      }, {}),
+    ],
+  };
+}
 
 export const DAYS = [
   {
@@ -438,8 +462,9 @@ export function formatDose(exercise) {
   return `${exercise.sets} × ${exercise.reps}${exercise.perSide ? "/side" : ""}`;
 }
 
-export function estimateMinutes(plan, { warmup = true } = {}) {
+export function estimateMinutes(plan, { warmup = false } = {}) {
   let seconds = warmup ? 120 : 0;
+  if (plan && plan.warmupOnly) return 2;
   plan.exercises.forEach((exercise, index) => {
     const blocks = exercise.perSide ? exercise.sets * 2 : exercise.sets;
     const work = exercise.timed ? exercise.seconds : exercise.reps * 3.4;

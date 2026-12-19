@@ -13,6 +13,59 @@ const VISION_MODULE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VI
 const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}/wasm`;
 const MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 
+function createOneEuro(minCutoff = 1.15, beta = 0.018, dCutoff = 1.0) {
+  let xPrev = null;
+  let dxPrev = 0;
+  let tPrev = null;
+  const alpha = (cutoff, dt) => {
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / dt);
+  };
+  return (value, now) => {
+    if (!Number.isFinite(value)) return xPrev ?? 0;
+    if (xPrev == null) {
+      xPrev = value;
+      tPrev = now;
+      return value;
+    }
+    const dt = Math.max(1 / 90, Math.min(0.08, (now - tPrev) / 1000));
+    tPrev = now;
+    const dx = (value - xPrev) / dt;
+    const edx = dxPrev + alpha(dCutoff, dt) * (dx - dxPrev);
+    dxPrev = edx;
+    const cutoff = minCutoff + beta * Math.abs(edx);
+    const a = alpha(cutoff, dt);
+    xPrev += a * (value - xPrev);
+    return xPrev;
+  };
+}
+
+function createLandmarkSmoother() {
+  const filters = [];
+  const ensure = (index, key) => {
+    const id = `${index}:${key}`;
+    if (!filters[id]) filters[id] = createOneEuro(key === "z" ? 0.9 : 1.2, key === "z" ? 0.012 : 0.02);
+    return filters[id];
+  };
+  return {
+    reset() {
+      for (const key of Object.keys(filters)) delete filters[key];
+    },
+    apply(landmarks, now) {
+      if (!landmarks || !landmarks.length) return landmarks;
+      return landmarks.map((landmark, index) => {
+        if (!landmark) return landmark;
+        return {
+          ...landmark,
+          x: ensure(index, "x")(landmark.x, now),
+          y: ensure(index, "y")(landmark.y, now),
+          z: ensure(index, "z")(landmark.z || 0, now),
+        };
+      });
+    },
+  };
+}
+
 export function createPoseController(onFrame, onStatus) {
   const options = {
     form: "good",
@@ -42,6 +95,8 @@ export function createPoseController(onFrame, onStatus) {
   let fpsFrames = 0;
   let fps = 30;
   let lastStatus = "";
+  const landmarkSmoother = createLandmarkSmoother();
+  const worldSmoother = createLandmarkSmoother();
 
   function setOptions(partial) {
     Object.assign(options, partial);
@@ -180,6 +235,8 @@ export function createPoseController(onFrame, onStatus) {
     running = true;
     lastNow = 0;
     lastVideoTime = -1;
+    landmarkSmoother.reset();
+    worldSmoother.reset();
     loop(performance.now());
     emitStatus();
   }
@@ -224,6 +281,8 @@ export function createPoseController(onFrame, onStatus) {
     raf = 0;
     stopTracks();
     trackerLoading = false;
+    landmarkSmoother.reset();
+    worldSmoother.reset();
     emitStatus();
   }
 
@@ -260,9 +319,11 @@ export function createPoseController(onFrame, onStatus) {
         if (video.currentTime !== lastVideoTime) {
           lastVideoTime = video.currentTime;
           const result = landmarker.detectForVideo(video, now);
-          const landmarks = result && result.landmarks && result.landmarks[0];
+          const rawLandmarks = result && result.landmarks && result.landmarks[0];
+          const landmarks = landmarkSmoother.apply(rawLandmarks, now);
           pose = poseFromLandmarks(landmarks, options.calibration || null);
-          pose.worldLandmarks = (result && result.worldLandmarks && result.worldLandmarks[0]) || null;
+          const rawWorld = (result && result.worldLandmarks && result.worldLandmarks[0]) || null;
+          pose.worldLandmarks = worldSmoother.apply(rawWorld, now);
           lastLivePose = pose;
         } else if (lastLivePose) {
           pose = { ...lastLivePose };

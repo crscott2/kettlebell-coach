@@ -38,6 +38,32 @@ function loadAsset() {
   return assetPromise;
 }
 
+function demoFacingX(landmarks) {
+  const nose = landmarks[0];
+  const lShoulder = landmarks[11];
+  const rShoulder = landmarks[12];
+  const lAnkle = landmarks[27];
+  const rAnkle = landmarks[28];
+  const lToe = landmarks[31];
+  const rToe = landmarks[32];
+  let dx = 0;
+  let weight = 0;
+  if (vis(nose) > 0.4 && vis(lShoulder) > 0.4 && vis(rShoulder) > 0.4) {
+    dx += nose.x - (lShoulder.x + rShoulder.x) / 2;
+    weight += 1;
+  }
+  if (vis(lToe) > 0.4 && vis(lAnkle) > 0.4) {
+    dx += (lToe.x - lAnkle.x) * 0.8;
+    weight += 0.8;
+  }
+  if (vis(rToe) > 0.4 && vis(rAnkle) > 0.4) {
+    dx += (rToe.x - rAnkle.x) * 0.8;
+    weight += 0.8;
+  }
+  if (!weight) return 1;
+  return dx / weight >= 0 ? 1 : -1;
+}
+
 export function landmarksFromDemoJoints(demoJoints) {
   if (!demoJoints || !demoJoints.length) return null;
   const landmarks = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
@@ -46,24 +72,25 @@ export function landmarksFromDemoJoints(demoJoints) {
     if (id == null || !joint) return;
     landmarks[id] = { x: joint[0], y: joint[1], z: 0, visibility: 0.99 };
   });
+  const face = demoFacingX(landmarks);
   const nose = landmarks[0];
   if (vis(nose) > 0.5) {
-    landmarks[2] = { x: nose.x - 0.02, y: nose.y - 0.015, z: 0.01, visibility: 0.9 };
-    landmarks[5] = { x: nose.x + 0.02, y: nose.y - 0.015, z: -0.01, visibility: 0.9 };
+    landmarks[2] = { x: nose.x - 0.02 * face, y: nose.y - 0.015, z: 0.01, visibility: 0.9 };
+    landmarks[5] = { x: nose.x + 0.02 * face, y: nose.y - 0.015, z: -0.01, visibility: 0.9 };
   }
   const lWrist = landmarks[15];
   const rWrist = landmarks[16];
   if (vis(lWrist) > 0.5) {
-    landmarks[19] = { x: lWrist.x + 0.04, y: lWrist.y + 0.05, z: 0.02, visibility: 0.8 };
+    landmarks[19] = { x: lWrist.x + 0.04 * face, y: lWrist.y + 0.05, z: 0.02, visibility: 0.8 };
   }
   if (vis(rWrist) > 0.5) {
-    landmarks[20] = { x: rWrist.x + 0.04, y: rWrist.y + 0.05, z: -0.02, visibility: 0.8 };
+    landmarks[20] = { x: rWrist.x + 0.04 * face, y: rWrist.y + 0.05, z: -0.02, visibility: 0.8 };
   }
   if (vis(landmarks[27]) > 0.5 && vis(landmarks[31]) < 0.2) {
-    landmarks[31] = { x: landmarks[27].x + 0.08, y: landmarks[27].y + 0.04, z: 0.02, visibility: 0.8 };
+    landmarks[31] = { x: landmarks[27].x + 0.08 * face, y: landmarks[27].y + 0.04, z: 0.02, visibility: 0.8 };
   }
   if (vis(landmarks[28]) > 0.5 && vis(landmarks[32]) < 0.2) {
-    landmarks[32] = { x: landmarks[28].x + 0.08, y: landmarks[28].y + 0.04, z: -0.02, visibility: 0.8 };
+    landmarks[32] = { x: landmarks[28].x + 0.08 * face, y: landmarks[28].y + 0.04, z: -0.02, visibility: 0.8 };
   }
   return landmarks;
 }
@@ -236,6 +263,58 @@ function landmarkPoint(landmark, options) {
   return new THREE.Vector3(x, y, z);
 }
 
+function facingFromTargets(targets) {
+  const nose = targets.nose;
+  const shoulder = targets.shoulder || midpoint(targets.lShoulder, targets.rShoulder);
+  const ankle = midpoint(targets.lAnkle, targets.rAnkle);
+  const toe = midpoint(targets.lFoot, targets.rFoot);
+  const forward = new THREE.Vector3();
+  if (nose && shoulder) forward.add(nose.clone().sub(shoulder));
+  if (toe && ankle) forward.add(toe.clone().sub(ankle).multiplyScalar(0.85));
+  forward.z = 0;
+  if (forward.lengthSq() < 1e-8) forward.set(0, 0, 1);
+  else forward.normalize();
+  const span = targets.lShoulder && targets.rShoulder
+    ? Math.hypot(targets.lShoulder.x - targets.rShoulder.x, targets.lShoulder.y - targets.rShoulder.y)
+    : 0;
+  const sideView = span < (targets._height || 1) * 0.14 || Math.abs(forward.x) > Math.abs(forward.z) + 0.15;
+  return { forward, sideView, span };
+}
+
+function assignSideDepth(targets, options) {
+  const height = options.height || 1;
+  targets._height = height;
+  const facing = facingFromTargets(targets);
+  const sideZ = (options.sideZ ?? 0.045) * height;
+  const leftSign = facing.sideView ? (facing.forward.x >= 0 ? -1 : 1) : 1;
+  const depth = facing.sideView ? sideZ : sideZ * 0.42;
+  const assignZ = (pt, z) => {
+    if (pt) pt.z = z;
+  };
+  assignZ(targets.lEar, leftSign * depth);
+  assignZ(targets.rEar, -leftSign * depth);
+  assignZ(targets.lShoulder, leftSign * depth);
+  assignZ(targets.rShoulder, -leftSign * depth);
+  assignZ(targets.lElbow, leftSign * depth * 1.05);
+  assignZ(targets.rElbow, -leftSign * depth * 1.05);
+  assignZ(targets.lWrist, leftSign * depth * 1.1);
+  assignZ(targets.rWrist, -leftSign * depth * 1.1);
+  assignZ(targets.lIndex, leftSign * depth * 1.12);
+  assignZ(targets.rIndex, -leftSign * depth * 1.12);
+  assignZ(targets.lHip, leftSign * depth * 0.7);
+  assignZ(targets.rHip, -leftSign * depth * 0.7);
+  assignZ(targets.lKnee, leftSign * depth * 0.75);
+  assignZ(targets.rKnee, -leftSign * depth * 0.75);
+  assignZ(targets.lAnkle, leftSign * depth * 0.7);
+  assignZ(targets.rAnkle, -leftSign * depth * 0.7);
+  assignZ(targets.lFoot, leftSign * depth * 0.7);
+  assignZ(targets.rFoot, -leftSign * depth * 0.7);
+  if (targets.nose && facing.sideView) {
+    targets.nose.z = facing.forward.x * depth * 0.35;
+  }
+  targets.facing = facing;
+}
+
 function buildTargets(landmarks, worldLandmarks, options) {
   const src = landmarks;
   const point = (i) => landmarkPoint(src[i], options);
@@ -293,33 +372,51 @@ function buildTargets(landmarks, worldLandmarks, options) {
       lift(targets.rAnkle, world(28));
     }
   } else {
-    const sideZ = (options.sideZ ?? 0.045) * (options.height || 1);
-    const assignZ = (pt, z) => {
-      if (pt) pt.z = z;
-    };
-    assignZ(targets.lEar, sideZ);
-    assignZ(targets.rEar, -sideZ);
-    assignZ(targets.lShoulder, sideZ);
-    assignZ(targets.rShoulder, -sideZ);
-    assignZ(targets.lElbow, sideZ * 1.05);
-    assignZ(targets.rElbow, -sideZ * 1.05);
-    assignZ(targets.lWrist, sideZ * 1.1);
-    assignZ(targets.rWrist, -sideZ * 1.1);
-    assignZ(targets.lIndex, sideZ * 1.12);
-    assignZ(targets.rIndex, -sideZ * 1.12);
-    assignZ(targets.lHip, sideZ * 0.7);
-    assignZ(targets.rHip, -sideZ * 0.7);
-    assignZ(targets.lKnee, sideZ * 0.75);
-    assignZ(targets.rKnee, -sideZ * 0.75);
-    assignZ(targets.lAnkle, sideZ * 0.7);
-    assignZ(targets.rAnkle, -sideZ * 0.7);
-    assignZ(targets.lFoot, sideZ * 0.7);
-    assignZ(targets.rFoot, -sideZ * 0.7);
+    assignSideDepth(targets, options);
   }
   targets.hip = midpoint(targets.lHip, targets.rHip);
   targets.shoulder = midpoint(targets.lShoulder, targets.rShoulder);
   targets.ear = midpoint(targets.lEar, targets.rEar) || targets.nose;
+  if (!targets.facing) targets.facing = facingFromTargets({ ...targets, _height: options.height || 1 });
+  constrainAnatomy(targets);
   return targets;
+}
+
+function jointFlex(a, b, c) {
+  if (!a || !b || !c) return 180;
+  const ab = a.clone().sub(b);
+  const cb = c.clone().sub(b);
+  const mag = ab.length() * cb.length();
+  if (!mag) return 180;
+  return (Math.acos(THREE.MathUtils.clamp(ab.dot(cb) / mag, -1, 1)) * 180) / Math.PI;
+}
+
+function pullToward(from, to, amount) {
+  return from.clone().lerp(to, amount);
+}
+
+function constrainAnatomy(targets) {
+  const clampLimb = (root, mid, end, minAngle, maxAngle) => {
+    if (!root || !mid || !end) return;
+    const angle = jointFlex(root, mid, end);
+    if (angle > maxAngle) {
+      const straight = root.clone().add(end).multiplyScalar(0.5);
+      mid.lerp(straight, Math.min(0.55, (angle - maxAngle) / 40));
+    } else if (angle < minAngle) {
+      const away = mid.clone().sub(root).normalize();
+      mid.add(away.multiplyScalar(root.distanceTo(mid) * 0.08));
+    }
+  };
+  clampLimb(targets.lHip, targets.lKnee, targets.lAnkle, 38, 178);
+  clampLimb(targets.rHip, targets.rKnee, targets.rAnkle, 38, 178);
+  clampLimb(targets.lShoulder, targets.lElbow, targets.lWrist, 28, 178);
+  clampLimb(targets.rShoulder, targets.rElbow, targets.rWrist, 28, 178);
+  if (targets.hip && targets.shoulder && targets.nose) {
+    const spine = jointFlex(targets.nose, targets.shoulder, targets.hip);
+    if (spine < 128) {
+      targets.nose.copy(pullToward(targets.nose, targets.shoulder.clone().add(targets.shoulder.clone().sub(targets.hip)), 0.18));
+    }
+  }
 }
 
 function recenterHips(view) {
@@ -495,9 +592,77 @@ function poseSkeleton(view, targets, fault) {
   if (scaled.rAnkle) aimBone(bones.calf_R, bones.foot_R, scaled.rAnkle);
   if (scaled.rFoot) aimBone(bones.foot_R, bones.toe_R, scaled.rFoot);
 
+  correctFacing(view, scaled);
   root.updateWorldMatrix(true, true);
+  smoothPose(view, scaled.mode === "live" ? 0.38 : 0.55);
   view.lastTargets = scaled;
   return true;
+}
+
+function skeletonForward(view) {
+  const head = view.bones.head.getWorldPosition(new THREE.Vector3());
+  const jaw = (view.bones.jaw || view.bones.head).getWorldPosition(new THREE.Vector3());
+  const chest = (view.bones.chest || view.bones.spine1 || view.bones.spine).getWorldPosition(new THREE.Vector3());
+  const hip = view.bones.hips.getWorldPosition(new THREE.Vector3());
+  const face = jaw.sub(head);
+  const torso = chest.sub(hip);
+  return face.multiplyScalar(0.7).add(torso.multiplyScalar(0.3));
+}
+
+function reaimLimbs(view, scaled) {
+  const { bones } = view;
+  poseHeadNeck(view, scaled);
+  if (scaled.lElbow) aimBone(bones.upperarm_L, bones.forearm_L, scaled.lElbow);
+  if (scaled.lWrist) aimBone(bones.forearm_L, bones.hand_L, scaled.lWrist);
+  if (scaled.rElbow) aimBone(bones.upperarm_R, bones.forearm_R, scaled.rElbow);
+  if (scaled.rWrist) aimBone(bones.forearm_R, bones.hand_R, scaled.rWrist);
+  poseWrists(view, scaled);
+  if (scaled.lKnee) aimBone(bones.thigh_L, bones.calf_L, scaled.lKnee);
+  if (scaled.lAnkle) aimBone(bones.calf_L, bones.foot_L, scaled.lAnkle);
+  if (scaled.lFoot) aimBone(bones.foot_L, bones.toe_L, scaled.lFoot);
+  if (scaled.rKnee) aimBone(bones.thigh_R, bones.calf_R, scaled.rKnee);
+  if (scaled.rAnkle) aimBone(bones.calf_R, bones.foot_R, scaled.rAnkle);
+  if (scaled.rFoot) aimBone(bones.foot_R, bones.toe_R, scaled.rFoot);
+}
+
+function correctFacing(view, scaled) {
+  const { root, bones } = view;
+  if (!scaled.nose || !scaled.shoulder || !bones.head) return;
+  const want = scaled.nose.clone().sub(scaled.shoulder);
+  const have = skeletonForward(view);
+  const side = Math.abs(want.x) >= Math.abs(want.z) * 0.55;
+  const mismatch = side
+    ? have.x * want.x < 0 && Math.abs(want.x) > 0.02
+    : have.z < -0.01 && Math.abs(want.x) < 0.08;
+  if (!mismatch) return;
+  root.rotateY(Math.PI);
+  recenterHips(view);
+  reaimLimbs(view, scaled);
+}
+
+function capturePose(view) {
+  const pose = [];
+  view.root.traverse((node) => {
+    if (!node.isBone) return;
+    pose.push({ bone: node, quaternion: node.quaternion.clone() });
+  });
+  return pose;
+}
+
+function smoothPose(view, alpha) {
+  const next = capturePose(view);
+  if (!view.prevPose || view.prevPose.length !== next.length) {
+    view.prevPose = next;
+    return;
+  }
+  for (let i = 0; i < next.length; i += 1) {
+    const bone = next[i].bone;
+    const prev = view.prevPose[i];
+    if (!prev || prev.bone !== bone) continue;
+    bone.quaternion.copy(prev.quaternion).slerp(next[i].quaternion, alpha);
+  }
+  view.root.updateWorldMatrix(true, true);
+  view.prevPose = capturePose(view);
 }
 
 function boneWorldBox(view) {
@@ -630,8 +795,11 @@ function placeKettlebell(view, exerciseId) {
   const right = view.bones.hand_R.getWorldPosition(new THREE.Vector3());
   const mid = left.add(right).multiplyScalar(0.5);
   const scale = view.root.scale.x || 1;
-  bell.position.copy(mid);
-  bell.position.y -= 0.16 * scale;
+  const target = mid.clone();
+  target.y -= 0.16 * scale;
+  if (!view.bellPos) view.bellPos = target.clone();
+  else view.bellPos.lerp(target, 0.42);
+  bell.position.copy(view.bellPos);
   bell.scale.setScalar(scale);
 }
 
@@ -797,6 +965,7 @@ export function createSkeletonView(canvas) {
       sideZ: 0.045,
     });
     view.allowWristFlex = options.mode === "live";
+    targets.mode = options.mode;
     const posed = poseSkeleton(view, targets, options.tone === "bad" ? options.fault : null);
     if (!posed) {
       view.root.visible = false;

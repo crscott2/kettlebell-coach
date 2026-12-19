@@ -36,7 +36,7 @@ import {
   checkLabel,
   POSE_EDGES,
 } from "./engine.js";
-import { DAYS, WARMUP, WARMUP_GUIDE, WARMUP_HOWTO, WARMUP_TUTORIAL, dayPlan, expressPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc } from "./program.js";
+import { DAYS, WARMUP, WARMUP_GUIDE, WARMUP_HOWTO, WARMUP_TUTORIAL, dayPlan, expressPlan, warmupPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
 import { createSkeletonView, landmarksFromDemoJoints } from "./skeleton.js";
@@ -89,7 +89,7 @@ let booting = false;
 let poseStatus = { usingDemo: true, streamActive: false, trackerLoading: false, trackerReady: false, facing: "user", videoReady: false };
 let lockPulseTimer = 0;
 let swRefreshing = false;
-const GUIDE_REP_MS = 4200;
+const GUIDE_REP_MS = 5400;
 audio.setMode(state.settings.audioMode);
 
 function el(tag, props = {}, kids) {
@@ -327,7 +327,7 @@ function render() {
 
 function renderHome() {
   const plan = dayPlan(selectedDay, state.modifiers);
-  const minutes = estimateMinutes(plan);
+  const minutes = estimateMinutes(plan, { warmup: false });
   const goal = state.settings.sessionsPerWeek;
   const done = countWeek(state.logs);
   const rhythm = consecutiveRhythm(state.logs, goal);
@@ -348,7 +348,7 @@ function renderHome() {
           }, day.id))),
         ]),
         el("h1", { class: "title", text: `Day ${plan.id}: ${plan.name}` }),
-        el("p", { class: "sub", text: `~${minutes} min · Includes 2-min mobility warm-up` }),
+        el("p", { class: "sub", text: `~${minutes} min · Full session` }),
         el("div", { class: "rhythm" }, [
           el("div", { class: "pips" }, Array.from({ length: goal }, (_, index) => el("span", { class: `pip${index < done ? " is-filled" : ""}` }))),
           el("span", {}, [
@@ -384,6 +384,10 @@ function renderHome() {
         el("button", { class: "express-btn", type: "button", onClick: () => start("express", false) }, [
           el("b", { text: "10-Min Express" }),
           el("span", { text: "Low-energy day" }),
+        ]),
+        el("button", { class: "warmup-btn", type: "button", onClick: () => start("warmup", false) }, [
+          el("b", { text: "Warm-Up" }),
+          el("span", { text: "2 min · hinges, circles, sweeps" }),
         ]),
         progressionCard(phase),
       ]),
@@ -515,10 +519,13 @@ async function start(kind, forceDemo) {
   audio.unlock();
   holdScreenAwake();
   pose.stop();
-  const plan = kind === "express" ? expressPlan(state.modifiers) : dayPlan(selectedDay, state.modifiers);
+  const plan = kind === "express" ? expressPlan(state.modifiers) : kind === "warmup" ? warmupPlan() : dayPlan(selectedDay, state.modifiers);
   session = {
     plan,
     express: kind === "express",
+    warmupOnly: kind === "warmup",
+    guideContinue: false,
+    guideAutoOpened: false,
     index: 0,
     block: 0,
     phase: forceDemo ? "gate" : "calibrate",
@@ -569,9 +576,11 @@ async function start(kind, forceDemo) {
   summary = null;
   view = "live";
   render();
-  pose.setOptions({ pattern: current().pattern, exerciseId: current().id, form: "good", out: false, hand: false, speed: 1, frozen: false, pin: null, calibration: null });
-  if (session.input === "demo") pose.startDemo();
-  else await enableCamera();
+  pose.setOptions({ pattern: current().pattern, exerciseId: current().id, form: "good", out: false, hand: false, speed: 0.9, frozen: false, pin: null, calibration: null, calm: true });
+  if (session.input === "demo") {
+    pose.startDemo();
+    presentHowTo();
+  } else await enableCamera();
   booting = false;
 }
 
@@ -702,9 +711,10 @@ function completeWorkout() {
     id: session.id,
     date: localISODate(),
     weekKey: weekKey(new Date()),
-    program: session.express ? "10-Min Express" : `Day ${session.plan.id}`,
+    program: session.warmupOnly ? "Warm-Up" : session.express ? "10-Min Express" : `Day ${session.plan.id}`,
     programName: session.plan.name,
     express: !!session.express,
+    warmupOnly: !!session.warmupOnly,
     duration: Math.max(1, Math.round(session.elapsed / 1000)),
     totalReps: session.totalReps,
     totalClean: session.totalClean,
@@ -717,6 +727,7 @@ function completeWorkout() {
   };
   state.stats = applySessionToStats(state.stats, {
     express: !!session.express,
+    warmupOnly: !!session.warmupOnly,
     totalClean: session.totalClean,
     swingsClean: session.swingsClean,
     bestStreak: session.bestStreak,
@@ -785,7 +796,7 @@ function skipCalibration() {
   session.phase = "gate";
   session.promptedFor = "";
   pose.setOptions({ calibration: session.calib.baseline || null });
-  paint(session.lastPose);
+  presentHowTo();
 }
 
 function finishCalibrationReady() {
@@ -793,6 +804,22 @@ function finishCalibrationReady() {
   session.phase = "gate";
   session.promptedFor = "";
   pose.setOptions({ calibration: session.calib.baseline || null });
+}
+
+function presentHowTo() {
+  if (!session || view !== "live") return;
+  if (session.guideAutoOpened && guideOpen) return;
+  session.guideAutoOpened = true;
+  finishCalibrationReady();
+  if (session.warmupOnly) session.phase = "gate";
+  else session.phase = "ready";
+  openGuide({ startAfter: true });
+}
+
+function continueAfterGuide() {
+  if (!session) return;
+  if (session.warmupOnly) beginWarmup();
+  else beginReady();
 }
 
 function onHand() {
@@ -807,14 +834,13 @@ function onHand() {
     return;
   }
   if (session.phase === "calibrate") {
-    if (session.calib && session.calib.step === "ready") {
-      finishCalibrationReady();
-      beginWarmup();
-    }
+    if (session.calib && session.calib.step === "ready") presentHowTo();
     return;
   }
-  if (session.phase === "gate") beginWarmup();
-  else if (session.phase === "ready" || session.phase === "rest") beginSet();
+  if (session.phase === "gate") {
+    if (session.warmupOnly) beginWarmup();
+    else beginReady();
+  } else if (session.phase === "ready" || session.phase === "rest") beginSet();
   else if (session.phase === "finish") completeWorkout();
 }
 
@@ -875,6 +901,7 @@ function onFrame(poseFrame, now) {
     if (session.input === "camera" && session.phase === "calibrate") {
       session.calib = updateCalibration(session.calib, poseFrame, now);
       if (session.calib.baseline) pose.setOptions({ calibration: session.calib.baseline });
+      if (session.calib.step === "ready" && !session.guideAutoOpened) presentHowTo();
     }
     const lockedPose = {
       ...poseFrame,
@@ -903,7 +930,8 @@ function onFrame(poseFrame, now) {
             session.warmupIndex += 1;
             session.warmupLeft = WARMUP[session.warmupIndex].seconds * 1000;
             audio.cue("warmup");
-          } else beginReady();
+          } else if (session.warmupOnly) completeWorkout();
+          else beginReady();
         }
       } else if (session.phase === "rest") {
         session.restLeft -= dt;
@@ -1062,6 +1090,7 @@ function renderLive() {
   const skip = el("button", { class: "text-btn", type: "button", onClick: () => {
     if (!session) return;
     if (session.phase === "calibrate") skipCalibration();
+    else if (session.warmupOnly) completeWorkout();
     else beginReady();
   } }, "Skip warm-up");
   liveRefs.tap = tap;
@@ -1156,7 +1185,7 @@ function enterDemoMode() {
     session.calib = { step: "ready", frames: [], holdSince: null, baseline: null, progress: 1 };
   }
   pose.startDemo();
-  paint(session.lastPose);
+  presentHowTo();
 }
 
 function setPracticeForm(mode) {
@@ -1173,7 +1202,7 @@ function setPracticeForm(mode) {
 
 function howtoLines() {
   if (!session) return ["Stand sideways to the camera", "Keep your whole body in view", "Raise a hand to start"];
-  if (session.phase === "gate" || session.phase === "warmup") return WARMUP_HOWTO;
+  if (session.warmupOnly || session.phase === "gate" || session.phase === "warmup") return WARMUP_HOWTO;
   return current().howto || current().tutorial.steps.map((step) => step.split(":")[0]);
 }
 
@@ -1187,7 +1216,7 @@ function stageExpanded() {
 function paint(poseFrame) {
   if (view !== "live" || !session || !liveRefs.stage) return;
   const exercise = current();
-  const warmup = session.phase === "gate" || session.phase === "warmup" || session.phase === "calibrate";
+  const warmup = session.warmupOnly || session.phase === "gate" || session.phase === "warmup" || session.phase === "calibrate";
   const working = session.phase === "work" || session.phase === "celebrate";
   liveRefs.title.textContent = session.phase === "calibrate"
     ? "Camera setup"
@@ -1268,8 +1297,8 @@ function paint(poseFrame) {
   const lockConfirm = !demo && session.phase !== "calibrate" && session.lockConfirmUntil && performance.now() < session.lockConfirmUntil;
   const showVeil = !showCameraCard && (session.phase === "calibrate" || session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || session.phase === "finish" || lockConfirm);
   liveRefs.veil.classList.toggle("is-hidden", !showVeil);
-  liveRefs.skip.classList.toggle("is-hidden", !(session.phase === "gate" || session.phase === "calibrate") || lockConfirm);
-  liveRefs.skip.textContent = session.phase === "calibrate" ? "Skip calibration" : "Skip warm-up";
+  liveRefs.skip.classList.toggle("is-hidden", !(session.phase === "calibrate" || (session.warmupOnly && (session.phase === "gate" || session.phase === "warmup"))) || lockConfirm);
+  liveRefs.skip.textContent = session.phase === "calibrate" ? "Skip calibration" : "End warm-up";
   liveRefs.frameChips.classList.toggle("is-hidden", session.phase !== "calibrate");
   paintHandMeter(liveRefs.handMeter, showVeil);
   paintFramingChips(poseFrame);
@@ -1283,8 +1312,8 @@ function paint(poseFrame) {
       liveRefs.veilCopy.textContent = "Stand tall for a moment so coaching matches this camera setup.";
       paintHandMeter(liveRefs.handMeter, true, session.calib.progress || 0, "Hold still…");
     } else {
-      liveRefs.veilTitle.textContent = "Calibrated! ✋ Raise a hand to start warm-up";
-      liveRefs.veilCopy.textContent = "Body locked. Raise either hand and hold — no need to walk back to the phone.";
+      liveRefs.veilTitle.textContent = "Calibrated!";
+      liveRefs.veilCopy.textContent = "Opening How to do it so you can stay back from the phone.";
     }
     liveRefs.tap.textContent = "Tap to continue";
   } else if (lockConfirm) {
@@ -1294,7 +1323,7 @@ function paint(poseFrame) {
   } else if (session.phase === "gate") {
     liveRefs.veilTitle.textContent = pill.id === "locked" || demo ? "✋ Raise a hand to continue" : "Step into view";
     liveRefs.veilCopy.textContent = pill.id === "locked" || demo
-      ? "Two easy minutes: hip hinges, arm circles, hamstring sweeps."
+      ? (session.warmupOnly ? "Two easy minutes: hip hinges, arm circles, hamstring sweeps." : "Raise a hand when you are ready for the first set.")
       : "Step back until your whole body fits in frame.";
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "ready") {
@@ -1507,7 +1536,9 @@ function drawStageSkeleton(poseFrame) {
   const { width, height } = canvasSize(canvas);
   const tone = session.tone === "bad" ? "bad" : "good";
   const fault = session.tone === "bad" ? session.primary : null;
-  const exerciseId = session.phase === "warmup" || session.phase === "gate" ? current().id : current().id;
+  const exerciseId = session.phase === "warmup"
+    ? (WARMUP[session.warmupIndex].id === "shoulders" ? "halo" : "deadlift")
+    : current().id;
   if (poseFrame && poseFrame.landmarks) {
     const video = liveRefs.video;
     const box = fitBox(video.videoWidth, video.videoHeight, width, height);
@@ -1672,7 +1703,7 @@ function paintFraming(poseFrame) {
 }
 
 function currentTutorial() {
-  if (!session || session.phase === "gate" || session.phase === "warmup") return WARMUP_TUTORIAL;
+  if (!session || session.warmupOnly || session.phase === "gate" || session.phase === "warmup") return WARMUP_TUTORIAL;
   const exercise = current();
   const tutorial = exercise.tutorial || {};
   return {
@@ -1699,7 +1730,7 @@ function paintGuideFigure(poseFrame) {
     poseFrame: { ...poseFrame, landmarks, demoJoints: null },
     tone: "good",
     fault: null,
-    exerciseId: spec.exerciseId,
+    exerciseId: poseFrame.exerciseId || spec.exerciseId,
     mode: "guide",
     mirror: false,
     box: { x: 0, y: 0, w: width, h: height },
@@ -1718,15 +1749,18 @@ function startGuideAnim() {
     if (!guideOpen || !guideRefs.step) return;
     const t = now - started;
     const spec = currentTutorial();
-    const poseFrame = demoPose(t, {
-      pattern: spec.pattern,
-      exerciseId: spec.exerciseId,
-      form: "good",
-      repMs: GUIDE_REP_MS,
-    });
-    paintGuideFigure(poseFrame);
     const u = (((t % GUIDE_REP_MS) + GUIDE_REP_MS) % GUIDE_REP_MS) / GUIDE_REP_MS;
     const step = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+    const move = spec.moves && spec.moves[step];
+    const poseFrame = demoPose(t, {
+      pattern: move ? move.pattern : spec.pattern,
+      exerciseId: move ? move.exerciseId : spec.exerciseId,
+      form: "good",
+      repMs: GUIDE_REP_MS,
+      calm: true,
+    });
+    poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
+    paintGuideFigure(poseFrame);
     guideRefs.step.textContent = `Step ${step + 1}`;
     guideRefs.steps.forEach((item, index) => item.classList.toggle("is-on", index === step));
     guideRaf = requestAnimationFrame(tick);
@@ -1769,10 +1803,11 @@ function renderGuide() {
   return scrim;
 }
 
-function openGuide() {
+function openGuide(options = {}) {
   if (!session || view !== "live") return;
   guideOpen = true;
   session.guideOpen = true;
+  session.guideContinue = !!options.startAfter;
   const existing = root.querySelector(".guide-modal");
   if (existing) existing.remove();
   root.append(renderGuide());
@@ -1781,8 +1816,12 @@ function openGuide() {
 
 function closeGuide() {
   if (!guideOpen) return;
+  const shouldContinue = !!(session && session.guideContinue);
   guideOpen = false;
-  if (session) session.guideOpen = false;
+  if (session) {
+    session.guideOpen = false;
+    session.guideContinue = false;
+  }
   stopGuideAnim();
   if (guideSkeleton) {
     guideSkeleton.dispose();
@@ -1791,7 +1830,8 @@ function closeGuide() {
   const existing = root.querySelector(".guide-modal");
   if (existing) existing.remove();
   guideRefs = {};
-  if (session) paint(session.lastPose);
+  if (shouldContinue) continueAfterGuide();
+  else if (session) paint(session.lastPose);
 }
 
 function openSettings() {
@@ -2046,8 +2086,25 @@ window.__kb = {
   async startExpress() {
     await start("express", true);
   },
+  async startWarmup(demo = true) {
+    await start("warmup", demo);
+  },
   skipWarmup() {
     if (session) beginReady();
+  },
+  pinGuide(t = 2700) {
+    if (!guideOpen) openGuide();
+    stopGuideAnim();
+    const spec = currentTutorial();
+    const poseFrame = demoPose(t, {
+      pattern: spec.pattern,
+      exerciseId: spec.exerciseId,
+      form: "good",
+      repMs: GUIDE_REP_MS,
+      calm: true,
+    });
+    paintGuideFigure(poseFrame);
+    if (guideRefs.step) guideRefs.step.textContent = "Step 2";
   },
   skipCalibration() {
     skipCalibration();
