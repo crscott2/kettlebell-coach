@@ -6,7 +6,7 @@
  * still treats the Start tap as a user gesture.
  */
 
-import { demoPose, poseFromLandmarks } from "./engine.js";
+import { completeLowerBody, demoPose, poseFromLandmarks } from "./engine.js";
 
 const VISION_VERSION = "0.10.21";
 const VISION_MODULE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}/vision_bundle.mjs`;
@@ -87,7 +87,9 @@ export function createPoseController(onFrame, onStatus) {
   let lastEmit = 0;
   let stream = null;
   let usingDemo = true;
-  let facing = "user";
+  let facing = "environment";
+  let cameraWide = false;
+  let cameraLabel = "Back camera";
   let trackerLoading = false;
   let lastVideoTime = -1;
   let lastLivePose = null;
@@ -110,6 +112,8 @@ export function createPoseController(onFrame, onStatus) {
       trackerLoading,
       trackerReady: !!landmarker,
       facing,
+      cameraWide,
+      cameraLabel,
       videoReady: !!(video && video.readyState >= 2),
       ...extra,
     };
@@ -159,28 +163,109 @@ export function createPoseController(onFrame, onStatus) {
     return landmarker;
   }
 
-  async function requestStream(nextFacing) {
+  function gum(constraints) {
+    return navigator.mediaDevices.getUserMedia(constraints);
+  }
+
+  function cameraConstraints(nextFacing, deviceId) {
+    const video = {
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    };
+    if (deviceId) video.deviceId = { exact: deviceId };
+    else video.facingMode = { ideal: nextFacing };
+    return { audio: false, video };
+  }
+
+  function stopMediaStream(mediaStream) {
+    if (!mediaStream) return;
+    for (const track of mediaStream.getTracks()) track.stop();
+  }
+
+  function isUltraWideLabel(label) {
+    const text = String(label || "").toLowerCase();
+    if (!text) return false;
+    if (/front|user|facetime|true.?depth/.test(text)) return false;
+    return /ultra[\s-]?wide|ultrawide|0[.,]5\s*x|wide.?angle/.test(text);
+  }
+
+  function pickUltraWideDevice(devices) {
+    const videos = (devices || []).filter((device) => device && device.kind === "videoinput");
+    return videos.find((device) => isUltraWideLabel(device.label)) || null;
+  }
+
+  async function applyWidestZoom(track) {
+    if (!track || typeof track.getCapabilities !== "function") return false;
+    let caps;
+    try {
+      caps = track.getCapabilities();
+    } catch {
+      return false;
+    }
+    const zoom = caps && caps.zoom;
+    if (!zoom || !Number.isFinite(zoom.min)) return false;
+    try {
+      await track.applyConstraints({ advanced: [{ zoom: zoom.min }] });
+    } catch {
+      try {
+        await track.applyConstraints({ zoom: zoom.min });
+      } catch {
+        return false;
+      }
+    }
+    return zoom.min < 1;
+  }
+
+  function requestStream(nextFacing) {
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
       const error = new Error("Camera API unavailable");
       error.name = "NotFoundError";
-      throw error;
+      return Promise.reject(error);
     }
-    const preferred = {
-      audio: false,
-      video: {
-        facingMode: nextFacing,
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-      },
-    };
-    try {
-      return await navigator.mediaDevices.getUserMedia(preferred);
-    } catch (error) {
+    // iOS Safari requires getUserMedia to start inside the tap, before any await.
+    const first = gum(cameraConstraints(nextFacing));
+    return first.catch((error) => {
       if (error && (error.name === "OverconstrainedError" || error.name === "NotFoundError" || error.name === "ConstraintNotSatisfiedError")) {
-        return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        return gum({ video: true, audio: false });
       }
       throw error;
-    }
+    }).then(async (stream) => {
+      let wide = false;
+      let active = stream;
+      const track = active.getVideoTracks()[0];
+      if (nextFacing === "environment" && track) {
+        if (isUltraWideLabel(track.label)) wide = true;
+        const zoomed = await applyWidestZoom(track);
+        if (zoomed) {
+          const settings = typeof track.getSettings === "function" ? track.getSettings() : {};
+          if (!Number.isFinite(settings.zoom) || settings.zoom <= 1) wide = true;
+        }
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const ultra = pickUltraWideDevice(devices);
+          const currentId = typeof track.getSettings === "function" ? track.getSettings().deviceId : "";
+          if (ultra && ultra.deviceId && ultra.deviceId !== currentId) {
+            try {
+              const ultraStream = await gum(cameraConstraints("environment", ultra.deviceId));
+              stopMediaStream(active);
+              active = ultraStream;
+              wide = true;
+              const ultraTrack = active.getVideoTracks()[0];
+              await applyWidestZoom(ultraTrack);
+            } catch {
+              /* Keep the environment stream if the ultra-wide device cannot open. */
+            }
+          } else if (ultra && ultra.deviceId && ultra.deviceId === currentId) {
+            wide = true;
+          }
+        } catch {
+          /* Labels stay hidden until permission; facingMode fallback is enough. */
+        }
+      }
+      cameraWide = nextFacing === "environment" && wide;
+      cameraLabel = nextFacing === "environment" ? (cameraWide ? "Back · Wide" : "Back camera") : "Front";
+      return active;
+    });
   }
 
   function attachVideo(videoEl, mediaStream) {
@@ -221,36 +306,61 @@ export function createPoseController(onFrame, onStatus) {
     });
   }
 
-  async function startCamera(videoEl, nextFacing = "user") {
+  function startCamera(videoEl, nextFacing = "environment") {
     stopTracks();
     usingDemo = false;
-    facing = nextFacing === "environment" ? "environment" : "user";
+    facing = nextFacing === "user" ? "user" : "environment";
+    cameraWide = false;
+    cameraLabel = facing === "environment" ? "Back camera" : "Front";
     video = videoEl;
     emitStatus();
-    stream = await requestStream(facing);
-    attachVideo(videoEl, stream);
-    await playVideo();
-    emitStatus();
-    await loadLandmarker();
-    running = true;
-    lastNow = 0;
-    lastVideoTime = -1;
-    landmarkSmoother.reset();
-    worldSmoother.reset();
-    loop(performance.now());
-    emitStatus();
+    const pending = requestStream(facing);
+    return pending.then(async (mediaStream) => {
+      stream = mediaStream;
+      attachVideo(videoEl, stream);
+      await playVideo();
+      emitStatus();
+      await loadLandmarker();
+      running = true;
+      lastNow = 0;
+      lastVideoTime = -1;
+      landmarkSmoother.reset();
+      worldSmoother.reset();
+      loop(performance.now());
+      emitStatus();
+    });
   }
 
-  async function flipCamera() {
-    if (usingDemo || !video) return facing;
-    const next = facing === "user" ? "environment" : "user";
+  function setFacing(nextFacing) {
+    const next = nextFacing === "user" ? "user" : "environment";
+    if (usingDemo || !video) {
+      facing = next;
+      cameraWide = false;
+      cameraLabel = facing === "environment" ? "Back camera" : "Front";
+      emitStatus();
+      return Promise.resolve(facing);
+    }
+    const videoEl = video;
     stopTracks();
     facing = next;
-    stream = await requestStream(facing);
-    attachVideo(video, stream);
-    await playVideo();
+    cameraWide = false;
+    cameraLabel = facing === "environment" ? "Back camera" : "Front";
     emitStatus();
-    return facing;
+    const pending = requestStream(facing);
+    return pending.then(async (mediaStream) => {
+      stream = mediaStream;
+      attachVideo(videoEl, stream);
+      await playVideo();
+      landmarkSmoother.reset();
+      worldSmoother.reset();
+      lastVideoTime = -1;
+      emitStatus();
+      return facing;
+    });
+  }
+
+  function flipCamera() {
+    return setFacing(facing === "user" ? "environment" : "user");
   }
 
   function startDemo() {
@@ -259,6 +369,7 @@ export function createPoseController(onFrame, onStatus) {
     stopTracks();
     usingDemo = true;
     trackerLoading = false;
+    cameraWide = false;
     video = null;
     running = true;
     lastNow = 0;
@@ -314,13 +425,13 @@ export function createPoseController(onFrame, onStatus) {
         pose.bodyLocked = !!pose.inFrame;
         pose.streamActive = false;
         pose.trackerReady = false;
-        pose.framing = { head: !!pose.inFrame, hips: !!pose.inFrame, ankles: !!pose.inFrame, full: !!pose.inFrame };
+        pose.framing = { head: !!pose.inFrame, shoulders: !!pose.inFrame, elbows: !!pose.inFrame, wrists: !!pose.inFrame, hips: !!pose.inFrame, knees: !!pose.inFrame, ankles: !!pose.inFrame, full: !!pose.inFrame };
       } else if (video && video.readyState >= 2 && landmarker) {
         if (video.currentTime !== lastVideoTime) {
           lastVideoTime = video.currentTime;
           const result = landmarker.detectForVideo(video, now);
           const rawLandmarks = result && result.landmarks && result.landmarks[0];
-          const landmarks = landmarkSmoother.apply(rawLandmarks, now);
+          const landmarks = completeLowerBody(landmarkSmoother.apply(rawLandmarks, now));
           pose = poseFromLandmarks(landmarks, options.calibration || null);
           const rawWorld = (result && result.worldLandmarks && result.worldLandmarks[0]) || null;
           pose.worldLandmarks = worldSmoother.apply(rawWorld, now);
@@ -354,9 +465,16 @@ export function createPoseController(onFrame, onStatus) {
     startCamera,
     startDemo,
     flipCamera,
+    setFacing,
     stop,
     getFacing() {
       return facing;
+    },
+    getCameraLabel() {
+      return cameraLabel;
+    },
+    isWide() {
+      return cameraWide;
     },
     getStatus: snapshotStatus,
     setDemoTime(value) {

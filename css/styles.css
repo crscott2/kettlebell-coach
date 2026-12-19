@@ -333,6 +333,53 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
   color: rgba(255, 255, 255, 0.72);
 }
 .cam-actions { display: flex; gap: 8px; }
+.cam-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.cam-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  flex: none;
+}
+.cam-switch-btn {
+  border: 0;
+  background: transparent;
+  color: #d7e0ea;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 620;
+  white-space: nowrap;
+}
+.cam-switch-btn.is-on {
+  background: rgba(16, 185, 129, 0.24);
+  color: #d9fff0;
+}
+.cam-switch.is-compact .cam-switch-btn { padding: 5px 8px; font-size: 11px; }
+.cam-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  border-radius: 999px;
+  padding: 4px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 12, 18, 0.62);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 11px;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  white-space: nowrap;
+}
 .ghost-btn, .text-btn {
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -1113,6 +1160,8 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   body[data-layout="tv"] .cam-card { gap: 6px; padding: 8px; }
   body[data-layout="tv"] .cam-visual { height: 52px; }
   body[data-layout="tv"] .tv-hint { font-size: 11px; line-height: 1.25; }
+  body[data-layout="tv"] .cam-hint { font-size: 11px; line-height: 1.25; }
+  body[data-layout="tv"] .cam-switch-btn { padding: 4px 8px; font-size: 11px; }
   body[data-layout="tv"] .ghost-btn,
   body[data-layout="tv"] .text-btn { padding: 6px 8px; font-size: 12px; }
   body[data-layout="tv"] .practice-note { display: none; }
@@ -1325,6 +1374,8 @@ body[data-view="live"] .shell { height: 100%; }
 @media (max-height: 430px) {
   .live-top .top-actions { gap: 6px; }
   .status-pill, .feed-btn, .guide-toggle, .audio-pill, .pause-btn { padding: 6px 9px; font-size: 12px; }
+  .live-top .cam-switch.is-compact .cam-switch-btn { padding: 4px 7px; font-size: 11px; }
+  .cam-badge { top: 8px; right: 8px; font-size: 10px; padding: 3px 8px; }
   .howto-step { font-size: 15px; gap: 8px; }
   .coach-card { padding: 12px; gap: 10px; }
   .rep-dock .big-num { font-size: 42px; }

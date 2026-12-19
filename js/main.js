@@ -86,7 +86,7 @@ let guideSkeleton = null;
 let guideOpen = false;
 let guideRaf = 0;
 let booting = false;
-let poseStatus = { usingDemo: true, streamActive: false, trackerLoading: false, trackerReady: false, facing: "user", videoReady: false };
+let poseStatus = { usingDemo: true, streamActive: false, trackerLoading: false, trackerReady: false, facing: "environment", cameraWide: false, cameraLabel: "Back camera", videoReady: false };
 let lockPulseTimer = 0;
 let swRefreshing = false;
 const GUIDE_REP_MS = 5400;
@@ -374,6 +374,8 @@ function renderHome() {
           ]),
           el("p", { class: "tv-hint", text: "Rotate iPhone sideways, then Add to Home Screen once. That hides Safari’s bars when you mirror to Apple TV." }),
           cameraArt(),
+          cameraFacingToggle("home"),
+          el("p", { class: "cam-hint", text: "Back Wide: stand 4–6 ft away. Head to knees in frame — ankles can sit below the edge." }),
           el("div", { class: "cam-actions" }, [
             el("button", { class: "ghost-btn", type: "button", onClick: openFraming }, [svgIcon("M9 7l10 5-10 5V7z"), "Test Camera Framing"]),
           ]),
@@ -412,9 +414,87 @@ function cameraArt() {
       el("line", { x1: "200", y1: "250", x2: "200", y2: "266", stroke: "#46B7FF", "stroke-width": "2" }),
       el("line", { x1: "520", y1: "250", x2: "520", y2: "266", stroke: "#46B7FF", "stroke-width": "2" }),
     ]),
-    el("div", { class: "cam-distance", text: "6–8 ft" }),
-    el("div", { class: "cam-tag", text: "SIDE VIEW · PROP PHONE 6–8 FT AWAY" }),
+    el("div", { class: "cam-distance", text: "4–6 ft" }),
+    el("div", { class: "cam-tag", text: "BACK WIDE · HEAD TO KNEES · 4–6 FT" }),
   ]);
+}
+
+function currentFacing() {
+  return (state.settings.cameraFacing || pose.getFacing() || poseStatus.facing) === "user" ? "user" : "environment";
+}
+
+function cameraBadgeText() {
+  if (currentFacing() !== "environment") return "Front";
+  if (poseStatus.streamActive && poseStatus.cameraWide) return "Back · Wide";
+  return "Back camera";
+}
+
+function cameraFacingToggle(place) {
+  const facing = currentFacing();
+  const compact = place === "live";
+  const wrap = el("div", {
+    class: `cam-switch${compact ? " is-compact" : ""}`,
+    role: "group",
+    "aria-label": "Camera",
+    "data-place": place,
+  }, [
+    el("button", {
+      class: `cam-switch-btn${facing === "user" ? " is-on" : ""}`,
+      type: "button",
+      "data-facing": "user",
+      onClick: () => chooseCameraFacing("user"),
+    }, "Front"),
+    el("button", {
+      class: `cam-switch-btn${facing === "environment" ? " is-on" : ""}`,
+      type: "button",
+      "data-facing": "environment",
+      onClick: () => chooseCameraFacing("environment"),
+    }, compact ? "Back" : "Back (Wide)"),
+  ]);
+  return wrap;
+}
+
+function paintCameraChrome() {
+  const facing = currentFacing();
+  document.querySelectorAll(".cam-switch-btn").forEach((btn) => {
+    btn.classList.toggle("is-on", btn.getAttribute("data-facing") === facing);
+  });
+  const badge = cameraBadgeText();
+  if (liveRefs.camBadge) {
+    liveRefs.camBadge.textContent = badge;
+    liveRefs.camBadge.classList.toggle("is-hidden", !session || session.input === "demo");
+  }
+  if (liveRefs.video) liveRefs.video.classList.toggle("is-rear", facing === "environment");
+  if (frameRefs.video) frameRefs.video.classList.toggle("is-rear", facing === "environment");
+}
+
+function chooseCameraFacing(nextFacing) {
+  const next = nextFacing === "user" ? "user" : "environment";
+  if (currentFacing() === next && !(view === "live" && session && session.input === "camera" && poseStatus.streamActive && pose.getFacing() !== next)) {
+    paintCameraChrome();
+    return;
+  }
+  state.settings.cameraFacing = next;
+  persist();
+  paintCameraChrome();
+  const liveCamera = view === "live" && session && session.input === "camera" && liveRefs.video && (poseStatus.streamActive || session.cameraState === "live" || session.cameraState === "loading");
+  const framingCamera = view === "framing" && frameRefs.video && !state.settings.demo;
+  if (!liveCamera && !framingCamera) {
+    if (view === "home") render();
+    else if (view === "live") paint(session && session.lastPose);
+    return;
+  }
+  const pending = pose.setFacing(next);
+  pending.then(() => {
+    poseStatus = { ...poseStatus, ...pose.getStatus() };
+    paintCameraChrome();
+    if (view === "live") paint(session && session.lastPose);
+  }).catch((error) => {
+    if (session) session.cameraError = cameraErrorMessage(error);
+    showToast(cameraErrorMessage(error));
+    paintCameraChrome();
+    if (view === "live") paint(session && session.lastPose);
+  });
 }
 
 function progressionCard(phase) {
@@ -501,7 +581,7 @@ async function enableCamera() {
   session.cameraError = "";
   paint(session.lastPose);
   try {
-    await pose.startCamera(liveRefs.video, state.settings.cameraFacing || "user");
+    await pose.startCamera(liveRefs.video, state.settings.cameraFacing || "environment");
     session.cameraState = poseStatus.trackerReady ? "live" : "loading";
     session.cameraError = "";
   } catch (error) {
@@ -897,7 +977,8 @@ function onFrame(poseFrame, now) {
   if (!session.frozen) {
     const dt = session.lastFrame ? Math.min(80, now - session.lastFrame) : 0;
     session.lastFrame = now;
-    session.frame = framePause(session.frame, poseFrame.inFrame, now);
+    if (session.phase === "calibrate") session.frame = { paused: false, awaySince: null, backSince: null };
+    else session.frame = framePause(session.frame, poseFrame.inFrame, now);
     if (session.input === "camera" && session.phase === "calibrate") {
       session.calib = updateCalibration(session.calib, poseFrame, now);
       if (session.calib.baseline) pose.setOptions({ calibration: session.calib.baseline });
@@ -1002,7 +1083,8 @@ function renderLive() {
       el("span", { class: "dot" }),
       el("span", { class: "status-label", text: "Camera off" }),
     ]),
-    flip: el("button", { class: "icon-btn flip-btn", type: "button", "aria-label": "Flip camera" }, [flipIcon()]),
+    flip: cameraFacingToggle("live"),
+    camBadge: el("div", { class: "cam-badge", text: "Back camera" }),
     feed: el("button", { class: "feed-btn", type: "button", text: "Camera feed" }),
     guideToggle: el("button", { class: "guide-toggle", type: "button", text: "Guide" }),
     audio: el("button", { class: "audio-pill", type: "button", text: "Voice" }),
@@ -1013,7 +1095,7 @@ function renderLive() {
     pill: el("div", { class: "cue-pill" }, [el("span", { class: "mark" }), el("span", { class: "pill-text" })]),
     veil: el("div", { class: "veil" }),
     veilTitle: el("h2", { class: "veil-title", text: "✋ Raise a hand to continue" }),
-    veilCopy: el("p", { class: "veil-copy", text: "Stand where the camera can see your whole body." }),
+    veilCopy: el("p", { class: "veil-copy", text: "Stand 4–6 ft away with head to knees in frame." }),
     handMeter: el("div", { class: "hand-meter", "aria-hidden": "true" }, [
       el("div", { class: "hand-ring" }, [el("div", { class: "hand-ring-fill" })]),
       el("div", { class: "hand-meter-label", text: "✋ Raise a hand to continue" }),
@@ -1021,7 +1103,7 @@ function renderLive() {
     frameChips: el("div", { class: "frame-chips" }, [
       el("span", { class: "frame-chip", "data-part": "head", text: "Head" }),
       el("span", { class: "frame-chip", "data-part": "hips", text: "Hips" }),
-      el("span", { class: "frame-chip", "data-part": "ankles", text: "Ankles" }),
+      el("span", { class: "frame-chip", "data-part": "knees", text: "Knees" }),
     ]),
     doNow: el("div", { class: "do-now is-hidden" }, [
       el("div", { class: "do-now-kicker", text: "DO NOW" }),
@@ -1035,7 +1117,7 @@ function renderLive() {
     pauseVeil: el("div", { class: "pause-veil is-hidden" }, [
       el("div", { class: "pause-card" }, [
         el("h2", { text: "Paused — step back in frame" }),
-        el("p", { class: "veil-copy", text: "Timers and rep counting are held. They resume when you're fully back." }),
+        el("p", { class: "veil-copy", text: "Timers and rep counting are held. They resume when head through knees are back in view." }),
         el("div", { class: "hand-meter pause-hand is-hidden" }, [
           el("div", { class: "hand-ring" }, [el("div", { class: "hand-ring-fill" })]),
           el("div", { class: "hand-meter-label", text: "✋ Raise a hand to continue" }),
@@ -1063,18 +1145,6 @@ function renderLive() {
     session.pausedManual = !session.pausedManual;
     if (session.pausedManual) audio.cue("pause");
     paint(session.lastPose);
-  });
-  liveRefs.flip.addEventListener("click", async () => {
-    if (!session || session.input !== "camera") return;
-    try {
-      const facing = await pose.flipCamera();
-      state.settings.cameraFacing = facing;
-      persist();
-      paint(session.lastPose);
-    } catch (error) {
-      session.cameraError = cameraErrorMessage(error);
-      paint(session.lastPose);
-    }
   });
   liveRefs.feed.addEventListener("click", () => {
     state.settings.cameraFeed = !state.settings.cameraFeed;
@@ -1129,6 +1199,7 @@ function renderLive() {
     el("div", { class: "floor" }),
     video,
     canvas,
+    liveRefs.camBadge,
     liveRefs.corner,
     liveRefs.formDots,
     liveRefs.repDock = el("div", { class: "rep-dock" }, [liveRefs.big, liveRefs.of]),
@@ -1201,7 +1272,7 @@ function setPracticeForm(mode) {
 }
 
 function howtoLines() {
-  if (!session) return ["Stand sideways to the camera", "Keep your whole body in view", "Raise a hand to start"];
+  if (!session) return ["Stand sideways to the camera", "Keep head to knees in view", "Raise a hand to start"];
   if (session.warmupOnly || session.phase === "gate" || session.phase === "warmup") return WARMUP_HOWTO;
   return current().howto || current().tutorial.steps.map((step) => step.split(":")[0]);
 }
@@ -1233,8 +1304,9 @@ function paint(poseFrame) {
   liveRefs.video.classList.toggle("is-hidden", !cameraReady);
   liveRefs.video.classList.toggle("is-dim", showFeed);
   liveRefs.video.classList.toggle("is-off", cameraReady && !showFeed);
-  liveRefs.video.classList.toggle("is-rear", (state.settings.cameraFacing || poseStatus.facing) === "environment");
-  liveRefs.flip.classList.toggle("is-hidden", demo || !cameraReady);
+  liveRefs.video.classList.toggle("is-rear", currentFacing() === "environment");
+  if (liveRefs.flip) liveRefs.flip.classList.toggle("is-hidden", demo);
+  paintCameraChrome();
   liveRefs.canvas.classList.remove("is-hidden");
   drawStageSkeleton(poseFrame);
 
@@ -1263,7 +1335,7 @@ function paint(poseFrame) {
   const fault = working ? session.primary : null;
   const cue = working
     ? (fault ? exercise.cues[fault] || exercise.cues.spine : exercise.cues.good)
-    : (session.phase === "warmup" ? (inFramePreview(poseFrame) ? "Full body in view — easy pace" : "Keep your whole body in frame") : exercise.cues.good);
+    : (session.phase === "warmup" ? (inFramePreview(poseFrame) ? "Head to knees in view — easy pace" : "Keep head to knees in frame") : exercise.cues.good);
   liveRefs.pill.querySelector(".pill-text").textContent = cue;
   const mark = liveRefs.pill.querySelector(".mark");
   mark.classList.toggle("bad", !!fault);
@@ -1305,8 +1377,8 @@ function paint(poseFrame) {
   if (session.phase === "calibrate") {
     const step = (session.calib && session.calib.step) || "frame";
     if (step === "frame") {
-      liveRefs.veilTitle.textContent = "Step back until your whole body fits in frame";
-      liveRefs.veilCopy.textContent = "Head, hips, and ankles all need to be visible.";
+      liveRefs.veilTitle.textContent = "Stand 4–6 ft away with head to knees in frame";
+      liveRefs.veilCopy.textContent = "Keep head, shoulders, hips, and knees visible. Ankles may sit below the frame.";
     } else if (step === "hold") {
       liveRefs.veilTitle.textContent = "Hold still — calibrating to your height & camera angle…";
       liveRefs.veilCopy.textContent = "Stand tall for a moment so coaching matches this camera setup.";
@@ -1324,7 +1396,7 @@ function paint(poseFrame) {
     liveRefs.veilTitle.textContent = pill.id === "locked" || demo ? "✋ Raise a hand to continue" : "Step into view";
     liveRefs.veilCopy.textContent = pill.id === "locked" || demo
       ? (session.warmupOnly ? "Two easy minutes: hip hinges, arm circles, hamstring sweeps." : "Raise a hand when you are ready for the first set.")
-      : "Step back until your whole body fits in frame.";
+      : "Stand 4–6 ft away so head through knees stay in frame.";
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "ready") {
     const side = exercise.perSide ? (session.block % 2 === 0 ? " — left side" : " — right side") : "";
@@ -1347,7 +1419,7 @@ function paint(poseFrame) {
   const pauseHand = liveRefs.pauseVeil.querySelector(".pause-hand");
   if (framePaused) {
     liveRefs.pauseTitle.textContent = "Paused — step back in frame";
-    liveRefs.pauseVeil.querySelector("p").textContent = "Timers and rep counting are held. They resume when you're fully back.";
+    liveRefs.pauseVeil.querySelector("p").textContent = "Timers and rep counting are held. They resume when head through knees are back in view.";
     if (pauseHand) pauseHand.classList.add("is-hidden");
   } else if (manual) {
     liveRefs.pauseTitle.textContent = "Paused";
@@ -1374,7 +1446,7 @@ function paint(poseFrame) {
     item.querySelector(".howto-text").textContent = lines[index] || "";
   });
   const checks = warmup
-    ? [{ id: "spine", label: "Easy pace" }, { id: "depth", label: "Full body in view" }, { id: "lockout", label: "Ready to start" }]
+    ? [{ id: "spine", label: "Easy pace" }, { id: "depth", label: "Head to knees in view" }, { id: "lockout", label: "Ready to start" }]
     : exercise.checks;
   checks.forEach((check, index) => {
     const row = liveRefs.checkRows[index];
@@ -1500,6 +1572,16 @@ function projectDemoJoints(joints, bounds) {
   return joints.map(([x, y]) => [x * scale + ox, y * scale + oy]);
 }
 
+function skeletonGrip(exerciseId, warmup) {
+  if (warmup) return "open";
+  if (exerciseId === "row" || exerciseId === "march" || exerciseId === "plank") {
+    const side = session && session.block % 2 === 1 ? "R" : "L";
+    return side;
+  }
+  if (exerciseId === "deadlift" || exerciseId === "swing" || exerciseId === "squat" || exerciseId === "gorilla" || exerciseId === "halo") return "both";
+  return "open";
+}
+
 function canvasSize(canvas) {
   const rect = canvas.getBoundingClientRect();
   return { rect, width: Math.max(1, rect.width), height: Math.max(1, rect.height) };
@@ -1536,9 +1618,12 @@ function drawStageSkeleton(poseFrame) {
   const { width, height } = canvasSize(canvas);
   const tone = session.tone === "bad" ? "bad" : "good";
   const fault = session.tone === "bad" ? session.primary : null;
-  const exerciseId = session.phase === "warmup"
-    ? (WARMUP[session.warmupIndex].id === "shoulders" ? "halo" : "deadlift")
+  const warmupMove = session.phase === "warmup" || session.warmupOnly;
+  const exerciseId = warmupMove
+    ? (WARMUP[session.warmupIndex] && WARMUP[session.warmupIndex].id === "shoulders" ? "halo" : "deadlift")
     : current().id;
+  const grip = skeletonGrip(exerciseId, warmupMove);
+  const plantFeet = exerciseId !== "plank";
   if (poseFrame && poseFrame.landmarks) {
     const video = liveRefs.video;
     const box = fitBox(video.videoWidth, video.videoHeight, width, height);
@@ -1549,6 +1634,9 @@ function drawStageSkeleton(poseFrame) {
       tone,
       fault,
       exerciseId,
+      grip,
+      plantFeet,
+      warmup: warmupMove,
       mode: "live",
       mirror: false,
       box: { x: 0, y: 0, w: width, h: height },
@@ -1564,6 +1652,9 @@ function drawStageSkeleton(poseFrame) {
       tone,
       fault,
       exerciseId,
+      grip,
+      plantFeet,
+      warmup: warmupMove,
       mode: "demo",
       mirror: false,
       box: { x: 0, y: 0, w: width, h: height },
@@ -1657,7 +1748,7 @@ function openFraming() {
   pose.stop();
   render();
   if (state.settings.demo) return;
-  pose.startCamera(frameRefs.video, state.settings.cameraFacing).catch((error) => {
+  pose.startCamera(frameRefs.video, state.settings.cameraFacing || "environment").catch((error) => {
     showToast(cameraErrorMessage(error));
     if (frameRefs.status) frameRefs.status.textContent = cameraErrorMessage(error);
   });
@@ -1667,13 +1758,17 @@ function renderFraming() {
   frameRefs = {};
   const video = el("video", { class: "cam", playsinline: true, muted: true, autoplay: true });
   video.muted = true;
-  const status = el("h1", { class: "title", text: state.settings.demo ? "Practice skeleton is standing in" : "Looking for a full body" });
+  video.classList.toggle("is-rear", currentFacing() === "environment");
+  const status = el("h1", { class: "title", text: state.settings.demo ? "Practice skeleton is standing in" : "Looking for head to knees" });
   frameRefs.video = video;
   frameRefs.status = status;
   return el("div", { class: "shell" }, [
     el("header", { class: "topbar" }, [
       brand(),
-      el("button", { class: "ghost-btn", type: "button", onClick: () => { pose.stop(); view = "home"; render(); } }, "Back"),
+      el("div", { class: "top-actions" }, [
+        cameraFacingToggle("framing"),
+        el("button", { class: "ghost-btn", type: "button", onClick: () => { pose.stop(); view = "home"; render(); } }, "Back"),
+      ]),
     ]),
     el("div", { class: "live-grid" }, [
       el("div", { class: "stage is-idle" }, [
@@ -1681,7 +1776,7 @@ function renderFraming() {
           state.settings.demo ? el("img", { class: "fig", alt: "", src: figureSrc("lock") }) : video,
           el("div", { class: "veil" }, [
             status,
-            el("p", { class: "veil-copy", text: "Side view. Prop the phone 6–8 ft away so head and feet both stay in frame." }),
+            el("p", { class: "veil-copy", text: "Side view. Back Wide, 4–6 ft away. Head to knees in frame — ankles can sit below the edge." }),
           ]),
         ]),
       ]),
@@ -1699,7 +1794,8 @@ function renderFraming() {
 
 function paintFraming(poseFrame) {
   if (!frameRefs.status) return;
-  frameRefs.status.textContent = poseFrame && poseFrame.inFrame ? "Full body locked" : "Step back so your whole body fits";
+  if (frameRefs.video) frameRefs.video.classList.toggle("is-rear", currentFacing() === "environment");
+  frameRefs.status.textContent = poseFrame && poseFrame.inFrame ? "Head to knees locked" : "Stand 4–6 ft away so head to knees fit";
 }
 
 function currentTutorial() {
@@ -1710,7 +1806,7 @@ function currentTutorial() {
     name: exercise.name,
     pattern: exercise.pattern,
     exerciseId: exercise.id,
-    camera: tutorial.camera || "Stand sideways to the camera, full body in frame.",
+    camera: tutorial.camera || "Stand sideways, 4–6 ft away, head to knees in frame.",
     steps: tutorial.steps || [exercise.detail, exercise.cues.good, exercise.cues.lockout],
     watch: tutorial.watch || exercise.cues.spine,
   };
@@ -1726,11 +1822,16 @@ function paintGuideFigure(poseFrame) {
   const projected = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
   const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]));
   const spec = currentTutorial();
+  const guideWarmup = !session || session.warmupOnly || session.phase === "warmup";
+  const guideExercise = poseFrame.exerciseId || spec.exerciseId;
   guideSkeleton.render({
     poseFrame: { ...poseFrame, landmarks, demoJoints: null },
     tone: "good",
     fault: null,
-    exerciseId: poseFrame.exerciseId || spec.exerciseId,
+    exerciseId: guideExercise,
+    grip: skeletonGrip(guideExercise, guideWarmup),
+    plantFeet: guideExercise !== "plank",
+    warmup: guideWarmup,
     mode: "guide",
     mirror: false,
     box: { x: 0, y: 0, w: width, h: height },
@@ -1756,7 +1857,6 @@ function startGuideAnim() {
       pattern: move ? move.pattern : spec.pattern,
       exerciseId: move ? move.exerciseId : spec.exerciseId,
       form: "good",
-      repMs: GUIDE_REP_MS,
       calm: true,
     });
     poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
@@ -1876,6 +1976,9 @@ function renderSettings() {
         openSettings();
       },
     }, { full: "Full Coach", short: "Short Cues", chimes: "Chimes Only" }[mode]))),
+    el("h3", { text: "Camera" }),
+    cameraFacingToggle("settings"),
+    el("p", { class: "help", text: "Back (Wide) uses the rear ultra-wide lens when this phone exposes it. Front stays mirrored." }),
     el("h3", { text: "Camera feed" }),
     el("button", {
       class: "ghost-btn",
@@ -2175,6 +2278,8 @@ window.__kb = {
       hand: (document.querySelector(".hand-meter-label") || {}).textContent || "",
       handProgress: session && session.hand ? session.hand.progress || 0 : 0,
       version: (document.querySelector(".ver") || {}).textContent || "",
+      cameraFacing: currentFacing(),
+      cameraBadge: cameraBadgeText(),
       week: (document.querySelector(".pill") || {}).textContent || "",
       wake: document.body.dataset.wake || "off",
       layout: document.body.dataset.layout || "",

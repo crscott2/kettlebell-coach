@@ -3,8 +3,8 @@
  * Imported by the app and by scripts/self-check.mjs.
  */
 
-export const VERSION = "1.3.2";
-export const CACHE_NAME = "kb-coach-v7";
+export const VERSION = "1.3.3";
+export const CACHE_NAME = "kb-coach-v8";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -100,7 +100,7 @@ export function freshState(now = new Date()) {
       reminderTime: "07:00",
       theme: "emerald",
       tvMode: "auto",
-      cameraFacing: "user",
+      cameraFacing: "environment",
       cameraFeed: true,
     },
     modifiers: { repDelta: 0, timeDelta: 0, restDelta: 0 },
@@ -127,7 +127,7 @@ export function normalizeState(raw) {
   const settings = { ...base.settings, ...(raw.settings || {}) };
   if (!["full", "short", "chimes"].includes(settings.audioMode)) settings.audioMode = "full";
   if (!["auto", "tv", "phone"].includes(settings.tvMode)) settings.tvMode = "auto";
-  if (!["user", "environment"].includes(settings.cameraFacing)) settings.cameraFacing = "user";
+  if (!["user", "environment"].includes(settings.cameraFacing)) settings.cameraFacing = "environment";
   if (!["lb", "kg"].includes(settings.weightUnit)) settings.weightUnit = "lb";
   settings.demo = !!settings.demo;
   settings.cameraFeed = settings.cameraFeed !== false;
@@ -588,11 +588,46 @@ function wave(u, top, bottom) {
   return top;
 }
 
+const DEMO_REP_MS = {
+  swing: 1780,
+  deadlift: 3180,
+  squat: 2920,
+  row: 2360,
+  gorilla: 3480,
+  march: 2100,
+  halo: 2860,
+  plank: 3280,
+};
+
+function athleticU(u, exerciseId) {
+  const t = clamp(u, 0, 1);
+  if (exerciseId === "swing") {
+    if (t < 0.4) return 0.42 * ease(t / 0.4);
+    if (t < 0.58) return 0.42 + 0.36 * ((t - 0.4) / 0.18);
+    return 0.78 + 0.22 * ease((t - 0.58) / 0.42);
+  }
+  if (exerciseId === "deadlift" || exerciseId === "squat" || exerciseId === "hinge") {
+    if (t < 0.5) return 0.62 * ease(t / 0.5);
+    if (t < 0.62) return 0.62;
+    return 0.62 + 0.38 * ease((t - 0.62) / 0.38);
+  }
+  if (exerciseId === "row" || exerciseId === "gorilla" || exerciseId === "plank") {
+    if (t < 0.38) return 0.44 * ease(t / 0.38);
+    if (t < 0.5) return 0.44;
+    return 0.44 + 0.56 * ease((t - 0.5) / 0.5);
+  }
+  if (exerciseId === "halo") return ease(t);
+  return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
+}
+
 function curvePose(tMs, options, curve) {
   const pattern = options.pattern || curve.pattern || "hinge";
-  const tempo = options.calm ? 1.28 : 1.1;
-  const repMs = options.repMs || Math.round((curve.repDurationSec || 2) * 1000 * tempo);
-  const u = (((tMs % repMs) + repMs) % repMs) / repMs;
+  const exerciseId = options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift";
+  const tempo = options.calm ? 1.12 : 1;
+  const baseMs = DEMO_REP_MS[exerciseId] || Math.round((curve.repDurationSec || 2) * 1000);
+  const repMs = options.repMs || Math.round(baseMs * tempo);
+  const clock = (((tMs % repMs) + repMs) % repMs) / repMs;
+  const u = athleticU(clock, exerciseId);
   const curves = curve.curves || {};
   const read = (name, fallback) => (curves[name] ? sampleSeries(curves[name], u) : fallback);
   let spine = read("spineAngle", 172);
@@ -698,15 +733,63 @@ export function demoPose(tMs, options = {}) {
   return pose;
 }
 
+function landmarkScore(landmark) {
+  return landmark ? (landmark.visibility ?? landmark.presence ?? 0) : 0;
+}
+
+function landmarkInView(landmark, min = 0.35) {
+  if (!landmark || landmarkScore(landmark) < min) return false;
+  const y = landmark.y;
+  return Number.isFinite(y) && y >= -0.04 && y <= 1.04;
+}
+
+export function completeLowerBody(landmarks) {
+  if (!landmarks || !landmarks.length) return landmarks;
+  const out = landmarks.map((landmark) => (landmark ? { ...landmark } : landmark));
+  const fillSide = (hipIndex, kneeIndex, ankleIndex, heelIndex, toeIndex) => {
+    const hip = out[hipIndex];
+    const knee = out[kneeIndex];
+    const ankle = out[ankleIndex];
+    if (!landmarkInView(hip, 0.3) || !landmarkInView(knee, 0.3)) return;
+    const ankleOk = landmarkInView(ankle, 0.38) && ankle.y > knee.y - 0.02;
+    if (ankleOk) return;
+    const thighX = knee.x - hip.x;
+    const thighY = knee.y - hip.y;
+    const thighLen = Math.hypot(thighX, thighY) || 0.12;
+    const shinLen = thighLen * 0.94;
+    let dx = thighX / thighLen;
+    let dy = thighY / thighLen;
+    dx *= 0.28;
+    dy = Math.max(0.62, dy * 0.28 + 0.78);
+    const mag = Math.hypot(dx, dy) || 1;
+    dx /= mag;
+    dy /= mag;
+    const ax = knee.x + dx * shinLen;
+    const ay = knee.y + dy * shinLen;
+    const z = Number.isFinite(knee.z) ? knee.z : 0;
+    out[ankleIndex] = { x: ax, y: ay, z, visibility: 0.58, presence: 0.58, synthesized: true };
+    out[heelIndex] = { x: ax - dx * shinLen * 0.06, y: ay + shinLen * 0.11, z, visibility: 0.52, presence: 0.52, synthesized: true };
+    const toeDir = hip.x <= knee.x ? 1 : -1;
+    out[toeIndex] = { x: ax + toeDir * shinLen * 0.28, y: ay + shinLen * 0.08, z, visibility: 0.52, presence: 0.52, synthesized: true };
+  };
+  fillSide(23, 25, 27, 29, 31);
+  fillSide(24, 26, 28, 30, 32);
+  return out;
+}
+
 export function framingParts(landmarks) {
   if (!landmarks || landmarks.length < 29) {
-    return { head: false, hips: false, ankles: false, full: false };
+    return { head: false, shoulders: false, elbows: false, wrists: false, hips: false, knees: false, ankles: false, full: false };
   }
-  const vis = (p) => (p ? (p.visibility ?? p.presence ?? 0) : 0);
+  const vis = (p) => landmarkScore(p);
   const head = vis(landmarks[0]) > 0.45 || vis(landmarks[7]) > 0.45 || vis(landmarks[8]) > 0.45;
+  const shoulders = vis(landmarks[11]) > 0.35 && vis(landmarks[12]) > 0.35;
+  const elbows = vis(landmarks[13]) > 0.32 && vis(landmarks[14]) > 0.32;
+  const wrists = vis(landmarks[15]) > 0.32 && vis(landmarks[16]) > 0.32;
   const hips = vis(landmarks[23]) > 0.4 && vis(landmarks[24]) > 0.4;
-  const ankles = vis(landmarks[27]) > 0.4 && vis(landmarks[28]) > 0.4;
-  return { head, hips, ankles, full: head && hips && ankles };
+  const knees = vis(landmarks[25]) > 0.35 && vis(landmarks[26]) > 0.35;
+  const ankles = vis(landmarks[27]) > 0.4 && vis(landmarks[28]) > 0.4 && landmarkInView(landmarks[27], 0.4) && landmarkInView(landmarks[28], 0.4);
+  return { head, shoulders, elbows, wrists, hips, knees, ankles, full: head && shoulders && elbows && wrists && hips && knees };
 }
 
 function wristIsRaised(wrist, shoulder, nose, ear, baseline) {
@@ -724,6 +807,7 @@ export function poseFromLandmarks(landmarks, calibration = null) {
   if (!landmarks || landmarks.length < 29) {
     return demoPose(0, { out: true, pin: { inFrame: false, visibility: 0, source: "camera" } });
   }
+  landmarks = completeLowerBody(landmarks);
   const g = (i) => landmarks[i] || { x: 0, y: 0, visibility: 0 };
   const vis = (p) => p.visibility ?? p.presence ?? 0;
   const leftScore = (vis(g(11)) + vis(g(23)) + vis(g(25)) + vis(g(27))) / 4;
@@ -774,8 +858,8 @@ export function poseFromLandmarks(landmarks, calibration = null) {
     wristIsRaised(wrist, shoulder, nose, ear, calibration) ||
     wristIsRaised(otherWrist, otherShoulder, nose, otherEar, calibration);
   const parts = framingParts(landmarks);
-  const keyVis = [nose, lShoulder, rShoulder, lHip, rHip, lAnkle, rAnkle].filter((p) => vis(p) > 0.5).length;
-  const inFrame = (keyVis >= 5 && vis(shoulder) > 0.4 && vis(hip) > 0.4) || parts.full;
+  const keyVis = [nose, lShoulder, rShoulder, lHip, rHip, lKnee, rKnee].filter((p) => vis(p) > 0.45).length;
+  const inFrame = (keyVis >= 5 && vis(shoulder) > 0.4 && vis(hip) > 0.4 && (vis(lKnee) > 0.32 || vis(rKnee) > 0.32)) || parts.full;
   const visibility = clamp(keyVis / 7, 0, 1);
   const haloAngle = Math.atan2(wrist.y - nose.y, wrist.x - nose.x);
   const bodyLocked = !!(inFrame && parts.full);
@@ -866,14 +950,18 @@ export function sampleCalibrationFrame(pose) {
   const nose = landmarks[0];
   const lAnkle = landmarks[27];
   const rAnkle = landmarks[28];
+  const lKnee = landmarks[25];
+  const rKnee = landmarks[26];
   const lHip = landmarks[23];
   const rHip = landmarks[24];
   const lShoulder = landmarks[11];
   const rShoulder = landmarks[12];
   const lWrist = landmarks[15];
   const rWrist = landmarks[16];
-  if (![nose, lAnkle, rAnkle, lHip, rHip, lShoulder, rShoulder].every((item) => landmarkVisible(item, 0.35))) return null;
-  const ankleY = (lAnkle.y + rAnkle.y) / 2;
+  if (![nose, lKnee, rKnee, lHip, rHip, lShoulder, rShoulder].every((item) => landmarkVisible(item, 0.35))) return null;
+  const kneeY = (lKnee.y + rKnee.y) / 2;
+  const anklesReady = landmarkVisible(lAnkle, 0.35) && landmarkVisible(rAnkle, 0.35) && !lAnkle.synthesized && !rAnkle.synthesized;
+  const ankleY = anklesReady ? (lAnkle.y + rAnkle.y) / 2 : nose.y + (kneeY - nose.y) * 1.28;
   const hipX = (lHip.x + rHip.x) / 2;
   const hipY = (lHip.y + rHip.y) / 2;
   const shoulderY = (lShoulder.y + rShoulder.y) / 2;

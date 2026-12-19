@@ -5,6 +5,7 @@
  */
 
 import * as THREE from "../vendor/three.module.js";
+import { completeLowerBody } from "./engine.js";
 import { GLTFLoader } from "../vendor/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "../vendor/addons/utils/SkeletonUtils.js";
 
@@ -13,7 +14,8 @@ const IVORY = 0xf3e6cc;
 const GOOD_RIM = 0x34d399;
 const BAD_RIM = 0xff2e3b;
 const DEMO_INDEX = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 31, 32];
-const BELL_EXERCISES = new Set(["swing", "deadlift", "squat", "row", "gorilla", "halo"]);
+const BELL_EXERCISES = new Set(["swing", "deadlift", "squat", "row", "gorilla", "halo", "march", "plank"]);
+const FINGER_CHAIN = ["index", "middle", "ring", "pinky"];
 
 const FAULT_BONES = {
   spine: ["hips", "spine", "spine1", "chest", "neck", "head", "jaw"],
@@ -316,7 +318,7 @@ function assignSideDepth(targets, options) {
 }
 
 function buildTargets(landmarks, worldLandmarks, options) {
-  const src = landmarks;
+  const src = completeLowerBody(landmarks) || landmarks;
   const point = (i) => landmarkPoint(src[i], options);
   const world = (i) => {
     const lm = worldLandmarks && worldLandmarks[i];
@@ -368,8 +370,8 @@ function buildTargets(landmarks, worldLandmarks, options) {
       lift(targets.rHip, world(24));
       lift(targets.lKnee, world(25));
       lift(targets.rKnee, world(26));
-      lift(targets.lAnkle, world(27));
-      lift(targets.rAnkle, world(28));
+      if (!(src[27] && src[27].synthesized)) lift(targets.lAnkle, world(27));
+      if (!(src[28] && src[28].synthesized)) lift(targets.rAnkle, world(28));
     }
   } else {
     assignSideDepth(targets, options);
@@ -521,6 +523,193 @@ function poseWrists(view, targets) {
   }
 }
 
+const _curlAxis = new THREE.Vector3();
+const _curlLocal = new THREE.Vector3();
+const _curlQuat = new THREE.Quaternion();
+
+function curlBoneAround(bone, worldAxis, angle) {
+  if (!bone || !worldAxis || worldAxis.lengthSq() < 1e-8 || !angle) return;
+  bone.updateWorldMatrix(true, false);
+  bone.getWorldQuaternion(_curlQuat).invert();
+  _curlLocal.copy(worldAxis).applyQuaternion(_curlQuat).normalize();
+  bone.rotateOnAxis(_curlLocal, angle);
+  bone.updateWorldMatrix(false, true);
+}
+
+function knuckleAxis(view, side) {
+  const index = view.bones[`index_01_${side}`];
+  const pinky = view.bones[`pinky_01_${side}`];
+  if (!index || !pinky) return null;
+  const a = index.getWorldPosition(new THREE.Vector3());
+  const b = pinky.getWorldPosition(new THREE.Vector3());
+  return _curlAxis.copy(a).sub(b).normalize().clone();
+}
+
+function tipDistance(bone, palm) {
+  if (!bone || !palm) return Infinity;
+  return bone.getWorldPosition(new THREE.Vector3()).distanceTo(palm);
+}
+
+function curlTowardPalm(bone, tipBone, palm, axis, angle) {
+  if (!bone || !tipBone || !palm || !axis) return;
+  const before = tipDistance(tipBone, palm);
+  curlBoneAround(bone, axis, angle);
+  const plus = tipDistance(tipBone, palm);
+  curlBoneAround(bone, axis, -angle);
+  curlBoneAround(bone, axis, -angle);
+  const minus = tipDistance(tipBone, palm);
+  if (plus <= minus && plus <= before) {
+    curlBoneAround(bone, axis, angle);
+    curlBoneAround(bone, axis, angle);
+  } else if (minus < before) {
+    /* already at minus */
+  } else if (plus <= minus) {
+    curlBoneAround(bone, axis, angle);
+    curlBoneAround(bone, axis, angle);
+  }
+}
+
+function worldAxis(bone, local) {
+  const axis = local.clone();
+  const quat = bone.getWorldQuaternion(new THREE.Quaternion());
+  return axis.applyQuaternion(quat).normalize();
+}
+
+function fingerFlexAxis(prox, tip, palmNormal) {
+  if (!prox || !tip) return null;
+  const dir = tip.getWorldPosition(new THREE.Vector3()).sub(prox.getWorldPosition(new THREE.Vector3()));
+  if (dir.lengthSq() < 1e-8) return null;
+  const axis = dir.normalize().cross(palmNormal);
+  if (axis.lengthSq() < 1e-8) return null;
+  return axis.normalize();
+}
+
+function poseHands(view, grip) {
+  for (const side of ["L", "R"]) {
+    const hold = grip === "both" || grip === side;
+    const hand = view.bones[`hand_${side}`];
+    if (!hand) continue;
+    hand.updateWorldMatrix(true, true);
+    const palm = hand.getWorldPosition(new THREE.Vector3());
+    const across = worldAxis(hand, new THREE.Vector3(1, 0, 0));
+    const probeBone = view.bones[`index_01_${side}`];
+    const probeTip = view.bones[`index_03_${side}`] || probeBone;
+    let sign = 1;
+    if (probeBone && probeTip) {
+      const before = tipDistance(probeTip, palm);
+      curlBoneAround(probeBone, across, 0.7);
+      const plus = tipDistance(probeTip, palm);
+      curlBoneAround(probeBone, across, -1.4);
+      const minus = tipDistance(probeTip, palm);
+      curlBoneAround(probeBone, across, 0.7);
+      sign = plus <= minus ? 1 : -1;
+    }
+    for (const finger of FINGER_CHAIN) {
+      const prox = view.bones[`${finger}_01_${side}`];
+      const mid = view.bones[`${finger}_02_${side}`];
+      const dist = view.bones[`${finger}_03_${side}`];
+      if (hold) {
+        curlBoneAround(prox, across, 1.75 * sign);
+        curlBoneAround(mid, across, 1.85 * sign);
+        curlBoneAround(dist, across, 1.25 * sign);
+      } else {
+        curlBoneAround(prox, across, 0.16 * sign);
+        curlBoneAround(mid, across, 0.1 * sign);
+      }
+    }
+    if (hold) {
+      curlBoneAround(view.bones[`thumb_01_${side}`], across, 0.8 * sign);
+      curlBoneAround(view.bones[`thumb_02_${side}`], across, 0.75 * sign);
+      curlBoneAround(view.bones[`thumb_03_${side}`], across, 0.45 * sign);
+    }
+  }
+}
+
+function footContactY(view, side) {
+  const foot = view.bones[`foot_${side}`];
+  const toe = view.bones[`toe_${side}`];
+  if (!foot) return null;
+  const heel = foot.getWorldPosition(new THREE.Vector3());
+  const tip = toe ? toe.getWorldPosition(new THREE.Vector3()) : heel;
+  return Math.min(heel.y, tip.y);
+}
+
+function flattenFoot(view, side) {
+  const foot = view.bones[`foot_${side}`];
+  const toe = view.bones[`toe_${side}`];
+  if (!foot || !toe) return;
+  foot.updateWorldMatrix(true, true);
+  const heel = foot.getWorldPosition(new THREE.Vector3());
+  const tip = toe.getWorldPosition(new THREE.Vector3());
+  const flat = new THREE.Vector3(tip.x, heel.y, tip.z);
+  if (flat.distanceToSquared(heel) < 1e-8) flat.x += 0.04;
+  aimBone(foot, toe, flat);
+  const toeRest = restOf(view, toe);
+  if (toeRest) {
+    toe.quaternion.copy(toeRest.quaternion);
+    toe.updateWorldMatrix(false, true);
+  }
+  const quat = foot.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const local = new THREE.Vector3(0, 0, 1).applyQuaternion(quat).normalize();
+  foot.rotateOnAxis(local, -0.55);
+  foot.updateWorldMatrix(false, true);
+}
+
+function plantedSides(view, exerciseId) {
+  if (exerciseId !== "march") return ["L", "R"];
+  const left = view.bones.foot_L.getWorldPosition(new THREE.Vector3());
+  const right = view.bones.foot_R.getWorldPosition(new THREE.Vector3());
+  if (Math.abs(left.y - right.y) < 0.035) return ["L", "R"];
+  return left.y < right.y ? ["L"] : ["R"];
+}
+
+function flattenPlantedFeet(view, exerciseId, plantFeet) {
+  if (!plantFeet) return;
+  for (const side of plantedSides(view, exerciseId)) flattenFoot(view, side);
+}
+
+function anchorFeetToFloor(view, options) {
+  if (!options.plantFeet || !view.bones.foot_L || !view.bones.foot_R) return;
+  view.root.updateWorldMatrix(true, true);
+  const height = Math.max(1, view.canvas.clientHeight || 1);
+  const sides = plantedSides(view, options.exerciseId);
+  let lowest = Infinity;
+  for (const side of sides) {
+    const y = footContactY(view, side);
+    if (y != null) lowest = Math.min(lowest, y);
+  }
+  if (!Number.isFinite(lowest)) return;
+  if (options.mode === "live") {
+    const other = sides.length === 1 ? (sides[0] === "L" ? "R" : "L") : null;
+    if (!other) {
+      const left = footContactY(view, "L");
+      const right = footContactY(view, "R");
+      if (left != null && right != null && Math.abs(left - right) > 0.004) {
+        const floor = Math.min(left, right);
+        view.root.position.y += floor - lowest;
+        view.root.updateWorldMatrix(true, true);
+      }
+    }
+    return;
+  }
+  const floorY = -height * 0.37;
+  view.root.position.y += floorY - lowest;
+  view.root.updateWorldMatrix(true, true);
+}
+
+function stabilizeDemoFeet(landmarks, exerciseId, plantFeet) {
+  if (!plantFeet || !landmarks || exerciseId === "march" || exerciseId === "plank") return landmarks;
+  const next = landmarks.map((landmark) => (landmark ? { ...landmark } : landmark));
+  const feet = [27, 28, 29, 30, 31, 32].map((index) => next[index]).filter((item) => item && (item.visibility ?? 1) > 0.2);
+  if (feet.length < 2) return next;
+  const floor = Math.max(...feet.map((item) => item.y));
+  for (const index of [27, 28, 29, 30, 31, 32]) {
+    if (!next[index]) continue;
+    next[index] = { ...next[index], y: floor, visibility: Math.max(next[index].visibility ?? 0.8, 0.8) };
+  }
+  return next;
+}
+
 function poseSkeleton(view, targets, fault) {
   const { bones, rest, root } = view;
   applyRest(rest);
@@ -591,10 +780,14 @@ function poseSkeleton(view, targets, fault) {
   if (scaled.rKnee) aimBone(bones.thigh_R, bones.calf_R, scaled.rKnee);
   if (scaled.rAnkle) aimBone(bones.calf_R, bones.foot_R, scaled.rAnkle);
   if (scaled.rFoot) aimBone(bones.foot_R, bones.toe_R, scaled.rFoot);
+  flattenPlantedFeet(view, scaled.exerciseId, scaled.plantFeet);
+  poseHands(view, scaled.grip || "open");
 
   correctFacing(view, scaled);
   root.updateWorldMatrix(true, true);
   smoothPose(view, scaled.mode === "live" ? 0.38 : 0.55);
+  flattenPlantedFeet(view, scaled.exerciseId, scaled.plantFeet);
+  poseHands(view, scaled.grip || "open");
   view.lastTargets = scaled;
   return true;
 }
@@ -786,19 +979,21 @@ function fitToCanvas(view, landmarks, options) {
   view.halo.scale.set(targetSpan * 3.4, targetSpan * 4.6, 1);
 }
 
-function placeKettlebell(view, exerciseId) {
+function placeKettlebell(view, exerciseId, grip, warmup) {
   const bell = view.kettlebell;
-  const show = BELL_EXERCISES.has(exerciseId);
+  const show = !warmup && BELL_EXERCISES.has(exerciseId);
   bell.visible = show;
   if (!show) return;
   const left = view.bones.hand_L.getWorldPosition(new THREE.Vector3());
   const right = view.bones.hand_R.getWorldPosition(new THREE.Vector3());
-  const mid = left.add(right).multiplyScalar(0.5);
+  const hold = grip === "R" ? right.clone() : grip === "L" ? left.clone() : left.clone().add(right).multiplyScalar(0.5);
   const scale = view.root.scale.x || 1;
-  const target = mid.clone();
-  target.y -= 0.16 * scale;
-  if (!view.bellPos) view.bellPos = target.clone();
-  else view.bellPos.lerp(target, 0.42);
+  const target = hold.clone();
+  target.y -= 0.1 * scale;
+  target.x += 0.01 * scale;
+  view.bellPos = target.clone();
+  view.bellExercise = exerciseId;
+  view.bellExercise = exerciseId;
   bell.position.copy(view.bellPos);
   bell.scale.setScalar(scale);
 }
@@ -941,11 +1136,14 @@ export function createSkeletonView(canvas) {
       return;
     }
     const poseFrame = options.poseFrame;
-    let landmarks = poseFrame && poseFrame.landmarks;
+    let landmarks = poseFrame && poseFrame.landmarks ? completeLowerBody(poseFrame.landmarks) : poseFrame && poseFrame.landmarks;
     let yDown = true;
     if ((!landmarks || !landmarks.length) && poseFrame && poseFrame.demoJoints) {
       landmarks = landmarksFromDemoJoints(poseFrame.demoJoints);
       yDown = true;
+    }
+    if (landmarks && options.mode !== "live") {
+      landmarks = stabilizeDemoFeet(landmarks, options.exerciseId, options.plantFeet !== false);
     }
     if (!landmarks) {
       view.root.visible = false;
@@ -966,6 +1164,9 @@ export function createSkeletonView(canvas) {
     });
     view.allowWristFlex = options.mode === "live";
     targets.mode = options.mode;
+    targets.exerciseId = options.exerciseId;
+    targets.grip = options.warmup ? "open" : (options.grip || "both");
+    targets.plantFeet = options.plantFeet !== false && options.exerciseId !== "plank";
     const posed = poseSkeleton(view, targets, options.tone === "bad" ? options.fault : null);
     if (!posed) {
       view.root.visible = false;
@@ -973,8 +1174,10 @@ export function createSkeletonView(canvas) {
       return;
     }
     fitToCanvas(view, landmarks, options);
+    flattenPlantedFeet(view, options.exerciseId, targets.plantFeet);
+    anchorFeetToFloor(view, { ...options, plantFeet: targets.plantFeet });
     applyFormLighting(view, options.tone === "bad" ? "bad" : "good", options.fault);
-    placeKettlebell(view, options.exerciseId);
+    placeKettlebell(view, options.exerciseId, targets.grip, !!options.warmup);
     renderer.render(scene, camera);
   };
 

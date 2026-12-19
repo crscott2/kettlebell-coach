@@ -19,6 +19,7 @@ import {
   createCalibration,
   updateCalibration,
   finishCalibration,
+  completeLowerBody,
   framingParts,
   mergeRemoteList,
   momentumPhase,
@@ -190,6 +191,17 @@ check("hand cooldown", hand.justFired === false && hand.progress === 0);
 hand = handHold(hand, { handRaised: false, inFrame: true, bodyLocked: true }, 4000);
 check("hand resets", hand.since == null);
 check("framing empty", framingParts(null).full === false);
+const kneesOnly = Array.from({ length: 33 }, (_, i) => ({
+  x: 0.5,
+  y: i >= 27 ? 1.18 : i >= 25 ? 0.78 : i >= 23 ? 0.58 : i >= 11 ? 0.32 : 0.16,
+  visibility: i >= 27 ? 0.08 : 0.92,
+}));
+const kneesFrame = framingParts(kneesOnly);
+check("framing ignores missing ankles", kneesFrame.full === true && kneesFrame.knees === true && kneesFrame.ankles === false);
+const filled = completeLowerBody(kneesOnly);
+check("synthesized ankles sit below knees", filled[27].synthesized === true && filled[27].y > kneesOnly[25].y && filled[28].y > kneesOnly[26].y);
+const kneesPose = poseFromLandmarks(kneesOnly);
+check("body lock without ankles", kneesPose.bodyLocked === true && kneesPose.inFrame === true && kneesPose.landmarks[27].synthesized === true);
 const calib = updateCalibration(createCalibration(), { inFrame: false, landmarks: null }, 0);
 check("calib waits for frame", calib.step === "frame");
 const tallPose = {
@@ -315,7 +327,7 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.3.2" && CACHE_NAME === "kb-coach-v7" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
+check("version", VERSION === "1.3.3" && CACHE_NAME === "kb-coach-v8" && html.includes(VERSION) && sw.includes(CACHE_NAME) && !sw.includes("kb-coach-v7") && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !sw.includes("kb-coach-v1"));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
@@ -333,8 +345,10 @@ check("sw assets", [...sw.matchAll(/"\.\/[^"]+"/g)].every((match) => {
   return fs.existsSync(path.join(root, rel));
 }));
 const poseJs = fs.readFileSync(path.join(root, "js/pose.js"), "utf8");
-const startCameraSrc = poseJs.slice(poseJs.indexOf("async function startCamera"), poseJs.indexOf("async function flipCamera"));
-check("camera first", startCameraSrc.indexOf("requestStream") < startCameraSrc.indexOf("loadLandmarker") && poseJs.includes("getUserMedia") && poseJs.includes("facingMode") && poseJs.includes("vision_bundle.mjs") && poseJs.includes('delegate: "CPU"'));
+const startCameraSrc = poseJs.slice(poseJs.indexOf("function startCamera"), poseJs.indexOf("function setFacing"));
+check("camera first", startCameraSrc.indexOf("requestStream") < startCameraSrc.indexOf("loadLandmarker") && poseJs.includes("getUserMedia") && poseJs.includes("facingMode") && poseJs.includes("enumerateDevices") && poseJs.includes("ultra") && poseJs.includes("vision_bundle.mjs") && poseJs.includes('delegate: "CPU"'));
+check("camera switcher", mainJs.includes("Back (Wide)") && mainJs.includes("chooseCameraFacing") && mainJs.includes("Back · Wide") && css.includes(".cam-switch") && css.includes("scaleX(-1)") && css.includes(".cam.is-rear"));
+check("close framing copy", mainJs.includes("4–6 ft") && mainJs.includes("head to knees") && !mainJs.includes("Head, hips, and ankles all need to be visible."));
 check("no silent demo", !mainJs.includes('session.input = "demo";\n    showToast') && mainJs.includes("Try Demo Mode") && mainJs.includes("Enable Camera to Track Your Form"));
 check("honest status", mainJs.includes("Camera live · Step into view") && mainJs.includes("Body locked") && mainJs.includes("Loading tracker…") && mainJs.includes("Demo mode") && mainJs.includes("Body locked — raise a hand to start"));
 check("hands free", mainJs.includes("Raise a hand to continue") && mainJs.includes("Skip calibration") && mainJs.includes("Calibrated!"));
@@ -348,6 +362,7 @@ check("skeleton asset", fs.existsSync(path.join(root, "js/skeleton.js")) && skel
 check("three vendor", ["vendor/three.module.js", "vendor/three.core.js", "vendor/addons/loaders/GLTFLoader.js", "vendor/addons/utils/BufferGeometryUtils.js", "vendor/addons/utils/SkeletonUtils.js"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./vendor/three.module.js") && sw.includes("./assets/models/ivory-skeleton.glb"));
 check("skeleton glb", fs.existsSync(glbPath) && fs.statSync(glbPath).size > 200000 && fs.statSync(glbPath).size < 4 * 1024 * 1024);
 check("world landmarks", poseJs.includes("worldLandmarks") && mainJs.includes("createSkeletonView"));
+check("planted feet and grip", skeletonJs.includes("flattenPlantedFeet") && skeletonJs.includes("poseHands") && skeletonJs.includes("anchorFeetToFloor") && skeletonJs.includes("thumb_01_") && mainJs.includes("skeletonGrip"));
 
 console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
 process.exit(failed ? 1 : 0);
