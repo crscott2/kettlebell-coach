@@ -25,8 +25,17 @@ export const EXERCISES = {
     timed: false,
     checks: hingeChecks,
     guide: {
-      a: { kicker: "1. HINGE", tag: "Hips back", image: "hinge" },
-      b: { kicker: "2. LOCKOUT", tag: "Stand tall", image: "lock" },
+      a: { kicker: "1. HINGE", tag: "Push hips back, chest up", image: "hinge" },
+      b: { kicker: "2. STAND", tag: "Stand tall, squeeze glutes", image: "lock" },
+    },
+    tutorial: {
+      camera: "Stand sideways to the camera, full body in frame.",
+      steps: [
+        "Setup: Bell between your feet. Soft knees, then push your hips back until you can grab the handle with a flat back.",
+        "Move: Push the floor away and stand up. Keep the bell close to your legs the whole way.",
+        "Finish: Stand tall with ribs down, then hinge the bell back to the floor.",
+      ],
+      watch: "Don't round your back or squat the weight up. Hips go back first, then you stand.",
     },
     cues: {
       good: "Neutral spine & strong hinge — drive hips",
@@ -54,8 +63,17 @@ export const EXERCISES = {
       { id: "knees", label: "Knee tracking" },
     ],
     guide: {
-      a: { kicker: "1. SIT", tag: "Depth", image: "hinge" },
-      b: { kicker: "2. STAND", tag: "Tall chest", image: "lock" },
+      a: { kicker: "1. SIT", tag: "Sit between your heels", image: "hinge" },
+      b: { kicker: "2. STAND", tag: "Stand tall, chest up", image: "lock" },
+    },
+    tutorial: {
+      camera: "Stand sideways to the camera, full body in frame.",
+      steps: [
+        "Setup: Hold the bell at your chest. Feet about shoulder-width, toes slightly out.",
+        "Move: Sit down between your heels. Knees track over your toes and your chest stays tall.",
+        "Finish: Drive through your whole foot and stand all the way up.",
+      ],
+      watch: "Don't let your knees cave in or your chest collapse at the bottom.",
     },
     cues: {
       good: "Chest tall, knees out — own the bottom",
@@ -83,8 +101,17 @@ export const EXERCISES = {
       { id: "lockout", label: "Long arm" },
     ],
     guide: {
-      a: { kicker: "1. HINGE", tag: "Flat back", image: "hinge" },
-      b: { kicker: "2. PULL", tag: "To the hip", image: "lock" },
+      a: { kicker: "1. HINGE", tag: "Flat back, arm hangs long", image: "hinge" },
+      b: { kicker: "2. PULL", tag: "Pull the bell to your hip", image: "lock" },
+    },
+    tutorial: {
+      camera: "Stand sideways to the camera, full body in frame.",
+      steps: [
+        "Setup: Hinge with a flat back. Rest your free hand on a bench or thigh. Let the bell hang long.",
+        "Move: Pull the bell to your hip. Keep that arm close to your side.",
+        "Finish: Lower the bell with a long arm. Keep your hips square.",
+      ],
+      watch: "Don't yank with a rounded back or shrug the shoulder to finish the pull.",
     },
     cues: {
       good: "Braced hinge — pull the bell to the hip",
@@ -108,8 +135,17 @@ export const EXERCISES = {
     timed: false,
     checks: hingeChecks,
     guide: {
-      a: { kicker: "1. HINGE", tag: "Hips back", image: "hinge" },
-      b: { kicker: "2. LOCKOUT", tag: "Float to chest", image: "lock" },
+      a: { kicker: "1. HIKE", tag: "Hike the bell back, hips back", image: "hinge" },
+      b: { kicker: "2. FLOAT", tag: "Snap hips, bell floats up", image: "lock" },
+    },
+    tutorial: {
+      camera: "Stand sideways to the camera, full body in frame.",
+      steps: [
+        "Setup: Hike the bell back between your legs like a football snap. Soft knees, flat back, chest proud.",
+        "Move: Snap your hips forward hard. Let the bell float up to about chest height — your arms are just ropes.",
+        "Finish: Stand tall and squeeze your glutes, then let the bell fall and hinge again.",
+      ],
+      watch: "Don't squat down or lift the bell with your arms — snap your hips forward to float it up.",
     },
     cues: {
       good: "Neutral spine & strong hinge — drive hips",
@@ -137,8 +173,17 @@ export const EXERCISES = {
       { id: "lockout", label: "Tall stance" },
     ],
     guide: {
-      a: { kicker: "1. TALL", tag: "Don't lean", image: "lock" },
-      b: { kicker: "2. MARCH", tag: "Quiet trunk", image: "hinge" },
+      a: { kicker: "1. TALL", tag: "Stand tall, don't lean", image: "lock" },
+      b: { kicker: "2. MARCH", tag: "Short steps, quiet trunk", image: "hinge" },
+    },
+    tutorial: {
+      camera: "Stand sideways to the camera, full body in frame.",
+      steps: [
+        "Setup: Hold the bell at your side like a suitcase. Stand tall with ribs down.",
+        "Move: March in place with short steps. Keep both shoulders level.",
+        "Finish: Stay tall until the timer ends, then switch the bell to the other hand.",
+      ],
+      watch: "Don't lean away from the bell. Your trunk stays quiet while your legs move.",
     },
     cues: {
       good: "Stay tall — the bell doesn't get to lean you",
@@ -166,8 +211,17 @@ export const EXERCISES = {
       { id: "lockout", label: "Long arm" },
     ],
     guide: {
-      a: { kicker: "1. HINGE", tag: "Hips back", image: "hinge" },
-      b: { kicker: "2. ROW", tag: "To the hip", image: "lock" },
+      a: { kicker: "1. HINGE", tag: "Hips back, flat back", image: "hinge" },
+      b: { kicker: "2. ROW", tag: "Row one bell to the hip", image: "lock" },
+    },
+    tutorial: {
+      camera: "Stand sideways to the camera, full body in frame.",
+      steps: [
+        "Setup: Two bells on the floor. Push your hips back, keep a flat back, and let both arms hang.",
+        "Move: Row one bell to your hip while the other bell stays on the floor.",
+        "Finish: Set that bell down with a long arm, then row the other side.",
+      ],
+      watch: "Don't twist or round your back to lift the bell.",
     },
     cues: {
       good: "Flat back — row to the hip, not the ego",
@@ -195,8 +249,17 @@ export const EXERCISES = {
       { id: "lockout", label: "Tall stance" },
     ],
     guide: {
-      a: { kicker: "1. TALL", tag: "Ribs down", image: "lock" },
-      b: { kicker: "2. CIRCLE", tag: "Around the head", image: "hinge" },
+      a: { kicker: "1. TALL", tag: "Stand tall, ribs down", image: "lock" },
+      b: { kicker: "2. CIRCLE", tag: "Circle the bell around your head", image: "hinge" },
+    },
+    tutorial: {
+      camera: "Stand sideways to the camera, full body in frame.",
+      steps: [
+        "Setup: Hold the bell upside down at your chest. Stand tall with ribs down.",
+        "Move: Circle the bell slowly around your head, keeping it close to your skull.",
+        "Finish: Bring the bell back to your chest and stay tall. Switch direction on the next set.",
+      ],
+      watch: "Don't lean or flare your ribs to help the bell around.",
     },
     cues: {
       good: "Ribs down — the bell circles, you don't",
@@ -224,8 +287,17 @@ export const EXERCISES = {
       { id: "level", label: "Quiet hips" },
     ],
     guide: {
-      a: { kicker: "1. PLANK", tag: "Long line", image: "hinge" },
-      b: { kicker: "2. PULL", tag: "Hips quiet", image: "lock" },
+      a: { kicker: "1. PLANK", tag: "Body in one long line", image: "hinge" },
+      b: { kicker: "2. PULL", tag: "Pull through, hips quiet", image: "lock" },
+    },
+    tutorial: {
+      camera: "Set the phone so your whole plank fits in frame, side view.",
+      steps: [
+        "Setup: High plank, hands under shoulders, body in one long line from head to heels.",
+        "Move: Reach under and pull the bell through to the other side.",
+        "Finish: Reset the plank. Keep your hips quiet — no rocking.",
+      ],
+      watch: "Don't pike your hips up or let them sag while you pull the bell through.",
     },
     cues: {
       good: "Long line — pull through without rocking",
@@ -261,6 +333,24 @@ export const WARMUP = [
     image: "hinge",
   },
 ];
+
+export const WARMUP_GUIDE = {
+  a: { kicker: "1. HINGE", tag: "Hips back, chest proud", image: "hinge" },
+  b: { kicker: "2. STAND", tag: "Stand tall and easy", image: "lock" },
+};
+
+export const WARMUP_TUTORIAL = {
+  name: "Warm-up",
+  pattern: "hinge",
+  exerciseId: "deadlift",
+  camera: "Stand sideways to the camera, full body in frame.",
+  steps: [
+    "Hip hinges: Soft knees, push your hips back like closing a car door with your butt, chest stays proud.",
+    "Shoulder openers: Ribs heavy, arms wide, slow circles. Don't shrug.",
+    "Hamstring sweeps: Long spine. Hands sweep down your legs and back up.",
+  ],
+  watch: "Don't rush or bounce. If anything pinches, make the move smaller.",
+};
 
 export const DAYS = [
   {

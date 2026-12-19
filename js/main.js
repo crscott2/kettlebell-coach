@@ -33,7 +33,7 @@ import {
   checkLabel,
   POSE_EDGES,
 } from "./engine.js";
-import { DAYS, WARMUP, dayPlan, expressPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc } from "./program.js";
+import { DAYS, WARMUP, WARMUP_GUIDE, WARMUP_TUTORIAL, dayPlan, expressPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
 import { checkRepo, syncWorkout } from "./sync.js";
@@ -76,7 +76,11 @@ let summary = null;
 let modalOpen = false;
 let liveRefs = {};
 let frameRefs = {};
+let guideRefs = {};
+let guideOpen = false;
+let guideRaf = 0;
 let booting = false;
+const GUIDE_REP_MS = 4200;
 audio.setMode(state.settings.audioMode);
 
 function el(tag, props = {}, kids) {
@@ -299,6 +303,7 @@ function render() {
   else if (view === "framing") root.replaceChildren(renderFraming());
   else if (view === "summary") root.replaceChildren(renderSummary());
   if (modalOpen) root.append(renderSettings());
+  if (guideOpen) root.append(renderGuide());
   if (view === "live" && session) paint(session.lastPose || demoPose(0, { pattern: current().pattern, exerciseId: current().id, form: session.formMode }));
   barPositions();
 }
@@ -475,6 +480,7 @@ async function start(kind, forceDemo) {
     setReps: 0,
     setClean: 0,
     banterPlayed: false,
+    guideOpen: false,
     id: newId(),
     saved: false,
     input: state.settings.demo || forceDemo ? "demo" : "camera",
@@ -703,7 +709,7 @@ function onHand() {
 }
 
 function held() {
-  return session.pausedManual || session.frame.paused || session.frozen;
+  return session.pausedManual || session.frame.paused || session.frozen || session.guideOpen || guideOpen;
 }
 
 function syncForm(poseFrame) {
@@ -745,7 +751,7 @@ function onFrame(poseFrame, now) {
     const dt = session.lastFrame ? Math.min(80, now - session.lastFrame) : 0;
     session.lastFrame = now;
     session.frame = framePause(session.frame, poseFrame.inFrame, now);
-    const paused = session.pausedManual || session.frame.paused;
+    const paused = session.pausedManual || session.frame.paused || session.guideOpen || guideOpen;
     if (!paused && (session.phase === "gate" || session.phase === "ready" || session.phase === "rest")) {
       session.hand = handHold(session.hand, poseFrame, now, 800);
       if (session.hand.justFired) {
@@ -875,8 +881,10 @@ function renderLive() {
     veilTitle: el("h2", { class: "veil-title", text: "Raise a hand to start" }),
     veilCopy: el("p", { class: "veil-copy", text: "Or tap the button. A raised hand never means thumbs-up." }),
     pauseVeil: el("div", { class: "pause-veil is-hidden" }, [
-      el("h2", { text: "Paused — step back in frame" }),
-      el("p", { class: "veil-copy", text: "Timers and rep counting are held. They resume when you're fully back." }),
+      el("div", { class: "pause-card" }, [
+        el("h2", { text: "Paused — step back in frame" }),
+        el("p", { class: "veil-copy", text: "Timers and rep counting are held. They resume when you're fully back." }),
+      ]),
     ]),
     pauseTitle: null,
     guideCards,
@@ -903,12 +911,16 @@ function renderLive() {
   });
   const tap = el("button", { class: "ghost-btn", type: "button", onClick: () => onHand() }, "Tap to start");
   const skip = el("button", { class: "text-btn", type: "button", onClick: () => beginReady() }, "Skip warm-up");
+  const howBtn = el("button", { class: "text-btn how-btn", type: "button", onClick: () => openGuide() }, "How to do it");
   liveRefs.tap = tap;
   liveRefs.skip = skip;
+  liveRefs.howBtn = howBtn;
   liveRefs.veil.append(
-    liveRefs.veilTitle,
-    liveRefs.veilCopy,
-    el("div", { class: "veil-actions" }, [tap, skip]),
+    el("div", { class: "veil-card" }, [
+      liveRefs.veilTitle,
+      liveRefs.veilCopy,
+      el("div", { class: "veil-actions" }, [tap, skip, howBtn]),
+    ]),
   );
   liveRefs.practice.append(
     el("button", { class: "ghost-btn", type: "button", onClick: () => setPracticeForm("good") }, "Good form"),
@@ -961,7 +973,10 @@ function renderLive() {
       stage,
       el("aside", { class: "rail" }, [
         el("section", { class: "card rail-card" }, [
-          el("p", { class: "guide-kicker", text: "Exercise guide" }),
+          el("div", { class: "guide-head" }, [
+            el("p", { class: "guide-kicker", text: "Exercise guide" }),
+            el("button", { class: "text-btn how-link", type: "button", onClick: () => openGuide() }, "How to do it"),
+          ]),
           el("div", { class: "guide-row" }, [guideCards[0], el("div", { class: "guide-arrow", text: "→" }), guideCards[1]]),
         ]),
         el("section", { class: "card rail-card checks" }, [
@@ -1105,8 +1120,9 @@ function paint(poseFrame) {
     liveRefs.pauseTitle.textContent = "Paused";
     liveRefs.pauseVeil.querySelector("p").textContent = "Tap Resume when you want the clock to move again.";
   }
+  liveRefs.stage.classList.toggle("has-overlay", showVeil || framePaused || manual);
 
-  const guide = exercise.guide;
+  const guide = warmup ? WARMUP_GUIDE : exercise.guide;
   const active = (poseFrame && (poseFrame.phaseHint ?? 1) < 0.45) ? "a" : "b";
   liveRefs.guideCards.forEach((card) => {
     const key = card.getAttribute("data-guide");
@@ -1405,6 +1421,125 @@ function paintFraming(poseFrame) {
   frameRefs.status.textContent = poseFrame && poseFrame.inFrame ? "Full body locked" : "Step back so your whole body fits";
 }
 
+function currentTutorial() {
+  if (!session || session.phase === "gate" || session.phase === "warmup") return WARMUP_TUTORIAL;
+  const exercise = current();
+  const tutorial = exercise.tutorial || {};
+  return {
+    name: exercise.name,
+    pattern: exercise.pattern,
+    exerciseId: exercise.id,
+    camera: tutorial.camera || "Stand sideways to the camera, full body in frame.",
+    steps: tutorial.steps || [exercise.detail, exercise.cues.good, exercise.cues.lockout],
+    watch: tutorial.watch || exercise.cues.spine,
+  };
+}
+
+function paintGuideFigure(poseFrame) {
+  if (!guideRefs.jointDots || !poseFrame || !poseFrame.demoJoints) return;
+  const points = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
+  const at = (landmark) => points[DEMO_JOINTS.indexOf(landmark)];
+  guideRefs.jointDots.forEach((dot, index) => {
+    const point = points[index];
+    dot.setAttribute("cx", point[0].toFixed(2));
+    dot.setAttribute("cy", point[1].toFixed(2));
+  });
+  guideRefs.jointLines.forEach((line, index) => {
+    const [from, to] = DEMO_EDGES[index];
+    const a = at(from);
+    const b = at(to);
+    line.setAttribute("x1", a[0].toFixed(2));
+    line.setAttribute("y1", a[1].toFixed(2));
+    line.setAttribute("x2", b[0].toFixed(2));
+    line.setAttribute("y2", b[1].toFixed(2));
+  });
+}
+
+function stopGuideAnim() {
+  if (guideRaf) cancelAnimationFrame(guideRaf);
+  guideRaf = 0;
+}
+
+function startGuideAnim() {
+  stopGuideAnim();
+  const started = performance.now();
+  const tick = (now) => {
+    if (!guideOpen || !guideRefs.step) return;
+    const t = now - started;
+    const spec = currentTutorial();
+    const poseFrame = demoPose(t, {
+      pattern: spec.pattern,
+      exerciseId: spec.exerciseId,
+      form: "good",
+      repMs: GUIDE_REP_MS,
+    });
+    paintGuideFigure(poseFrame);
+    const u = (((t % GUIDE_REP_MS) + GUIDE_REP_MS) % GUIDE_REP_MS) / GUIDE_REP_MS;
+    const step = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+    guideRefs.step.textContent = `Step ${step + 1}`;
+    guideRefs.steps.forEach((item, index) => item.classList.toggle("is-on", index === step));
+    guideRaf = requestAnimationFrame(tick);
+  };
+  guideRaf = requestAnimationFrame(tick);
+}
+
+function renderGuide() {
+  const spec = currentTutorial();
+  const jointLines = DEMO_EDGES.map(() => el("line", { "stroke-width": "1.8", "stroke-linecap": "round", stroke: "#d7fff1" }));
+  const jointDots = DEMO_JOINTS.map(() => el("circle", { r: "1.35", fill: "#f4f7fb" }));
+  const steps = spec.steps.map((text, index) => el("li", {}, [
+    el("b", { text: String(index + 1) }),
+    el("span", { text }),
+  ]));
+  guideRefs = {
+    jointLines,
+    jointDots,
+    step: el("div", { class: "guide-step", text: "Step 1" }),
+    steps,
+  };
+  const sheet = el("div", { class: "card guide-sheet", role: "dialog", "aria-modal": "true", "aria-label": "How to do it" }, [
+    el("div", { class: "guide-demo" }, [
+      el("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" }, [...jointLines, ...jointDots]),
+      guideRefs.step,
+    ]),
+    el("div", { class: "guide-copy" }, [
+      el("p", { class: "guide-kicker", text: "How to do it" }),
+      el("h2", { text: spec.name }),
+      el("p", { class: "guide-camera", text: spec.camera }),
+      el("ol", { class: "guide-steps" }, steps),
+      el("p", { class: "guide-watch", text: `Watch out for: ${spec.watch}` }),
+      el("button", { class: "guide-gotit", type: "button", onClick: closeGuide }, "Got it"),
+    ]),
+  ]);
+  const scrim = el("div", {
+    class: "guide-modal",
+    onClick: (event) => { if (event.target === scrim) closeGuide(); },
+  }, [sheet]);
+  queueMicrotask(() => startGuideAnim());
+  return scrim;
+}
+
+function openGuide() {
+  if (!session || view !== "live") return;
+  guideOpen = true;
+  session.guideOpen = true;
+  const existing = root.querySelector(".guide-modal");
+  if (existing) existing.remove();
+  root.append(renderGuide());
+  paint(session.lastPose);
+}
+
+function closeGuide() {
+  if (!guideOpen) return;
+  guideOpen = false;
+  if (session) session.guideOpen = false;
+  stopGuideAnim();
+  const existing = root.querySelector(".guide-modal");
+  if (existing) existing.remove();
+  guideRefs = {};
+  if (session) paint(session.lastPose);
+}
+
 function openSettings() {
   modalOpen = true;
   const existing = root.querySelector(".modal");
@@ -1627,7 +1762,9 @@ document.addEventListener("visibilitychange", () => {
 });
 document.addEventListener("pointerdown", () => audio.unlock(), { once: true });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeSettings();
+  if (event.key !== "Escape") return;
+  if (guideOpen) closeGuide();
+  else closeSettings();
 });
 
 window.__kb = {
@@ -1643,6 +1780,8 @@ window.__kb = {
   skipWarmup() {
     if (session) beginReady();
   },
+  openGuide,
+  closeGuide,
   prime(options = {}) {
     if (!session) return;
     const index = session.plan.exercises.findIndex((item) => item.id === (options.exerciseId || "swing"));
