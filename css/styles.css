@@ -1186,6 +1186,25 @@ body[data-view="home"] .shell {
   white-space: nowrap;
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
 }
+.guide-progress {
+  position: absolute;
+  z-index: 3;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.guide-progress-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: #FFD600;
+  box-shadow: 0 0 8px rgba(255, 214, 0, 0.55);
+}
 .guide-copy {
   min-height: 0;
   display: flex;
@@ -1972,15 +1991,17 @@ body[data-view="live"] .shell { height: 100%; }
   .guide-title-row .stance-pill { font-size: 11px; padding: 3px 8px; }
   .guide-framing { font-size: 11px; }
   .guide-steps {
-    gap: 3px;
-    flex: 0 1 auto;
-    overflow: visible;
+    gap: 2px;
+    flex: 1 1 auto;
+    overflow: hidden;
   }
-  .guide-steps li { font-size: 11px; line-height: 1.22; }
-  .guide-watch { padding: 4px 7px; font-size: 10px; line-height: 1.25; }
-  .guide-hand { font-size: 11px; }
-  .guide-gotit { height: 32px; font-size: 14px; }
+  .guide-steps li { font-size: 10.5px; line-height: 1.18; grid-template-columns: 18px minmax(0, 1fr); gap: 6px; }
+  .guide-steps b { width: 18px; height: 18px; font-size: 10px; }
+  .guide-watch { padding: 3px 6px; font-size: 10px; line-height: 1.2; }
+  .guide-hand { display: none; }
+  .guide-gotit { height: 30px; font-size: 13px; }
   .guide-step { top: 6px; font-size: 11px; padding: 4px 8px; }
+  .guide-progress { left: 8px; right: 8px; bottom: 7px; height: 2px; }
 }
 
 @media (orientation: portrait) {
