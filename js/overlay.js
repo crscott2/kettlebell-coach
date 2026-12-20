@@ -101,6 +101,11 @@ export function drawPoseOverlay(canvas, options = {}) {
   const farJoints = cameraAngle === "side" && nearSide
     ? new Set(nearSide === "left" ? [8, 12, 14, 16, 24, 26, 28] : [7, 11, 13, 15, 23, 25, 27])
     : new Set();
+  const calibrating = !!options.calibrating;
+  const pulse = calibrating ? 0.55 + 0.45 * Math.sin((options.now || 0) / 180) : 0;
+  const lockJoints = cameraAngle === "front"
+    ? new Set([0, 11, 12, 23, 24, 25, 26])
+    : new Set(nearSide === "right" ? [0, 12, 24, 26] : [0, 11, 23, 25]);
   const points = [];
 
   const pointAt = (index) => {
@@ -137,13 +142,41 @@ export function drawPoseOverlay(canvas, options = {}) {
     ctx.globalAlpha = 1;
   }
 
+  if (calibrating && cameraAngle === "side") {
+    const chain = nearSide === "right" ? [0, 12, 24, 26] : [0, 11, 23, 25];
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    let started = false;
+    for (const index of chain) {
+      const point = pointAt(index);
+      if (!point) {
+        started = false;
+        continue;
+      }
+      if (!started) {
+        ctx.moveTo(point.x, point.y);
+        started = true;
+      } else {
+        ctx.lineTo(point.x, point.y);
+      }
+    }
+    ctx.strokeStyle = "rgba(16, 185, 129, 0.92)";
+    ctx.lineWidth = 3.2;
+    ctx.shadowColor = "rgba(16, 185, 129, 0.85)";
+    ctx.shadowBlur = 12;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
   ctx.shadowBlur = 0;
   for (const index of OVERLAY_JOINTS) {
     const point = pointAt(index);
     if (!point) continue;
     points.push(point);
-    const radius = index === 0 ? 6.2 : 5.2;
-    const fill = point.bad ? BAD : tone === "good" ? GOOD : NEUTRAL;
+    const locked = calibrating && lockJoints.has(index) && !point.dim;
+    const radius = (index === 0 ? 6.2 : 5.2) + (locked ? 2.4 : 0);
+    const fill = point.bad ? BAD : locked ? "#34D399" : tone === "good" ? GOOD : NEUTRAL;
     ctx.globalAlpha = point.dim ? 0.38 : 1;
     if (point.bad) {
       ctx.beginPath();
@@ -151,20 +184,26 @@ export function drawPoseOverlay(canvas, options = {}) {
       ctx.fillStyle = "rgba(255, 46, 59, 0.22)";
       ctx.fill();
     }
+    if (locked) {
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, radius + 8 + pulse * 3, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(16, 185, 129, ${0.16 + pulse * 0.16})`;
+      ctx.fill();
+    }
     ctx.beginPath();
     ctx.arc(point.x, point.y, radius + 2.4, 0, Math.PI * 2);
-    ctx.fillStyle = point.bad ? "rgba(255, 46, 59, 0.35)" : tone === "good" ? "rgba(16, 185, 129, 0.28)" : "rgba(213, 221, 230, 0.22)";
+    ctx.fillStyle = point.bad ? "rgba(255, 46, 59, 0.35)" : (locked || tone === "good") ? "rgba(16, 185, 129, 0.28)" : "rgba(213, 221, 230, 0.22)";
     ctx.fill();
     ctx.beginPath();
     ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
     ctx.fillStyle = fill;
-    ctx.shadowColor = point.bad ? "rgba(255, 46, 59, 0.95)" : tone === "good" ? "rgba(16, 185, 129, 0.9)" : "rgba(213, 221, 230, 0.55)";
-    ctx.shadowBlur = tone === "idle" && !point.bad ? 6 : 10;
+    ctx.shadowColor = point.bad ? "rgba(255, 46, 59, 0.95)" : (locked || tone === "good") ? "rgba(16, 185, 129, 0.9)" : "rgba(213, 221, 230, 0.55)";
+    ctx.shadowBlur = locked ? 14 : tone === "idle" && !point.bad ? 6 : 10;
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.beginPath();
     ctx.arc(point.x, point.y, Math.max(1.6, radius - 2.6), 0, Math.PI * 2);
-    ctx.fillStyle = point.bad || tone === "good" ? "#F4FFF9" : "#F7FAFC";
+    ctx.fillStyle = point.bad || locked || tone === "good" ? "#F4FFF9" : "#F7FAFC";
     ctx.fill();
     ctx.globalAlpha = 1;
   }
