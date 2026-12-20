@@ -57,6 +57,7 @@ import { buildManifest, validateCatalog } from "./ara-catalog.mjs";
 import { clipFitsExercise, faultClipFilter, faultClipIds, tempoClipFilter, tempoClipIds, tempoFallbackText, clipsAvoidingRecent, createRecentClipRing, clipMentionsFeet, FAULT_COOLDOWN_MS, TEMPO_COOLDOWN_MS } from "../js/audio.js";
 import { demoSequence } from "../js/demo-stage.js";
 import { createLandmarkSmoother } from "../js/pose.js";
+import { syncWorkout, syncWorkouts } from "../js/sync.js";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 let failed = 0;
@@ -421,6 +422,13 @@ const entry = buildEntry({
 check("entry fields", ["date", "program", "duration", "totalReps", "cleanPct", "difficulty", "prs", "weeklyCount"].every((key) => key in entry));
 const merged = mergeRemoteList([{ id: "w_test", totalReps: 1 }], entry);
 check("idempotent sync", merged.ok && merged.list.length === 1 && merged.list[0].totalReps === 40);
+const older = { id: "w_old", date: "2026-12-17", program: "Day B", duration: 900, totalReps: 20, cleanPct: 80, difficulty: "easy", prs: [], weeklyCount: 1 };
+const newer = { ...entry, id: "w_new", totalReps: 44 };
+const batchMerge = mergeRemoteList([older, { id: "w_test", totalReps: 1 }], [entry, newer]);
+check("batch merge order", batchMerge.ok && batchMerge.list.map((item) => item.id).join(",") === "w_old,w_test,w_new" && batchMerge.list[1].totalReps === 40 && batchMerge.list[2].totalReps === 44);
+const batchUpdate = mergeRemoteList(batchMerge.list, [{ ...newer, totalReps: 48 }, { id: "w_third", date: "2026-12-19", program: "Day A", duration: 800, totalReps: 18, cleanPct: 70, difficulty: null, prs: [], weeklyCount: 2 }]);
+check("batch merge update", batchUpdate.ok && batchUpdate.list.length === 4 && batchUpdate.list[2].id === "w_new" && batchUpdate.list[2].totalReps === 48 && batchUpdate.list[3].id === "w_third");
+check("merge rejects object", mergeRemoteList({ id: "nope" }, entry).ok === false);
 check("summary text", formatSummary(entry).includes("Clean: 90%") && !formatSummary(entry).includes("github_pat"));
 
 const ics = buildIcs({ days: ["MO", "WE", "FR"], time: "07:00", now: new Date(2026, 11, 18, 12, 0, 0) });
@@ -489,13 +497,14 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.6.0" && CACHE_NAME === "kb-coach-v24" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
+check("version", VERSION === "1.6.1" && CACHE_NAME === "kb-coach-v25" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v24"') && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
 const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
 check("standalone landscape", manifestJson.display === "standalone" && manifestJson.orientation === "landscape" && String(manifestJson.background_color).toLowerCase() === "#1a1c1e" && String(manifestJson.theme_color).toLowerCase() === "#1a1c1e");
-check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.6.0") && html.includes("assets/favicon-32.png?v=1.6.0") && html.includes("assets/favicon-64.png?v=1.6.0") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
+check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.6.1") && html.includes("assets/favicon-32.png?v=1.6.1") && html.includes("assets/favicon-64.png?v=1.6.1") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
+check("sync now ui", mainJs.includes("Sync Now") && mainJs.includes("syncWorkouts") && mainJs.includes("No local workouts to sync yet.") && mainJs.includes("Already up to date.") && mainJs.includes("Saved on this device. Sync failed:"));
 check("ios headers", html.includes('apple-mobile-web-app-capable" content="yes"') && html.includes('apple-mobile-web-app-status-bar-style" content="black-translucent"') && html.includes("viewport-fit=cover"));
 check("tv bleed", css.includes("#090B0F") && css.includes("100dvh") && css.includes("100vw") && css.includes("safe-area-inset-top") && css.includes("overflow: hidden"));
 check("overlay hud", css.includes(".stage.has-overlay") && css.includes("white-space: nowrap") && css.includes("backdrop-filter: blur(14px)") && css.includes(".cue-banner {\n  display: none;"));
@@ -789,6 +798,71 @@ check("set hud model", sets1.label === "SET 1 OF 3" && sets1.pills.join("|") ===
 check("encouragement spacing", encouragementMoment(5, 10) === "groove" && encouragementMoment(8, 10) === "final" && encouragementMoment(3, 10) == null && encouragementMoment(6, 10) == null);
 check("fault flash copy", faultFlashCopy("spine") === "Flatten back" && faultFlashCopy("level") === "Stay level");
 check("live hud markup", mainJs.includes("rep-segs") && mainJs.includes("set-pills") && mainJs.includes("paintProgressHud") && css.includes(".rep-segs") && css.includes(".set-pills") && css.includes(".hold-ring") && mainJs.includes("doNow.classList.toggle(\"is-hidden\", true)"));
+
+const syncJs = fs.readFileSync(path.join(root, "js/sync.js"), "utf8");
+check("sync token stays in memory", !syncJs.includes("localStorage") && !syncJs.includes("console.") && syncJs.includes("syncWorkouts"));
+
+const creds = { repo: "crscott2/kettlebell-log", token: "a".repeat(24) };
+const originalFetch = globalThis.fetch;
+function jsonResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+{
+  const calls = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), method: opts.method || "GET", body: opts.body || null, auth: opts.headers && opts.headers.Authorization });
+    if ((opts.method || "GET") === "GET") return jsonResponse(404, { message: "Not Found" });
+    return jsonResponse(201, { content: { sha: "newsha" } });
+  };
+  const created = await syncWorkouts([older, entry], creds);
+  const put = calls.find((call) => call.method === "PUT");
+  const putBody = put ? JSON.parse(put.body) : {};
+  const written = putBody.content ? JSON.parse(decodeB64(putBody.content)) : [];
+  check("batch create missing file", created.ok && created.count === 2 && created.unchanged === false && calls.length === 2 && calls[0].method === "GET" && put && !putBody.sha && written.map((item) => item.id).join(",") === "w_old,w_test");
+  check("batch create hides token", calls.every((call) => call.auth === `Bearer ${creds.token}`) && !JSON.stringify(created).includes(creds.token));
+}
+
+{
+  const calls = [];
+  const remote = [older];
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), method: opts.method || "GET", body: opts.body || null });
+    if ((opts.method || "GET") === "GET") {
+      return jsonResponse(200, { sha: "abc123", content: encodeB64(`${JSON.stringify(remote, null, 2)}\n`) });
+    }
+    return jsonResponse(200, { content: { sha: "def456" } });
+  };
+  const mergedRemote = await syncWorkouts([entry, newer], creds);
+  const put = calls.find((call) => call.method === "PUT");
+  const putBody = put ? JSON.parse(put.body) : {};
+  const written = putBody.content ? JSON.parse(decodeB64(putBody.content)) : [];
+  check("batch merge remote", mergedRemote.ok && calls.filter((call) => call.method === "GET").length === 1 && calls.filter((call) => call.method === "PUT").length === 1 && putBody.sha === "abc123" && written.map((item) => item.id).join(",") === "w_old,w_test,w_new");
+}
+
+{
+  const calls = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ method: opts.method || "GET" });
+    if ((opts.method || "GET") === "GET") {
+      return jsonResponse(200, { sha: "abc123", content: encodeB64(`${JSON.stringify([entry], null, 2)}\n`) });
+    }
+    return jsonResponse(200, {});
+  };
+  const unchanged = await syncWorkout(entry, creds);
+  check("single sync unchanged", unchanged.ok && unchanged.unchanged === true && calls.length === 1 && calls[0].method === "GET");
+}
+
+{
+  const bad = await syncWorkouts([entry], { repo: "nope", token: "short" });
+  check("batch rejects bad creds", bad.ok === false && /repo and token/i.test(bad.error));
+}
+
+globalThis.fetch = originalFetch;
 
 console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
 process.exit(failed ? 1 : 0);
