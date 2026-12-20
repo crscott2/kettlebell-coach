@@ -66,7 +66,7 @@ function demoFacingX(landmarks) {
   return dx / weight >= 0 ? 1 : -1;
 }
 
-export function landmarksFromDemoJoints(demoJoints) {
+export function landmarksFromDemoJoints(demoJoints, viewAngle = "side") {
   if (!demoJoints || !demoJoints.length) return null;
   const landmarks = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
   demoJoints.forEach((joint, i) => {
@@ -74,11 +74,18 @@ export function landmarksFromDemoJoints(demoJoints) {
     if (id == null || !joint) return;
     landmarks[id] = { x: joint[0], y: joint[1], z: 0, visibility: 0.99 };
   });
-  const face = demoFacingX(landmarks);
+  const front = viewAngle === "front";
+  const face = front ? 1 : demoFacingX(landmarks);
   const nose = landmarks[0];
   if (vis(nose) > 0.5) {
-    landmarks[2] = { x: nose.x - 0.02 * face, y: nose.y - 0.015, z: 0.01, visibility: 0.9 };
-    landmarks[5] = { x: nose.x + 0.02 * face, y: nose.y - 0.015, z: -0.01, visibility: 0.9 };
+    if (front) {
+      landmarks[2] = { x: nose.x - 0.025, y: nose.y - 0.015, z: 0.02, visibility: 0.9 };
+      landmarks[5] = { x: nose.x + 0.025, y: nose.y - 0.015, z: 0.02, visibility: 0.9 };
+      landmarks[0] = { ...nose, z: 0.04 };
+    } else {
+      landmarks[2] = { x: nose.x - 0.02 * face, y: nose.y - 0.015, z: 0.01, visibility: 0.9 };
+      landmarks[5] = { x: nose.x + 0.02 * face, y: nose.y - 0.015, z: -0.01, visibility: 0.9 };
+    }
   }
   const lWrist = landmarks[15];
   const rWrist = landmarks[16];
@@ -287,6 +294,12 @@ function assignSideDepth(targets, options) {
   const height = options.height || 1;
   targets._height = height;
   const facing = facingFromTargets(targets);
+  if (options.viewAngle === "front") {
+    facing.sideView = false;
+    facing.forward.set(0, 0, 1);
+  } else if (options.viewAngle === "side") {
+    facing.sideView = true;
+  }
   const sideZ = (options.sideZ ?? 0.045) * height;
   const leftSign = facing.sideView ? (facing.forward.x >= 0 ? -1 : 1) : 1;
   const depth = facing.sideView ? sideZ : sideZ * 0.42;
@@ -313,6 +326,8 @@ function assignSideDepth(targets, options) {
   assignZ(targets.rFoot, -leftSign * depth * 0.7);
   if (targets.nose && facing.sideView) {
     targets.nose.z = facing.forward.x * depth * 0.35;
+  } else if (targets.nose && options.viewAngle === "front") {
+    targets.nose.z = depth * 0.9;
   }
   targets.facing = facing;
 }
@@ -1151,7 +1166,7 @@ export function createSkeletonView(canvas) {
     let landmarks = poseFrame && poseFrame.landmarks ? completeLowerBody(poseFrame.landmarks) : poseFrame && poseFrame.landmarks;
     let yDown = true;
     if ((!landmarks || !landmarks.length) && poseFrame && poseFrame.demoJoints) {
-      landmarks = landmarksFromDemoJoints(poseFrame.demoJoints);
+      landmarks = landmarksFromDemoJoints(poseFrame.demoJoints, options.viewAngle);
       yDown = true;
     }
     if (landmarks && options.mode !== "live") {
@@ -1173,6 +1188,7 @@ export function createSkeletonView(canvas) {
       minVis: options.mode === "live" ? 0.3 : 0.15,
       depthScale: options.mode === "live" ? 0.55 : 1,
       sideZ: 0.045,
+      viewAngle: options.viewAngle,
     });
     view.allowWristFlex = options.mode === "live";
     targets.mode = options.mode;
@@ -1184,6 +1200,22 @@ export function createSkeletonView(canvas) {
       view.root.visible = false;
       renderer.render(scene, camera);
       return;
+    }
+    if (options.mode !== "live" && options.viewAngle === "front") {
+      const forward = skeletonForward(view);
+      if (Math.abs(forward.x) > Math.abs(forward.z) + 0.04) {
+        view.root.rotateY(forward.x >= 0 ? -Math.PI / 2 : Math.PI / 2);
+        recenterHips(view);
+      } else if (forward.z < -0.02) {
+        view.root.rotateY(Math.PI);
+        recenterHips(view);
+      }
+    } else if (options.mode !== "live" && options.viewAngle === "side") {
+      const forward = skeletonForward(view);
+      if (Math.abs(forward.z) > Math.abs(forward.x) + 0.04) {
+        view.root.rotateY(forward.z >= 0 ? Math.PI / 2 : -Math.PI / 2);
+        recenterHips(view);
+      }
     }
     fitToCanvas(view, landmarks, options);
     flattenPlantedFeet(view, options.exerciseId, targets.plantFeet);
