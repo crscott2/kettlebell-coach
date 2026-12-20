@@ -2879,6 +2879,25 @@ function renderSettings() {
     ? (autoSyncOn ? "Saved on this device only." : "Saved on this device. Auto-sync is off — tap Sync Now to push.")
     : "Not configured." });
   const autoSyncHelp = el("p", { class: "help", text: autoSyncHelpText() });
+  const autoSyncToggle = el("button", {
+    class: `ghost-btn auto-sync-toggle${autoSyncOn ? " is-on" : ""}`,
+    type: "button",
+    "aria-pressed": autoSyncOn ? "true" : "false",
+    onClick: () => {
+      audio.unlock();
+      state.settings.autoSync = !autoSyncEnabled();
+      persist();
+      const on = autoSyncEnabled();
+      autoSyncToggle.classList.toggle("is-on", on);
+      autoSyncToggle.setAttribute("aria-pressed", on ? "true" : "false");
+      autoSyncToggle.textContent = on ? "Auto-sync workouts: On" : "Auto-sync workouts: Off";
+      autoSyncHelp.textContent = autoSyncHelpText();
+      if (loadGithub().repo) {
+        status.textContent = on ? "Saved on this device only." : "Saved on this device. Auto-sync is off — tap Sync Now to push.";
+      }
+      showToast(on ? "Auto-sync workouts on." : "Auto-sync workouts off.");
+    },
+  }, autoSyncOn ? "Auto-sync workouts: On" : "Auto-sync workouts: Off");
   const dialog = el("div", { class: "card dialog settings-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Settings" }, [
     el("div", { class: "kicker-row settings-head" }, [
       el("h2", { text: "Settings" }),
@@ -3034,19 +3053,7 @@ function renderSettings() {
     ]),
     settingsCard("Private GitHub sync", [
       el("p", { class: "help", text: "Optional. A fine-grained token with Contents on one private repo, stored only in localStorage on this device. It is not in the backup and not written into the app." }),
-      el("button", {
-        class: `ghost-btn auto-sync-toggle${autoSyncOn ? " is-on" : ""}`,
-        type: "button",
-        "aria-pressed": autoSyncOn ? "true" : "false",
-        onClick: () => {
-          audio.unlock();
-          state.settings.autoSync = !autoSyncEnabled();
-          persist();
-          showToast(autoSyncEnabled() ? "Auto-sync workouts on." : "Auto-sync workouts off.");
-          closeSettings();
-          openSettings();
-        },
-      }, autoSyncOn ? "Auto-sync workouts: On" : "Auto-sync workouts: Off"),
+      autoSyncToggle,
       autoSyncHelp,
       el("label", { class: "field" }, ["Repo", repoInput]),
       el("label", { class: "field" }, ["Token", tokenInput]),
