@@ -12,6 +12,37 @@ const VISION_VERSION = "0.10.21";
 const VISION_MODULE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}/vision_bundle.mjs`;
 const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}/wasm`;
 const MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const TRACKER_ATTEMPT_MS = 12000;
+
+function isIOSDevice() {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/iP(hone|ad|od)/.test(ua)) return true;
+  return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+}
+
+function withTimeout(promise, ms, message) {
+  let timer = 0;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(message);
+      error.name = "TimeoutError";
+      reject(error);
+    }, ms);
+  });
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() => clearTimeout(timer));
+}
+
+function shortTrackerError(error) {
+  const text = String((error && error.message) || error || "");
+  if (error && error.name === "TimeoutError") return "Body tracker timed out on this phone.";
+  if (/timed out|timeout/i.test(text)) return "Body tracker timed out on this phone.";
+  if (/Failed to fetch|NetworkError|Load failed|cdn|wasm|module|import/i.test(text)) {
+    return "Body tracker failed to load. Check your connection.";
+  }
+  if (text && text.length <= 90 && /tracker|MediaPipe|GPU|CPU|delegate/i.test(text)) return text;
+  return "Body tracker could not start on this phone.";
+}
 
 function createOneEuro(minCutoff = 1.15, beta = 0.018, dCutoff = 1.0) {
   let xPrev = null;
@@ -91,6 +122,9 @@ export function createPoseController(onFrame, onStatus) {
   let cameraWide = false;
   let cameraLabel = "Back camera";
   let trackerLoading = false;
+  let trackerError = "";
+  let landmarkerPromise = null;
+  let loadGeneration = 0;
   let lastVideoTime = -1;
   let lastLivePose = null;
   let fpsStamp = performance.now();
@@ -112,6 +146,7 @@ export function createPoseController(onFrame, onStatus) {
       streamActive,
       trackerLoading,
       trackerReady: !!landmarker,
+      trackerError,
       facing,
       cameraWide,
       cameraLabel,
@@ -129,39 +164,81 @@ export function createPoseController(onFrame, onStatus) {
     onStatus(status);
   }
 
+  function cancelTrackerLoad() {
+    loadGeneration += 1;
+    landmarkerPromise = null;
+    trackerLoading = false;
+  }
+
+  async function createLandmarker(PoseLandmarker, files, delegate) {
+    return withTimeout(
+      PoseLandmarker.createFromOptions(files, {
+        baseOptions: { modelAssetPath: MODEL, delegate },
+        runningMode: "VIDEO",
+        numPoses: 1,
+      }),
+      TRACKER_ATTEMPT_MS,
+      `Body tracker ${delegate} delegate timed out.`,
+    );
+  }
+
   async function loadLandmarker() {
     if (landmarker) return landmarker;
+    if (landmarkerPromise) return landmarkerPromise;
+    const generation = ++loadGeneration;
     trackerLoading = true;
+    trackerError = "";
     emitStatus();
-    let visionModule;
-    try {
-      visionModule = await import(VISION_MODULE);
-    } catch (error) {
-      trackerLoading = false;
-      emitStatus();
-      const wrapped = new Error("Body tracker failed to load. Check your connection and try again.");
-      wrapped.cause = error;
-      throw wrapped;
-    }
-    const { FilesetResolver, PoseLandmarker } = visionModule;
-    const files = await FilesetResolver.forVisionTasks(WASM);
-    const base = { modelAssetPath: MODEL };
-    try {
-      landmarker = await PoseLandmarker.createFromOptions(files, {
-        baseOptions: { ...base, delegate: "GPU" },
-        runningMode: "VIDEO",
-        numPoses: 1,
-      });
-    } catch {
-      landmarker = await PoseLandmarker.createFromOptions(files, {
-        baseOptions: { ...base, delegate: "CPU" },
-        runningMode: "VIDEO",
-        numPoses: 1,
-      });
-    }
-    trackerLoading = false;
-    emitStatus();
-    return landmarker;
+    landmarkerPromise = (async () => {
+      try {
+        const visionModule = await withTimeout(
+          import(VISION_MODULE),
+          TRACKER_ATTEMPT_MS,
+          "Body tracker download timed out.",
+        );
+        if (generation !== loadGeneration) return landmarker;
+        const { FilesetResolver, PoseLandmarker } = visionModule;
+        const files = await withTimeout(
+          FilesetResolver.forVisionTasks(WASM),
+          TRACKER_ATTEMPT_MS,
+          "Body tracker WASM timed out.",
+        );
+        if (generation !== loadGeneration) return landmarker;
+        const order = isIOSDevice() ? ["CPU", "GPU"] : ["GPU", "CPU"];
+        let lastError = null;
+        for (const delegate of order) {
+          try {
+            const created = await createLandmarker(PoseLandmarker, files, delegate);
+            if (generation !== loadGeneration) {
+              if (created && typeof created.close === "function") {
+                try { created.close(); } catch { /* The cancelled tracker can be discarded. */ }
+              }
+              return landmarker;
+            }
+            landmarker = created;
+            trackerError = "";
+            return landmarker;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        throw lastError || new Error("Body tracker could not start on this phone.");
+      } catch (error) {
+        if (generation === loadGeneration) {
+          landmarkerPromise = null;
+          trackerError = shortTrackerError(error);
+        }
+        const wrapped = new Error(trackerError || shortTrackerError(error));
+        wrapped.cause = error;
+        throw wrapped;
+      } finally {
+        if (generation === loadGeneration) {
+          trackerLoading = false;
+          emitStatus();
+        }
+      }
+    })();
+    return landmarkerPromise;
   }
 
   function gum(constraints) {
@@ -328,7 +405,7 @@ export function createPoseController(onFrame, onStatus) {
       if (ticket !== cameraTicket) return;
       emitStatus();
       await loadLandmarker();
-      if (ticket !== cameraTicket) return;
+      if (ticket !== cameraTicket || usingDemo) return;
       running = true;
       lastNow = 0;
       lastVideoTime = -1;
@@ -379,11 +456,13 @@ export function createPoseController(onFrame, onStatus) {
 
   function startDemo() {
     cameraTicket += 1;
+    cancelTrackerLoad();
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     stopTracks();
     usingDemo = true;
     trackerLoading = false;
+    trackerError = "";
     cameraWide = false;
     video = null;
     running = true;
@@ -391,6 +470,25 @@ export function createPoseController(onFrame, onStatus) {
     demoT = 0;
     emitStatus();
     loop(performance.now());
+  }
+
+  async function retryTracker() {
+    if (usingDemo || !video || !stream) {
+      const error = new Error("Camera is not on.");
+      error.name = "NotReadableError";
+      throw error;
+    }
+    landmarkerPromise = null;
+    trackerError = "";
+    await loadLandmarker();
+    if (usingDemo || !landmarker) return;
+    running = true;
+    lastNow = 0;
+    lastVideoTime = -1;
+    landmarkSmoother.reset();
+    worldSmoother.reset();
+    loop(performance.now());
+    emitStatus();
   }
 
   function stopTracks() {
@@ -409,11 +507,13 @@ export function createPoseController(onFrame, onStatus) {
 
   function stop() {
     cameraTicket += 1;
+    cancelTrackerLoad();
     running = false;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     stopTracks();
     trackerLoading = false;
+    trackerError = "";
     landmarkSmoother.reset();
     worldSmoother.reset();
     emitStatus();
@@ -486,6 +586,8 @@ export function createPoseController(onFrame, onStatus) {
     setOptions,
     startCamera,
     startDemo,
+    retryTracker,
+    cancelTrackerLoad,
     flipCamera,
     setFacing,
     stop,
@@ -517,7 +619,7 @@ export function cameraErrorMessage(error) {
   if (name === "NotReadableError") {
     return "The camera is busy in another app. Close it, then tap Allow Camera.";
   }
-  if (error && /tracker|MediaPipe|wasm|model/i.test(String(error.message || ""))) {
+  if (error && /tracker|MediaPipe|wasm|model|timed out|delegate/i.test(String(error.message || ""))) {
     return error.message;
   }
   return "Camera unavailable. Tap Allow Camera to try again.";
