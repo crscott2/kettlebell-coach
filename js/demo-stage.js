@@ -81,10 +81,10 @@ export const DEMO_SEQUENCES = {
     { file: "swing-mid.webp", title: "Tame & Hinge" },
   ],
   march: [
-    { file: "march-1.webp", title: "Tall Brace" },
-    { file: "march-2.webp", title: "Drive Left Knee" },
-    { file: "march-1.webp", title: "Set Down Level" },
-    { file: "march-mid.webp", title: "Drive Right Knee" },
+    { file: "march-1.webp", title: "Hold the Suitcase" },
+    { file: "march-2.webp", title: "Lift Left Knee" },
+    { file: "march-1.webp", title: "Set It Down Soft" },
+    { file: "march-mid.webp", title: "Lift Right Knee" },
   ],
   gorilla: [
     { file: "gorilla-1.webp", title: "Wide Flat Hinge" },
@@ -393,18 +393,26 @@ function overlayParts(exerciseId, step) {
     case "swing:3":
       return curveArrow("M 76 46 C 68 54, 58 62, 48 66", 46, 68, 2.45);
     case "march:0":
-      return guideLine(33, 27, 67, 27, EMERALD, 1.7);
+      return [
+        ...guideLine(30, 26, 70, 26, EMERALD, 2.5),
+        ...lineArrow(74, 46, 74, 70, YELLOW, 2.4),
+      ];
     case "march:1":
       return [
-        ...guideLine(33, 27, 67, 27, EMERALD, 1.7),
-        ...lineArrow(62, 70, 60, 52),
+        ...guideLine(30, 26, 70, 26, EMERALD, 2.5),
+        ...lineArrow(26, 46, 26, 70, YELLOW, 2.4),
+        ...lineArrow(64, 74, 62, 50, YELLOW, 2.6),
       ];
     case "march:2":
-      return guideLine(33, 27, 67, 27, EMERALD, 1.7);
+      return [
+        ...guideLine(30, 26, 70, 26, EMERALD, 2.5),
+        ...lineArrow(74, 46, 74, 70, YELLOW, 2.4),
+      ];
     case "march:3":
       return [
-        ...guideLine(33, 27, 67, 27, EMERALD, 1.7),
-        ...lineArrow(38, 70, 40, 52),
+        ...guideLine(30, 26, 70, 26, EMERALD, 2.5),
+        ...lineArrow(26, 46, 26, 70, YELLOW, 2.4),
+        ...lineArrow(36, 74, 38, 50, YELLOW, 2.6),
       ];
     case "halo:0":
       return [

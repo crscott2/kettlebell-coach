@@ -14,6 +14,11 @@ import {
   displayRep,
   remainingReps,
   bannerCopy,
+  faultFlashCopy,
+  liveSetIndex,
+  repHudModel,
+  setHudModel,
+  encouragementMoment,
   createRepCounter,
   assessForm,
   demoPose,
@@ -974,6 +979,9 @@ function beginSet() {
     if (session.faultTracker) session.faultTracker.reset();
     if (typeof pose.resetTracking === "function") pose.resetTracking();
   session.momentum = "warm";
+  session.encouragedFor = "";
+  session.encouragedHalf = false;
+  session.encouragedFinal = false;
   session.counter.reset();
   session.tempoCue = null;
   pose.setOptions({ pattern: exercise.pattern, exerciseId: exercise.id, form: session.formMode, frozen: session.frozen });
@@ -1045,7 +1053,7 @@ function onCounted(result) {
   }
   session.bestStreak = Math.max(session.bestStreak, session.liveStreak);
   const shown = Math.min(exercise.reps, displayRep(result));
-  audio.cue("rep", { rep: shown });
+  audio.cue("rep", { rep: shown, exerciseId: exercise.id });
   if (result.tempoCue && (result.tempo === "too_fast" || result.tempo === "too_slow") && !session.primary) {
     session.tempoCue = result.tempo;
     audio.cue("tempo", { tempo: result.tempo, exerciseId: exercise.id });
@@ -1053,9 +1061,11 @@ function onCounted(result) {
     session.tempoCue = null;
   }
   const phase = momentumPhase(shown, exercise.reps);
-  if (phase.id !== session.momentum) {
-    session.momentum = phase.id;
-    if (shown > 0) audio.cue("phase", { phase: phase.id });
+  session.momentum = phase.id;
+  const moment = encouragementMoment(shown, exercise.reps);
+  if (moment && session.encouragedFor !== `${exercise.id}:${session.block}:${moment}`) {
+    session.encouragedFor = `${exercise.id}:${session.block}:${moment}`;
+    audio.cue("phase", { phase: moment });
   }
   if (!exercise.timed && result.reps >= exercise.reps) enterCelebrate();
 }
@@ -1449,6 +1459,16 @@ function onFrame(poseFrame, now) {
           } else if (timedResult.tempo === "good") {
             session.tempoCue = null;
           }
+          const timedTotal = current().seconds * 1000;
+          const timedElapsed = Math.max(0, timedTotal - session.workLeft);
+          if (!session.encouragedHalf && timedElapsed >= timedTotal / 2) {
+            session.encouragedHalf = true;
+            audio.cue("phase", { phase: "groove" });
+          }
+          if (!session.encouragedFinal && session.workLeft <= 2000 && session.workLeft > 0) {
+            session.encouragedFinal = true;
+            audio.cue("phase", { phase: "final" });
+          }
           session.workLeft -= dt;
           if (session.workLeft <= 0) {
             const units = Math.max(1, Math.round(current().seconds / 5));
@@ -1520,8 +1540,12 @@ function renderLive() {
     audio: el("button", { class: "audio-pill", type: "button", text: audioModeLabel() }),
     pause: el("button", { class: "pause-btn", type: "button", text: "Pause" }),
     formDots: el("div", { class: "form-dots", "aria-label": "Form checks" }, [0, 1, 2].map(() => el("i"))),
-    big: el("div", { class: "big-num", text: "00" }),
-    of: el("div", { class: "big-of", text: "/ 10" }),
+    big: el("div", { class: "big-num", text: "0 / 10" }),
+    of: el("div", { class: "big-of", text: "" }),
+    setLabel: el("div", { class: "set-label", text: "SET 1 OF 3" }),
+    setPills: el("div", { class: "set-pills", "aria-label": "Set progress" }),
+    repSegs: el("div", { class: "rep-segs", "aria-label": "Rep progress" }),
+    holdRing: el("div", { class: "hold-ring", "aria-hidden": "true" }, [el("div", { class: "hold-ring-fill" })]),
     pill: el("div", { class: "cue-pill" }, [el("span", { class: "mark" }), el("span", { class: "pill-text" })]),
     veil: el("div", { class: "veil" }),
     veilTitle: el("h2", { class: "veil-title", text: "✋ Raise a hand to continue" }),
@@ -1689,7 +1713,10 @@ function renderLive() {
     liveRefs.camBadge,
     liveRefs.corner,
     liveRefs.formDots,
-    liveRefs.repDock = el("div", { class: "rep-dock" }, [liveRefs.big, liveRefs.of]),
+    liveRefs.repDock = el("div", { class: "rep-dock" }, [
+      el("div", { class: "set-track" }, [liveRefs.setLabel, liveRefs.setPills]),
+      el("div", { class: "rep-track" }, [liveRefs.holdRing, liveRefs.big, liveRefs.repSegs]),
+    ]),
     liveRefs.doNow,
     el("div", { class: "cue-stack" }, [liveRefs.pill]),
     liveRefs.veil,
@@ -1822,30 +1849,17 @@ function paint(poseFrame) {
   const snap = session.counter.snapshot();
   const shown = working ? displayRep(snap) : 0;
   const target = exercise.timed ? exercise.seconds : exercise.reps;
-  if (session.phase === "warmup") {
-    liveRefs.big.textContent = clock(session.warmupLeft);
-    liveRefs.of.textContent = "WARM-UP";
-  } else if (exercise.timed && working) {
-    liveRefs.big.textContent = String(Math.max(0, Math.ceil(session.workLeft / 1000)));
-    liveRefs.of.textContent = "SECONDS";
-  } else {
-    liveRefs.big.textContent = String(Math.min(target, shown)).padStart(2, "0");
-    liveRefs.of.textContent = `/ ${String(target).padStart(2, "0")}`;
-  }
+  paintProgressHud(exercise, snap, working, shown, target);
 
   const fault = working ? session.primary : null;
   const tempo = working && !fault ? (session.tempoCue || ((snap.tempo === "too_fast" || snap.tempo === "too_slow") ? snap.tempo : null)) : null;
-  const cue = working
-    ? (fault
-      ? exercise.cues[fault] || exercise.cues.spine
-      : tempo
-        ? bannerCopy({ tempo, exerciseId: exercise.id })
-        : exercise.cues.good)
-    : (session.phase === "warmup" ? (inFramePreview(poseFrame) ? "Head to knees in view — easy pace" : "Keep head to knees in frame") : exercise.cues.good);
-  liveRefs.pill.querySelector(".pill-text").textContent = cue;
+  const flash = working ? faultFlashCopy(fault, tempo, exercise.id) : "";
+  liveRefs.pill.querySelector(".pill-text").textContent = flash;
   const mark = liveRefs.pill.querySelector(".mark");
   mark.classList.toggle("bad", !!fault);
-  mark.textContent = fault ? "×" : "✓";
+  mark.textContent = fault ? "×" : (tempo ? "!" : "");
+  liveRefs.pill.classList.toggle("is-flash", !!flash);
+  liveRefs.pill.classList.toggle("is-hidden", !flash);
   paintDoNow(exercise, snap, working);
   if (liveRefs.stance) {
     const angle = coachingCameraAngle();
@@ -1949,16 +1963,16 @@ function paint(poseFrame) {
 
   const overlay = showCameraCard || showVeil || framePaused || manual;
   liveRefs.stage.classList.toggle("has-overlay", overlay);
-  liveRefs.stage.classList.toggle("has-check-hud", true);
-  if (liveRefs.checkHud) liveRefs.checkHud.classList.toggle("is-hidden", !!showCameraCard);
+  liveRefs.stage.classList.toggle("has-check-hud", !working && !showCameraCard);
+  if (liveRefs.checkHud) liveRefs.checkHud.classList.toggle("is-hidden", !!showCameraCard || working);
   const expanded = stageExpanded();
   liveRefs.grid.classList.toggle("is-expanded", expanded);
   liveRefs.guideToggle.classList.toggle("is-on", guideOpen);
   liveRefs.guideToggle.classList.remove("is-hidden");
   liveRefs.formDots.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
   if (liveRefs.repDock) liveRefs.repDock.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
-  liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay);
-  if (liveRefs.doNow) liveRefs.doNow.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
+  liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay || !liveRefs.pill.classList.contains("is-flash"));
+  if (liveRefs.doNow) liveRefs.doNow.classList.toggle("is-hidden", true);
   paintVoiceHint();
   startPanelAnim();
   syncVoiceListen();
@@ -2064,6 +2078,42 @@ function sideLabel(exercise) {
   const side = session.block % 2 === 0 ? "Left" : "Right";
   const n = Math.floor(session.block / 2) + 1;
   return `${side} side · ${String(n).padStart(2, "0")} / ${String(exercise.sets).padStart(2, "0")}`;
+}
+
+function paintProgressHud(exercise, snap, working, shown, target) {
+  if (!liveRefs.repDock || !liveRefs.big) return;
+  const warmup = session.phase === "warmup";
+  const timed = warmup || !!(exercise && exercise.timed && working);
+  const secondsTotal = warmup ? WARMUP[session.warmupIndex].seconds : ((exercise && exercise.seconds) || 0);
+  const secondsLeft = warmup ? session.warmupLeft / 1000 : (session.workLeft || 0) / 1000;
+  const reps = repHudModel({
+    shown: warmup ? 0 : shown,
+    target: warmup ? 1 : target,
+    timed,
+    secondsLeft,
+    secondsTotal,
+  });
+  const sets = setHudModel({
+    set: warmup ? 1 : liveSetIndex(exercise, session.block),
+    sets: warmup ? 1 : ((exercise && exercise.sets) || 1),
+  });
+  liveRefs.big.textContent = reps.label;
+  if (liveRefs.of) liveRefs.of.textContent = timed ? "SEC" : "";
+  if (liveRefs.setLabel) liveRefs.setLabel.textContent = warmup ? "WARM-UP" : sets.label;
+  liveRefs.repDock.classList.toggle("is-timed", timed);
+  if (liveRefs.holdRing) liveRefs.holdRing.style.setProperty("--p", String(Math.round((reps.ratio || 0) * 100)));
+  if (liveRefs.repSegs) {
+    liveRefs.repSegs.replaceChildren();
+    if (!timed) {
+      for (const on of reps.segments) liveRefs.repSegs.append(el("i", { class: on ? "is-on" : "" }));
+    }
+  }
+  if (liveRefs.setPills) {
+    liveRefs.setPills.replaceChildren();
+    if (!warmup) {
+      for (const stateName of sets.pills) liveRefs.setPills.append(el("i", { class: `is-${stateName}` }));
+    }
+  }
 }
 
 function liveDoNowCopy(exercise, snap) {
@@ -3162,6 +3212,7 @@ window.__kb = {
     session.peekGuide = false;
     const exercise = current();
     session.counter = createRepCounter(exercise.pattern, exercise.id);
+    session.workLeft = exercise.timed ? exercise.seconds * 1000 : 0;
     session.counter.prime({ reps: options.reps ?? 8, phase: options.phase || "bottom", reachedDepth: options.phase !== "top" });
     const form = options.form || "good";
     session.formMode = form;
@@ -3205,6 +3256,13 @@ window.__kb = {
       rep: (document.querySelector(".big-num") || {}).textContent || "",
       banner: (document.querySelector(".cue-pill") || {}).textContent || "",
       pill: (document.querySelector(".pill-text") || {}).textContent || "",
+      setLabel: (document.querySelector(".set-label") || {}).textContent || "",
+      repSegOn: document.querySelectorAll(".rep-segs i.is-on").length,
+      repSegTotal: document.querySelectorAll(".rep-segs i").length,
+      setPills: [...document.querySelectorAll(".set-pills i")].map((node) => node.className),
+      doNowHidden: !document.querySelector(".do-now") || document.querySelector(".do-now").classList.contains("is-hidden"),
+      checkHudHidden: !document.querySelector(".cam-check-hud") || document.querySelector(".cam-check-hud").classList.contains("is-hidden"),
+      cueHidden: !document.querySelector(".cue-stack") || document.querySelector(".cue-stack").classList.contains("is-hidden"),
       status: (document.querySelector(".status-label") || {}).textContent || "",
       expanded: !!(document.querySelector(".live-grid") && document.querySelector(".live-grid").classList.contains("is-expanded")),
       overlay: pause ? pause.textContent : "",

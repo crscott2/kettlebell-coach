@@ -4,6 +4,7 @@
  */
 
 export const OVERLAY_JOINTS = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+export const LIVE_OVERLAY_CLEAN = true;
 
 export const OVERLAY_EDGES = [
   [7, 0], [0, 8], [7, 8],

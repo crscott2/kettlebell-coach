@@ -12,6 +12,49 @@ import { createBagStore } from "./engine.js";
 
 const BAG_KEY = "kb-coach-audio-bags-v1";
 const SHORT_OK = new Set(["rep_counts", "form_corrections", "prompts", "rest_finish", "warmup", "milestones", "tempo"]);
+export const RECENT_CLIP_LIMIT = 12;
+export const FAULT_COOLDOWN_MS = 9500;
+export const TEMPO_COOLDOWN_MS = 10000;
+
+export function clipMentionsFeet(item) {
+  const hay = `${item && item.id ? item.id : ""} ${item && item.text ? item.text : ""}`.toLowerCase();
+  return /\b(feet|foot|plant(?:ed)?|stance)\b/.test(hay) || /quiet feet|reset the feet|midfoot/.test(hay);
+}
+
+export function createRecentClipRing(limit = RECENT_CLIP_LIMIT) {
+  const ids = [];
+  const cap = Math.max(1, Number(limit) || RECENT_CLIP_LIMIT);
+  return {
+    push(id) {
+      if (!id) return;
+      ids.push(String(id));
+      while (ids.length > cap) ids.shift();
+    },
+    ids() {
+      return ids.slice();
+    },
+    last() {
+      return ids.length ? ids[ids.length - 1] : null;
+    },
+    has(id) {
+      return ids.includes(id);
+    },
+    reset() {
+      ids.length = 0;
+    },
+  };
+}
+
+export function clipsAvoidingRecent(items, recentIds, lastId) {
+  const list = (items || []).filter(Boolean);
+  if (list.length <= 1) return list;
+  const recent = new Set(recentIds || []);
+  const last = lastId || null;
+  const fresh = list.filter((item) => item.id !== last && !recent.has(item.id));
+  if (fresh.length) return fresh;
+  const notLast = list.filter((item) => item.id !== last);
+  return notLast.length ? notLast : list;
+}
 
 const TEMPO_FALLBACK = {
   too_fast: {
@@ -42,27 +85,28 @@ function faultNeedles(fault, exerciseId) {
     return ["spine", "brace", "reset"];
   }
   if (fault === "depth") {
-    if (exerciseId === "plank") return ["plank"];
-    if (exerciseId === "squat") return ["hinge-02", "knee-01", "knee-02"];
-    if (exerciseId === "row" || exerciseId === "gorilla") return ["spine-02", "hinge"];
-    if (exerciseId === "halo") return ["brace", "spine-04"];
-    if (exerciseId === "march") return ["carry"];
-    return ["hinge"];
+    if (exerciseId === "plank") return ["plank", "reset-01"];
+    if (exerciseId === "squat") return ["hinge-02", "hinge-03", "knee-01", "knee-02", "brace-01"];
+    if (exerciseId === "row" || exerciseId === "gorilla") return ["spine-02", "hinge", "brace-01"];
+    if (exerciseId === "halo") return ["brace", "spine-04", "reset-01"];
+    if (exerciseId === "march") return ["carry", "spine-04", "brace-02"];
+    return ["hinge", "brace-01"];
   }
   if (fault === "knees") {
-    if (exerciseId === "swing") return ["knee-03", "knee-01", "knee"];
-    if (exerciseId === "squat") return ["knee-02", "knee-01", "knee"];
-    return ["knee-01", "knee-02", "knee"];
+    if (exerciseId === "march") return [];
+    if (exerciseId === "swing") return ["knee-03", "knee-01", "hinge-01"];
+    if (exerciseId === "squat") return ["knee-02", "knee-01"];
+    return ["knee-01", "knee-02", "hinge-01"];
   }
   if (fault === "lockout") {
-    if (exerciseId === "swing") return ["lock-03", "lock", "reset-02"];
-    return ["lock-01", "lock-02", "lock", "reset-02"];
+    if (exerciseId === "swing") return ["lock-03", "lock-01", "lock-02", "reset-02"];
+    return ["lock-01", "lock-02", "reset-02"];
   }
   if (fault === "level") {
-    if (exerciseId === "plank") return ["plank"];
-    if (exerciseId === "march") return ["carry"];
+    if (exerciseId === "plank") return ["plank", "reset-01"];
+    if (exerciseId === "march") return ["carry", "brace-02", "spine-04"];
     if (exerciseId === "halo") return ["brace-02", "spine-04", "carry"];
-    return ["carry", "brace-02"];
+    return ["brace-02", "spine-04", "lock-02"];
   }
   return [];
 }
@@ -71,7 +115,9 @@ export function faultClipFilter(fault, exerciseId) {
   const needles = faultNeedles(fault, exerciseId);
   return (item) => {
     if (!clipFitsExercise(item, exerciseId)) return false;
-    if (!needles.length) return true;
+    if (fault === "knees" && clipMentionsFeet(item) && !/knee/.test(String(item.id || ""))) return false;
+    if (exerciseId === "march" && clipMentionsFeet(item)) return false;
+    if (!needles.length) return fault !== "knees";
     return needles.some((needle) => String(item.id || "").includes(needle));
   };
 }
@@ -161,6 +207,7 @@ export class AudioEngine {
     this.player = null;
     this.faultAt = {};
     this.tempoAt = 0;
+    this.recentClips = createRecentClipRing(RECENT_CLIP_LIMIT);
     this.voice = null;
     this.unlocked = false;
     this.playToken = 0;
@@ -396,20 +443,29 @@ export class AudioEngine {
     return Object.values(this.manifest.categories).flat().filter(Boolean);
   }
 
+  rememberClip(clip) {
+    if (clip && clip.id) this.recentClips.push(clip.id);
+  }
+
+  rotatePool(items, poolKey) {
+    const rotated = clipsAvoidingRecent(items, this.recentClips.ids(), this.recentClips.last());
+    if (!rotated.length) return null;
+    const clip = this.bags.next(poolKey, rotated);
+    saveBags(this.bags.snapshot());
+    this.rememberClip(clip);
+    return clip;
+  }
+
   nextAnyClip(filter, poolKey) {
     const items = this.allItems().filter(filter || (() => true));
     if (!items.length) return null;
-    const clip = this.bags.next(poolKey || "any", items);
-    saveBags(this.bags.snapshot());
-    return clip;
+    return this.rotatePool(items, poolKey || "any");
   }
 
   nextClip(category, filter, poolKey) {
     const items = this.poolItems(category, filter);
     if (!items.length) return null;
-    const clip = this.bags.next(poolKey || category, items);
-    saveBags(this.bags.snapshot());
-    return clip;
+    return this.rotatePool(items, poolKey || category);
   }
 
   speakText(text, { preempt = false } = {}) {
@@ -516,7 +572,8 @@ export class AudioEngine {
       this.chime("rep");
       if (!this.allowed("rep_counts")) return;
       const rep = detail.rep;
-      const clip = this.nextClip("rep_counts", (item) => item.rep === rep, `rep_counts:${rep}`);
+      const exerciseId = detail.exerciseId;
+      const clip = this.nextClip("rep_counts", (item) => item.rep === rep && !(exerciseId === "march" && clipMentionsFeet(item)), `rep_counts:${rep}:${exerciseId || "any"}`);
       if (clip) this.playClip(clip);
       else if (NUMBER_WORDS[rep]) this.speakText(`${NUMBER_WORDS[rep]}.`);
       return;
@@ -524,24 +581,21 @@ export class AudioEngine {
     if (event === "fault") {
       const now = performance.now();
       const key = `${detail.fault || "form"}:${detail.exerciseId || "any"}`;
-      if (now - (this.faultAt[key] || 0) < 5000) return;
+      if (now - (this.faultAt[key] || 0) < FAULT_COOLDOWN_MS) return;
       this.faultAt[key] = now;
       this.chime("fault");
       if (!this.allowed("form_corrections")) return;
       const fault = detail.fault;
       const exerciseId = detail.exerciseId;
+      if (fault === "knees" && exerciseId === "march") return;
       const filter = faultClipFilter(fault, exerciseId);
       const clip = this.nextClip("form_corrections", filter, `form_corrections:${fault || "any"}:${exerciseId || "any"}`);
       if (clip) this.playClip(clip, { preempt: true });
-      else {
-        const scoped = this.nextClip("form_corrections", (item) => clipFitsExercise(item, exerciseId), `form_corrections:scoped:${exerciseId || "any"}`);
-        if (scoped) this.playClip(scoped, { preempt: true });
-      }
       return;
     }
     if (event === "tempo") {
       const now = performance.now();
-      if (now - this.tempoAt < 7000) return;
+      if (now - this.tempoAt < TEMPO_COOLDOWN_MS) return;
       if (this.speaking) return;
       this.tempoAt = now;
       this.chime("prompt");
@@ -557,26 +611,27 @@ export class AudioEngine {
       this.chime("phase");
       if (!this.allowed("encouragement")) return;
       const phase = detail.phase || "groove";
-      const clip = this.nextClip("encouragement", (item) => item.phase === phase, `encouragement:${phase}`);
+      const clip = this.nextClip("encouragement", (item) => item.phase === phase, `encouragement:${phase}`)
+        || this.nextClip("encouragement", (item) => item.phase === "groove" || item.phase === "locked" || item.phase === phase, `encouragement:wide:${phase}`);
       this.playClip(clip);
       return;
     }
     if (event === "set-end") {
       this.chime("complete");
       if (!this.allowed("rest_finish")) return;
-      this.playClip(this.nextClip("rest_finish"));
+      this.playClip(this.nextClip("rest_finish", (item) => !clipMentionsFeet(item), "rest_finish:set"));
       return;
     }
     if (event === "rest") {
       this.chime("phase");
       if (!this.allowed("rest_finish")) return;
-      this.playClip(this.nextClip("rest_finish", (item) => /rest|breathe|quiet|water|walk/i.test(item.text), "rest_finish:rest"));
+      this.playClip(this.nextClip("rest_finish", (item) => !/session|workout|book|write/i.test(item.text) && !clipMentionsFeet(item), "rest_finish:rest"));
       return;
     }
     if (event === "workout-end") {
       this.chime("complete");
       if (!this.allowed("rest_finish")) return;
-      this.playClip(this.nextClip("rest_finish", (item) => /session|workout|book|write/i.test(item.text), "rest_finish:end"));
+      this.playClip(this.nextClip("rest_finish", (item) => /session|workout|book|write|finish|clean work/i.test(item.text), "rest_finish:end"));
       return;
     }
     if (event === "prompt") {
@@ -613,7 +668,7 @@ export class AudioEngine {
     }
     if (event === "banter") {
       if (this.mode !== "full") return;
-      this.playClip(this.nextClip("banter"));
+      this.playClip(this.nextClip("banter", (item) => !/inbox|playlist|phone/i.test(item.text), "banter:coach"));
       return;
     }
     if (event === "milestone") {
