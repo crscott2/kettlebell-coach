@@ -1154,11 +1154,26 @@ function chooseDifficulty(choice) {
   pushSummary();
 }
 
-async function pushSummary() {
+function autoSyncEnabled() {
+  return state.settings.autoSync !== false;
+}
+
+function autoSyncHelpText() {
+  return autoSyncEnabled()
+    ? "On by default. Finished workouts sync to GitHub automatically when a token is saved."
+    : "Auto-sync is off. Finished workouts stay on this device until you tap Sync Now.";
+}
+
+async function pushSummary({ manual = false } = {}) {
   if (!summary) return;
   const creds = loadGithub();
   if (!parseRepo(creds.repo) || !parseToken(creds.token)) {
     summary.sync = { status: "off" };
+    render();
+    return;
+  }
+  if (!manual && !autoSyncEnabled()) {
+    summary.sync = { status: "paused" };
     render();
     return;
   }
@@ -2291,6 +2306,7 @@ function renderSummary() {
   const syncText = {
     idle: "Not synced yet",
     off: "GitHub sync off",
+    paused: "Auto-sync is off — use Sync Now in Settings",
     syncing: "Syncing…",
     synced: "Synced to GitHub",
     error: sync.error || "Sync failed",
@@ -2324,7 +2340,7 @@ function renderSummary() {
         el("div", { class: `sync-badge${sync.status === "synced" ? " is-ok" : sync.status === "error" ? " is-bad" : ""}`, text: syncText }),
         el("div", { class: "row-actions" }, [
           el("button", { class: "ghost-btn", type: "button", onClick: () => copySummary(summary) }, "Copy Summary for Ara"),
-          el("button", { class: "ghost-btn", type: "button", onClick: () => pushSummary() }, "Sync now"),
+          el("button", { class: "ghost-btn", type: "button", onClick: () => pushSummary({ manual: true }) }, "Sync now"),
           el("button", { class: "start-btn", type: "button", onClick: () => { if (!summary.difficulty) pushSummary(); releaseScreenAwake(); view = "home"; session = null; render(); } }, "Done"),
         ]),
       ]),
@@ -2858,7 +2874,30 @@ function renderSettings() {
   unit.value = state.settings.weightUnit;
   const perWeek = el("input", { type: "number", min: "1", max: "7", value: String(state.settings.sessionsPerWeek) });
   const time = el("input", { type: "time", value: state.settings.reminderTime });
-  const status = el("p", { class: "help", text: creds.repo ? "Saved on this device only." : "Not configured." });
+  const autoSyncOn = autoSyncEnabled();
+  const status = el("p", { class: "help", text: creds.repo
+    ? (autoSyncOn ? "Saved on this device only." : "Saved on this device. Auto-sync is off — tap Sync Now to push.")
+    : "Not configured." });
+  const autoSyncHelp = el("p", { class: "help", text: autoSyncHelpText() });
+  const autoSyncToggle = el("button", {
+    class: `ghost-btn auto-sync-toggle${autoSyncOn ? " is-on" : ""}`,
+    type: "button",
+    "aria-pressed": autoSyncOn ? "true" : "false",
+    onClick: () => {
+      audio.unlock();
+      state.settings.autoSync = !autoSyncEnabled();
+      persist();
+      const on = autoSyncEnabled();
+      autoSyncToggle.classList.toggle("is-on", on);
+      autoSyncToggle.setAttribute("aria-pressed", on ? "true" : "false");
+      autoSyncToggle.textContent = on ? "Auto-sync workouts: On" : "Auto-sync workouts: Off";
+      autoSyncHelp.textContent = autoSyncHelpText();
+      if (loadGithub().repo) {
+        status.textContent = on ? "Saved on this device only." : "Saved on this device. Auto-sync is off — tap Sync Now to push.";
+      }
+      showToast(on ? "Auto-sync workouts on." : "Auto-sync workouts off.");
+    },
+  }, autoSyncOn ? "Auto-sync workouts: On" : "Auto-sync workouts: Off");
   const dialog = el("div", { class: "card dialog settings-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Settings" }, [
     el("div", { class: "kicker-row settings-head" }, [
       el("h2", { text: "Settings" }),
@@ -3014,6 +3053,8 @@ function renderSettings() {
     ]),
     settingsCard("Private GitHub sync", [
       el("p", { class: "help", text: "Optional. A fine-grained token with Contents on one private repo, stored only in localStorage on this device. It is not in the backup and not written into the app." }),
+      autoSyncToggle,
+      autoSyncHelp,
       el("label", { class: "field" }, ["Repo", repoInput]),
       el("label", { class: "field" }, ["Token", tokenInput]),
       status,
@@ -3026,6 +3067,10 @@ function renderSettings() {
             return;
           }
           saveGithub({ repo, token });
+          if (!autoSyncEnabled()) {
+            status.textContent = "Saved on this device. Auto-sync is off — tap Sync Now to push.";
+            return;
+          }
           if (!unsyncedLogs().length) {
             status.textContent = "Saved on this device only.";
             return;

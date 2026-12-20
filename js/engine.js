@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.6.1";
-export const CACHE_NAME = "kb-coach-v25";
+export const VERSION = "1.6.2";
+export const CACHE_NAME = "kb-coach-v26";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -108,6 +108,7 @@ export function freshState(now = new Date()) {
       mirrorLiveVideo: true,
       voiceCommands: false,
       micDefaultOffMigrated: true,
+      autoSync: true,
     },
     modifiers: { repDelta: 0, timeDelta: 0, restDelta: 0 },
     logs: [],
@@ -140,6 +141,8 @@ export function normalizeState(raw) {
   settings.cameraFeed = settings.cameraFeed !== false;
   settings.showPoints = settings.showPoints !== false;
   settings.mirrorLiveVideo = settings.mirrorLiveVideo !== false;
+  // Existing installs never stored this flag. Keep auto-sync on unless the user turns it off.
+  settings.autoSync = settings.autoSync !== false;
   // Saved installs from v1.3.6–v1.3.9 never stored this flag. Force mic commands
   // off once, then honor an explicit opt-in on later loads.
   if (rawSettings.micDefaultOffMigrated === true) {
