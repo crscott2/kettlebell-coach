@@ -17,6 +17,7 @@ export const EXERCISES = {
     name: "Kettlebell Deadlift",
     detail: "Lift & posterior chain: flat back, drive through heels",
     pattern: "hinge",
+    cameraAngle: "side",
     sets: 3,
     reps: 8,
     seconds: 0,
@@ -29,7 +30,7 @@ export const EXERCISES = {
       b: { kicker: "2. STAND", tag: "Stand tall, squeeze glutes", image: "lock" },
     },
     tutorial: {
-      camera: "Stand sideways, 4–6 ft away, head to knees in frame.",
+      camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
       steps: [
         "Setup: Bell between your feet. Soft knees, then push your hips back until you can grab the handle with a flat back.",
         "Move: Push the floor away and stand up. Keep the bell close to your legs the whole way.",
@@ -54,6 +55,7 @@ export const EXERCISES = {
     name: "Goblet Squat",
     detail: "Leg & core strength: chest tall, steady depth",
     pattern: "squat",
+    cameraAngle: "side",
     sets: 3,
     reps: 8,
     seconds: 0,
@@ -70,7 +72,7 @@ export const EXERCISES = {
       b: { kicker: "2. STAND", tag: "Stand tall, chest up", image: "lock" },
     },
     tutorial: {
-      camera: "Stand sideways, 4–6 ft away, head to knees in frame.",
+      camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
       steps: [
         "Setup: Hold the bell at your chest. Feet about shoulder-width, toes slightly out.",
         "Move: Sit down between your heels. Knees track over your toes and your chest stays tall.",
@@ -95,6 +97,7 @@ export const EXERCISES = {
     name: "One-Arm Bent-Over Row",
     detail: "Pulling strength: braced core, pull to hip",
     pattern: "row",
+    cameraAngle: "side",
     sets: 3,
     reps: 8,
     seconds: 0,
@@ -111,7 +114,7 @@ export const EXERCISES = {
       b: { kicker: "2. PULL", tag: "Pull the bell to your hip", image: "lock" },
     },
     tutorial: {
-      camera: "Stand sideways, 4–6 ft away, head to knees in frame.",
+      camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
       steps: [
         "Setup: Hinge with a flat back. Rest your free hand on a bench or thigh. Let the bell hang long.",
         "Move: Pull the bell to your hip. Keep that arm close to your side.",
@@ -136,6 +139,7 @@ export const EXERCISES = {
     name: "Two-Hand Swing",
     detail: "Hip drive & glutes: snap hips, tight core",
     pattern: "swing",
+    cameraAngle: "side",
     sets: 3,
     reps: 10,
     seconds: 0,
@@ -148,7 +152,7 @@ export const EXERCISES = {
       b: { kicker: "2. FLOAT", tag: "Snap hips, bell floats up", image: "lock" },
     },
     tutorial: {
-      camera: "Stand sideways, 4–6 ft away, head to knees in frame.",
+      camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
       steps: [
         "Setup: Hike the bell back between your legs like a football snap. Soft knees, flat back, chest proud.",
         "Move: Snap your hips forward hard. Let the bell float up to about chest height — your arms are just ropes.",
@@ -173,6 +177,7 @@ export const EXERCISES = {
     name: "Suitcase March / Carry",
     detail: "Anti-tilt core & grip: stay tall, don't lean",
     pattern: "march",
+    cameraAngle: "front",
     sets: 3,
     reps: 0,
     seconds: 30,
@@ -189,7 +194,7 @@ export const EXERCISES = {
       b: { kicker: "2. MARCH", tag: "Short steps, quiet trunk", image: "hinge" },
     },
     tutorial: {
-      camera: "Stand sideways, 4–6 ft away, head to knees in frame.",
+      camera: "Face camera head-on. 4–6 ft away, head to knees in frame.",
       steps: [
         "Setup: Hold the bell at your side like a suitcase. Stand tall with ribs down.",
         "Move: March in place with short steps. Keep both shoulders level.",
@@ -214,6 +219,7 @@ export const EXERCISES = {
     name: "Gorilla Row",
     detail: "Pull from a hinge: flat back, bell to the hip",
     pattern: "row",
+    cameraAngle: "side",
     sets: 3,
     reps: 8,
     seconds: 0,
@@ -230,7 +236,7 @@ export const EXERCISES = {
       b: { kicker: "2. ROW", tag: "Row one bell to the hip", image: "lock" },
     },
     tutorial: {
-      camera: "Stand sideways, 4–6 ft away, head to knees in frame.",
+      camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
       steps: [
         "Setup: Two bells on the floor. Push your hips back, keep a flat back, and let both arms hang.",
         "Move: Row one bell to your hip while the other bell stays on the floor.",
@@ -255,6 +261,7 @@ export const EXERCISES = {
     name: "Halo",
     detail: "Shoulders & core: ribs down, circle the bell",
     pattern: "halo",
+    cameraAngle: "front",
     sets: 3,
     reps: 6,
     seconds: 0,
@@ -271,7 +278,7 @@ export const EXERCISES = {
       b: { kicker: "2. CIRCLE", tag: "Circle the bell around your head", image: "hinge" },
     },
     tutorial: {
-      camera: "Stand sideways, 4–6 ft away, head to knees in frame.",
+      camera: "Face camera head-on. 4–6 ft away, head to knees in frame.",
       steps: [
         "Setup: Hold the bell upside down at your chest. Stand tall with ribs down.",
         "Move: Circle the bell slowly around your head, keeping it close to your skull.",
@@ -296,6 +303,7 @@ export const EXERCISES = {
     name: "Plank Pull-Through",
     detail: "Anti-rotation core: hips quiet, long arms",
     pattern: "plank",
+    cameraAngle: "side",
     sets: 3,
     reps: 8,
     seconds: 0,
@@ -312,7 +320,7 @@ export const EXERCISES = {
       b: { kicker: "2. PULL", tag: "Pull through, hips quiet", image: "lock" },
     },
     tutorial: {
-      camera: "Set the phone so your whole plank fits in frame, side view.",
+      camera: "Stand sideways to camera. Fit the whole plank in frame.",
       steps: [
         "Setup: High plank, hands under shoulders, body in one long line from head to heels.",
         "Move: Reach under and pull the bell through to the other side.",
@@ -342,6 +350,9 @@ export const WARMUP = [
     seconds: 40,
     image: "hinge",
     block: "1/3 · Hip Hinges",
+    cameraAngle: "side",
+    pattern: "hinge",
+    exerciseId: "deadlift",
   },
   {
     id: "shoulders",
@@ -350,6 +361,9 @@ export const WARMUP = [
     seconds: 40,
     image: "lock",
     block: "2/3 · Arm Circles",
+    cameraAngle: "front",
+    pattern: "halo",
+    exerciseId: "halo",
   },
   {
     id: "sweeps",
@@ -358,6 +372,9 @@ export const WARMUP = [
     seconds: 40,
     image: "hinge",
     block: "3/3 · Hamstring Sweeps",
+    cameraAngle: "front",
+    pattern: "hinge",
+    exerciseId: "deadlift",
   },
 ];
 
@@ -372,7 +389,8 @@ export const WARMUP_TUTORIAL = {
   name: "Warm-Up",
   pattern: "hinge",
   exerciseId: "deadlift",
-  camera: "Stand sideways, 4–6 ft away, head to knees in frame.",
+  cameraAngle: "side",
+  camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
   steps: [
     "Hip hinges: Soft knees, push your hips back like closing a car door with your butt, chest stays proud.",
     "Arm circles: Ribs heavy, arms wide, slow circles forward, then back. Don't shrug.",
@@ -380,11 +398,28 @@ export const WARMUP_TUTORIAL = {
   ],
   watch: "Don't rush or bounce. If anything pinches, make the move smaller.",
   moves: [
-    { pattern: "hinge", exerciseId: "deadlift" },
-    { pattern: "halo", exerciseId: "halo" },
-    { pattern: "hinge", exerciseId: "deadlift" },
+    { pattern: "hinge", exerciseId: "deadlift", cameraAngle: "side", warmupMove: "hinges" },
+    { pattern: "halo", exerciseId: "halo", cameraAngle: "front", warmupMove: "shoulders" },
+    { pattern: "hinge", exerciseId: "deadlift", cameraAngle: "front", warmupMove: "sweeps" },
   ],
 };
+
+export const CAMERA_STANCE = {
+  side: "Stand sideways to camera",
+  front: "Face camera head-on",
+};
+
+export function cameraStanceCopy(angle) {
+  return angle === "front" ? CAMERA_STANCE.front : CAMERA_STANCE.side;
+}
+
+export function cameraAngleForExercise(exercise) {
+  if (!exercise) return "side";
+  if (exercise.cameraAngle === "front" || exercise.cameraAngle === "side") return exercise.cameraAngle;
+  const id = typeof exercise === "string" ? exercise : exercise.id;
+  if (id === "press" || id === "halo" || id === "march") return "front";
+  return "side";
+}
 
 export function warmupPlan() {
   return {
@@ -485,6 +520,10 @@ export function nextAdjustment(modifiers, choice) {
 
 export function figureSrc(kind) {
   return kind === "lock" ? "assets/skeleton-lockout.jpg" : "assets/skeleton-swing.jpg";
+}
+
+export function warmupMoveAt(index) {
+  return WARMUP[Math.max(0, Math.min(WARMUP.length - 1, index || 0))] || WARMUP[0];
 }
 
 export const TUTORIAL_CLIPS = {

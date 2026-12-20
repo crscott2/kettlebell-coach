@@ -36,7 +36,7 @@ import {
   checkLabel,
   POSE_EDGES,
 } from "./engine.js";
-import { DAYS, WARMUP, WARMUP_TUTORIAL, TUTORIAL_CLIPS, dayPlan, expressPlan, warmupPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc } from "./program.js";
+import { DAYS, WARMUP, WARMUP_TUTORIAL, TUTORIAL_CLIPS, dayPlan, expressPlan, warmupPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, warmupMoveAt } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
 import { createSkeletonView, landmarksFromDemoJoints } from "./skeleton.js";
@@ -97,7 +97,12 @@ let booting = false;
 let poseStatus = { usingDemo: true, streamActive: false, trackerLoading: false, trackerReady: false, facing: "environment", cameraWide: false, cameraLabel: "Back camera", videoReady: false };
 let lockPulseTimer = 0;
 let swRefreshing = false;
+let portraitDismissed = false;
+let guideViewAngle = null;
+let guideAnimStep = 0;
+let cameraSetupOpen = false;
 const GUIDE_REP_MS = 5400;
+const PORTRAIT_DISMISS_KEY = "kb-portrait-ok";
 audio.setMode(state.settings.audioMode);
 
 function el(tag, props = {}, kids) {
@@ -128,6 +133,76 @@ function gearIcon() {
   return svgIcon("M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.2 3.1-1.5-.3a6.8 6.8 0 0 0-.6-1.5l.9-1.2a.8.8 0 0 0-.1-1l-1.4-1.4a.8.8 0 0 0-1-.1l-1.2.9a6.8 6.8 0 0 0-1.5-.6L13.4 4.8a.8.8 0 0 0-.8-.8h-2a.8.8 0 0 0-.8.8l-.3 1.5a6.8 6.8 0 0 0-1.5.6l-1.2-.9a.8.8 0 0 0-1 .1L3.4 7.5a.8.8 0 0 0-.1 1l.9 1.2c-.3.5-.5 1-.6 1.5l-1.5.3a.8.8 0 0 0-.7.8v2c0 .4.3.7.7.8l1.5.3c.1.5.3 1 .6 1.5l-.9 1.2a.8.8 0 0 0 .1 1l1.4 1.4a.8.8 0 0 0 1 .1l1.2-.9c.5.3 1 .5 1.5.6l.3 1.5c.1.4.4.7.8.7h2c.4 0 .7-.3.8-.7l.3-1.5c.5-.1 1-.3 1.5-.6l1.2.9a.8.8 0 0 0 1-.1l1.4-1.4a.8.8 0 0 0 .1-1l-.9-1.2c.3-.5.5-1 .6-1.5l1.5-.3a.8.8 0 0 0 .7-.8v-2a.8.8 0 0 0-.7-.8z");
 }
 
+function isPortraitViewport() {
+  return window.innerHeight > window.innerWidth;
+}
+
+function lockLandscape() {
+  const orientation = window.screen && window.screen.orientation;
+  if (!orientation || typeof orientation.lock !== "function") return;
+  try {
+    const pending = orientation.lock("landscape");
+    if (pending && typeof pending.catch === "function") pending.catch(() => {});
+  } catch {
+    /* iOS Safari and Home Screen PWAs cannot force rotation. */
+  }
+}
+
+function rotateOverlayNode() {
+  return document.querySelector(".rotate-overlay");
+}
+
+function syncRotateOverlay() {
+  const overlay = rotateOverlayNode();
+  if (!overlay) return;
+  const portrait = isPortraitViewport();
+  const workoutActive = view === "live" || view === "framing";
+  const show = portrait && !portraitDismissed && !workoutActive;
+  overlay.classList.toggle("is-on", show);
+  overlay.setAttribute("aria-hidden", show ? "false" : "true");
+  document.body.classList.toggle("is-portrait", portrait);
+  document.body.classList.toggle("is-landscape", !portrait);
+}
+
+function dismissPortraitOverlay() {
+  portraitDismissed = true;
+  try { sessionStorage.setItem(PORTRAIT_DISMISS_KEY, "1"); } catch { /* Session storage can be blocked. */ }
+  syncRotateOverlay();
+}
+
+function mountRotateOverlay() {
+  if (rotateOverlayNode()) return;
+  try { portraitDismissed = sessionStorage.getItem(PORTRAIT_DISMISS_KEY) === "1"; } catch { portraitDismissed = false; }
+  const icon = el("div", { class: "rotate-icon", "aria-hidden": "true" }, [
+    el("div", { class: "rotate-phone" }),
+    el("div", { class: "rotate-arrow" }),
+  ]);
+  const overlay = el("div", {
+    class: "rotate-overlay",
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-label": "Rotate iPhone to Landscape",
+    "aria-hidden": "true",
+  }, [
+    el("div", { class: "rotate-card" }, [
+      icon,
+      el("h2", { class: "rotate-title", text: "Rotate iPhone to Landscape" }),
+      el("p", { class: "rotate-copy", text: "Turn sideways for full-screen coaching & Apple TV mirroring" }),
+      el("button", {
+        class: "rotate-continue",
+        type: "button",
+        onClick: () => {
+          audio.unlock();
+          lockLandscape();
+          dismissPortraitOverlay();
+        },
+      }, "Continue in portrait anyway"),
+    ]),
+  ]);
+  document.body.append(overlay);
+  syncRotateOverlay();
+}
+
 function applyChrome() {
   const landscape = window.innerWidth > window.innerHeight + 40;
   const pref = state.settings.tvMode;
@@ -142,6 +217,7 @@ function applyChrome() {
   root.style.width = "";
   root.style.height = "";
   root.style.transform = "";
+  syncRotateOverlay();
 }
 
 function persist() {
@@ -427,31 +503,73 @@ function renderHome() {
         ]))),
       ]),
       el("aside", { class: "rail" }, [
-        el("section", { class: "card cam-card" }, [
-          el("div", { class: "cam-head" }, [
-            el("p", { class: "cam-kicker", text: "Camera setup" }),
-            fullScreenTvButton(),
+        renderCameraSetup(),
+        el("div", { class: "home-actions" }, [
+          el("button", { class: "start-btn", type: "button", onClick: () => { audio.unlock(); start("program", false); } }, [svgIcon("M8 5l12 7-12 7z", "#1A1C1E"), "Start Workout"]),
+          el("button", { class: "express-btn", type: "button", onClick: () => { audio.unlock(); start("express", false); } }, [
+            el("b", { text: "10-Min Express" }),
+            el("span", { text: "Low-energy day" }),
           ]),
-          el("p", { class: "tv-hint", text: "Rotate iPhone sideways, then Add to Home Screen once. That hides Safari’s bars when you mirror to Apple TV." }),
-          cameraArt(),
-          cameraFacingToggle("home"),
-          el("p", { class: "cam-hint", text: "Back Wide: stand 4–6 ft away. Head to knees in frame — ankles can sit below the edge." }),
-          el("div", { class: "cam-actions" }, [
-            el("button", { class: "ghost-btn", type: "button", onClick: () => { audio.unlock(); openFraming(); } }, [svgIcon("M9 7l10 5-10 5V7z"), "Test Camera Framing"]),
+          el("button", { class: "warmup-btn", type: "button", onClick: () => { audio.unlock(); start("warmup", false); } }, [
+            el("b", { text: "Warm-Up" }),
+            el("span", { text: "2 min · hinges, circles, sweeps" }),
           ]),
-          el("button", { class: "text-btn", type: "button", onClick: () => { audio.unlock(); start("program", true); } }, "Practice without camera"),
-          state.settings.demo ? el("p", { class: "practice-note", text: "Practice mode is on — the camera stays off." }) : null,
+          progressionCard(phase),
         ]),
-        el("button", { class: "start-btn", type: "button", onClick: () => { audio.unlock(); start("program", false); } }, [svgIcon("M8 5l12 7-12 7z", "#12181f"), "Start Workout"]),
-        el("button", { class: "express-btn", type: "button", onClick: () => { audio.unlock(); start("express", false); } }, [
-          el("b", { text: "10-Min Express" }),
-          el("span", { text: "Low-energy day" }),
+      ]),
+    ]),
+  ]);
+}
+
+function cameraSetupFacingLabel() {
+  return currentFacing() === "user" ? "Front" : "Back (Wide)";
+}
+
+function renderCameraSetup() {
+  const open = cameraSetupOpen;
+  return el("section", { class: `card cam-card${open ? " is-open" : " is-collapsed"}` }, [
+    el("button", {
+      class: "cam-toggle",
+      type: "button",
+      "aria-expanded": open ? "true" : "false",
+      "aria-controls": "cam-setup-body",
+      onClick: (event) => {
+        audio.unlock();
+        cameraSetupOpen = !cameraSetupOpen;
+        const card = event.currentTarget.closest(".cam-card");
+        if (!card) {
+          render();
+          return;
+        }
+        card.classList.toggle("is-open", cameraSetupOpen);
+        card.classList.toggle("is-collapsed", !cameraSetupOpen);
+        event.currentTarget.setAttribute("aria-expanded", cameraSetupOpen ? "true" : "false");
+        const action = event.currentTarget.querySelector(".cam-toggle-action");
+        if (action) action.textContent = cameraSetupOpen ? "Hide" : "Show";
+      },
+    }, [
+      el("span", { class: "cam-toggle-copy" }, [
+        el("span", { class: "cam-toggle-label", text: "Camera Setup" }),
+        el("span", { class: "cam-toggle-facing", text: cameraSetupFacingLabel() }),
+      ]),
+      el("span", { class: "cam-toggle-action", text: open ? "Hide" : "Show" }),
+      el("span", { class: "cam-chevron", "aria-hidden": "true" }),
+    ]),
+    el("div", { class: "cam-body", id: "cam-setup-body" }, [
+      el("div", { class: "cam-body-inner" }, [
+        el("div", { class: "cam-head" }, [
+          el("p", { class: "cam-kicker", text: "Framing" }),
+          fullScreenTvButton(),
         ]),
-        el("button", { class: "warmup-btn", type: "button", onClick: () => { audio.unlock(); start("warmup", false); } }, [
-          el("b", { text: "Warm-Up" }),
-          el("span", { text: "2 min · hinges, circles, sweeps" }),
+        el("p", { class: "tv-hint", text: "Rotate iPhone sideways, then Add to Home Screen once. That hides Safari’s bars when you mirror to Apple TV." }),
+        cameraArt(),
+        cameraFacingToggle("home"),
+        el("p", { class: "cam-hint", text: "Back Wide: stand 4–6 ft away. Head to knees in frame — ankles can sit below the edge." }),
+        el("div", { class: "cam-actions" }, [
+          el("button", { class: "ghost-btn", type: "button", onClick: () => { audio.unlock(); openFraming(); } }, [svgIcon("M9 7l10 5-10 5V7z"), "Test Camera Framing"]),
         ]),
-        progressionCard(phase),
+        el("button", { class: "text-btn", type: "button", onClick: () => { audio.unlock(); start("program", true); } }, "Practice without camera"),
+        state.settings.demo ? el("p", { class: "practice-note", text: "Practice mode is on — the camera stays off." }) : null,
       ]),
     ]),
   ]);
@@ -1342,6 +1460,7 @@ function renderLive() {
           el("button", { class: "text-btn how-link", type: "button", onClick: () => { audio.unlock(); openGuide(); } }, "Full Guide"),
         ]),
         el("div", { class: "panel-skel-wrap" }, [panelCanvas]),
+        liveRefs.stance = stancePill(),
         el("div", { class: "check-block" }, checkRows),
         liveRefs.upLine,
       ]),
@@ -1464,6 +1583,14 @@ function paint(poseFrame) {
   mark.classList.toggle("bad", !!fault);
   mark.textContent = fault ? "×" : "✓";
   paintDoNow(exercise, snap, working);
+  if (liveRefs.stance) {
+    const angle = currentCameraAngle();
+    liveRefs.stance.textContent = cameraStanceCopy(angle);
+    liveRefs.stance.dataset.angle = angle;
+    liveRefs.stance.className = `stance-pill is-${angle}`;
+  }
+  const viewOpts = demoViewOptions();
+  pose.setOptions({ view: viewOpts.view, warmupMove: viewOpts.warmupMove, warmup: viewOpts.warmup });
 
   const inFrame = !poseFrame || poseFrame.inFrame !== false;
   const stageOn = (working || session.phase === "warmup") && inFrame && (demo || pill.id === "locked");
@@ -1518,13 +1645,13 @@ function paint(poseFrame) {
   } else if (session.phase === "gate") {
     liveRefs.veilTitle.textContent = pill.id === "locked" || demo ? "✋ Raise a hand to continue" : "Step into view";
     liveRefs.veilCopy.textContent = pill.id === "locked" || demo
-      ? (session.warmupOnly ? "Raise a hand to open the warm-up tutorial." : "Raise a hand to open How to do it.")
+      ? (session.warmupOnly ? `Raise a hand to open the warm-up tutorial. ${currentStanceCopy()}` : `Raise a hand to open How to do it. ${currentStanceCopy()}`)
       : "Stand 4–6 ft away so head through knees stay in frame.";
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "ready") {
     const side = exercise.perSide ? (session.block % 2 === 0 ? " — left side" : " — right side") : "";
     liveRefs.veilTitle.textContent = `✋ Raise a hand to continue${side}`;
-    liveRefs.veilCopy.textContent = exercise.name;
+    liveRefs.veilCopy.textContent = `${exercise.name} · ${cameraStanceCopy(cameraAngleForExercise(exercise))}`;
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "rest") {
     liveRefs.veilTitle.textContent = clock(session.restLeft);
@@ -1812,7 +1939,8 @@ function drawDemoSkeleton(poseFrame) {
   const plantFeet = exerciseId !== "plank";
   if (poseFrame && poseFrame.demoJoints && poseFrame.demoJoints.length) {
     const projected = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
-    const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]));
+    const viewAngle = currentCameraAngle();
+    const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]), viewAngle);
     view3d.render({
       poseFrame: { ...poseFrame, landmarks, demoJoints: null },
       tone,
@@ -1822,6 +1950,7 @@ function drawDemoSkeleton(poseFrame) {
       plantFeet,
       warmup: warmupMove,
       mode: "demo",
+      viewAngle,
       mirror: false,
       box: { x: 0, y: 0, w: width, h: height },
     });
@@ -1962,15 +2091,68 @@ function paintFraming(poseFrame) {
   frameRefs.status.textContent = poseFrame && poseFrame.inFrame ? "Head to knees locked" : "Stand 4–6 ft away so head to knees fit";
 }
 
+function currentWarmupMove(step = guideAnimStep) {
+  if (session && session.phase === "warmup") return warmupMoveAt(session.warmupIndex);
+  const move = WARMUP_TUTORIAL.moves[step] || WARMUP_TUTORIAL.moves[0];
+  return warmupMoveAt(WARMUP.findIndex((item) => item.id === (move && move.warmupMove))) || warmupMoveAt(0);
+}
+
+function defaultCameraAngle(step = guideAnimStep) {
+  if (!session) return "side";
+  if (session.warmupOnly || session.phase === "warmup" || session.phase === "gate" || session.phase === "calibrate") {
+    return currentWarmupMove(step).cameraAngle || "side";
+  }
+  return cameraAngleForExercise(current());
+}
+
+function currentCameraAngle(step = guideAnimStep) {
+  if (guideOpen && guideViewAngle) return guideViewAngle;
+  return defaultCameraAngle(step);
+}
+
+function currentStanceCopy(step = guideAnimStep) {
+  return cameraStanceCopy(currentCameraAngle(step));
+}
+
+function demoViewOptions(step = guideAnimStep) {
+  const warmupActive = !!(session && (session.warmupOnly || session.phase === "warmup" || session.phase === "gate" || session.phase === "calibrate"));
+  const move = warmupActive ? currentWarmupMove(session && session.phase === "warmup" ? 0 : step) : null;
+  return {
+    view: currentCameraAngle(step),
+    warmup: warmupActive,
+    warmupMove: move ? move.id : undefined,
+  };
+}
+
+function stancePill(step = guideAnimStep) {
+  const angle = currentCameraAngle(step);
+  return el("p", {
+    class: `stance-pill is-${angle}`,
+    "data-angle": angle,
+    text: cameraStanceCopy(angle),
+  });
+}
+
 function currentTutorial() {
-  if (!session || session.warmupOnly || session.phase === "warmup") return WARMUP_TUTORIAL;
+  if (!session || session.warmupOnly || session.phase === "warmup") {
+    const move = currentWarmupMove();
+    return {
+      ...WARMUP_TUTORIAL,
+      cameraAngle: currentCameraAngle(),
+      camera: `${currentStanceCopy()}. 4–6 ft away, head to knees in frame.`,
+      exerciseId: move.exerciseId || WARMUP_TUTORIAL.exerciseId,
+      pattern: move.pattern || WARMUP_TUTORIAL.pattern,
+    };
+  }
   const exercise = current();
   const tutorial = exercise.tutorial || {};
+  const angle = cameraAngleForExercise(exercise);
   return {
     name: exercise.name,
     pattern: exercise.pattern,
     exerciseId: exercise.id,
-    camera: tutorial.camera || "Stand sideways, 4–6 ft away, head to knees in frame.",
+    cameraAngle: angle,
+    camera: tutorial.camera || `${cameraStanceCopy(angle)}. 4–6 ft away, head to knees in frame.`,
     steps: tutorial.steps || [exercise.detail, exercise.cues.good, exercise.cues.lockout],
     watch: tutorial.watch || exercise.cues.spine,
   };
@@ -1984,7 +2166,8 @@ function paintGuideFigure(poseFrame) {
   }
   const { width, height } = canvasSize(guideRefs.canvas);
   const projected = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
-  const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]));
+  const viewAngle = currentCameraAngle();
+  const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]), viewAngle);
   const spec = currentTutorial();
   const guideWarmup = !session || session.warmupOnly || session.phase === "warmup";
   const guideExercise = poseFrame.exerciseId || spec.exerciseId;
@@ -1997,6 +2180,7 @@ function paintGuideFigure(poseFrame) {
     plantFeet: guideExercise !== "plank",
     warmup: guideWarmup,
     mode: "guide",
+    viewAngle,
     mirror: false,
     box: { x: 0, y: 0, w: width, h: height },
   });
@@ -2020,7 +2204,8 @@ function paintPanelFigure(poseFrame) {
   }
   const { width, height } = canvasSize(liveRefs.panelCanvas);
   const projected = projectDemoJoints(poseFrame.demoJoints, poseFrame.demoBounds);
-  const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]));
+  const viewAngle = currentCameraAngle();
+  const landmarks = landmarksFromDemoJoints(projected.map(([x, y]) => [x / 100, y / 100]), viewAngle);
   const spec = currentTutorial();
   const panelWarmup = !session || session.warmupOnly || session.phase === "warmup" || session.phase === "gate" || session.phase === "calibrate";
   const panelExercise = poseFrame.exerciseId || spec.exerciseId;
@@ -2033,6 +2218,7 @@ function paintPanelFigure(poseFrame) {
     plantFeet: panelExercise !== "plank",
     warmup: panelWarmup,
     mode: "guide",
+    viewAngle,
     mirror: false,
     box: { x: 0, y: 0, w: width, h: height },
   });
@@ -2048,17 +2234,26 @@ function startPanelAnim() {
     const spec = currentTutorial();
     const u = (((now % GUIDE_REP_MS) + GUIDE_REP_MS) % GUIDE_REP_MS) / GUIDE_REP_MS;
     const step = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+    guideAnimStep = step;
     const move = spec.moves && spec.moves[step];
     const warmupMove = !session.warmupOnly ? false : true;
+    const viewOpts = demoViewOptions(step);
     const poseFrame = demoPose(now, {
       pattern: move ? move.pattern : spec.pattern,
       exerciseId: move ? move.exerciseId : spec.exerciseId,
       form: "good",
       calm: true,
       warmup: warmupMove || session.phase === "warmup",
+      view: viewOpts.view,
+      warmupMove: move && move.warmupMove ? move.warmupMove : viewOpts.warmupMove,
     });
     poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
     paintPanelFigure(poseFrame);
+    if (liveRefs.stance) {
+      liveRefs.stance.textContent = currentStanceCopy(step);
+      liveRefs.stance.dataset.angle = currentCameraAngle(step);
+      liveRefs.stance.className = `stance-pill is-${currentCameraAngle(step)}`;
+    }
     panelRaf = requestAnimationFrame(tick);
   };
   panelRaf = requestAnimationFrame(tick);
@@ -2073,35 +2268,74 @@ function startGuideAnim() {
     const spec = currentTutorial();
     const u = (((t % GUIDE_REP_MS) + GUIDE_REP_MS) % GUIDE_REP_MS) / GUIDE_REP_MS;
     const step = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+    guideAnimStep = step;
     const move = spec.moves && spec.moves[step];
     const warmupMove = !session || session.warmupOnly || session.phase === "warmup";
+    const viewOpts = demoViewOptions(step);
     const poseFrame = demoPose(t, {
       pattern: move ? move.pattern : spec.pattern,
       exerciseId: move ? move.exerciseId : spec.exerciseId,
       form: "good",
       calm: true,
       warmup: warmupMove,
+      view: viewOpts.view,
+      warmupMove: move && move.warmupMove ? move.warmupMove : viewOpts.warmupMove,
     });
     poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
     paintGuideFigure(poseFrame);
     guideRefs.step.textContent = `Step ${step + 1}`;
     guideRefs.steps.forEach((item, index) => item.classList.toggle("is-on", index === step));
+    if (guideRefs.stance) {
+      guideRefs.stance.textContent = currentStanceCopy(step);
+      guideRefs.stance.dataset.angle = currentCameraAngle(step);
+      guideRefs.stance.className = `stance-pill is-${currentCameraAngle(step)}`;
+    }
+    if (guideRefs.camera) guideRefs.camera.textContent = currentTutorial().camera;
     guideRaf = requestAnimationFrame(tick);
   };
   guideRaf = requestAnimationFrame(tick);
 }
 
+function setGuideViewAngle(angle) {
+  guideViewAngle = angle === "front" ? "front" : "side";
+  if (guideRefs.sideBtn) guideRefs.sideBtn.classList.toggle("is-on", guideViewAngle === "side");
+  if (guideRefs.frontBtn) guideRefs.frontBtn.classList.toggle("is-on", guideViewAngle === "front");
+  if (guideRefs.stance) {
+    guideRefs.stance.textContent = cameraStanceCopy(guideViewAngle);
+    guideRefs.stance.dataset.angle = guideViewAngle;
+    guideRefs.stance.className = `stance-pill is-${guideViewAngle}`;
+  }
+  if (guideOpen) startGuideAnim();
+}
+
 function renderGuide() {
   const spec = currentTutorial();
+  const angle = currentCameraAngle();
   const steps = spec.steps.map((text, index) => el("li", {}, [
     el("b", { text: String(index + 1) }),
     el("span", { text }),
   ]));
   const canvas = el("canvas", { class: "guide-canvas" });
+  const stance = stancePill();
+  const camera = el("p", { class: "guide-camera", text: spec.camera });
+  const sideBtn = el("button", {
+    class: `view-pill${angle === "side" ? " is-on" : ""}`,
+    type: "button",
+    onClick: () => { audio.unlock(); setGuideViewAngle("side"); },
+  }, "Side view");
+  const frontBtn = el("button", {
+    class: `view-pill${angle === "front" ? " is-on" : ""}`,
+    type: "button",
+    onClick: () => { audio.unlock(); setGuideViewAngle("front"); },
+  }, "Front view");
   guideRefs = {
     canvas,
     step: el("div", { class: "guide-step", text: "Step 1" }),
     steps,
+    stance,
+    camera,
+    sideBtn,
+    frontBtn,
   };
   const sheet = el("div", { class: "card guide-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Full Guide" }, [
     el("div", { class: "guide-demo" }, [
@@ -2111,7 +2345,9 @@ function renderGuide() {
     el("div", { class: "guide-copy" }, [
       el("p", { class: "guide-kicker", text: "How to do it" }),
       el("h2", { text: spec.name }),
-      el("p", { class: "guide-camera", text: spec.camera }),
+      stance,
+      el("div", { class: "view-toggle", role: "group", "aria-label": "Demo view" }, [sideBtn, frontBtn]),
+      camera,
       el("ol", { class: "guide-steps" }, steps),
       el("p", { class: "guide-watch", text: `Watch out for: ${spec.watch}` }),
       el("p", { class: "guide-hand", text: "✋ Raise a hand to continue" }),
@@ -2129,6 +2365,8 @@ function renderGuide() {
 function openGuide(options = {}) {
   if (!session || view !== "live") return;
   guideOpen = true;
+  guideViewAngle = null;
+  guideAnimStep = 0;
   session.guideOpen = true;
   session.guideContinue = !!options.startAfter;
   const existing = root.querySelector(".guide-modal");
@@ -2524,11 +2762,16 @@ window.addEventListener("resize", () => {
   applyChrome();
   if (view === "home" || view === "summary") render();
 });
+window.addEventListener("orientationchange", () => {
+  applyChrome();
+  if (view === "home" || view === "summary") render();
+});
 document.addEventListener("visibilitychange", () => {
   if (wakeWanted && document.visibilityState === "visible") holdScreenAwake();
   if (document.visibilityState === "visible") refreshServiceWorker();
 });
 document.addEventListener("pointerdown", () => {
+  lockLandscape();
   if (!audio.unlocked) audio.unlock();
 }, { capture: true });
 document.addEventListener("keydown", (event) => {
@@ -2572,6 +2815,8 @@ window.__kb = {
       repMs: GUIDE_REP_MS,
       calm: true,
       warmup: warmupMove,
+      view: currentCameraAngle(step),
+      warmupMove: move && move.warmupMove,
     });
     poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
     for (let i = 0; i < 6; i += 1) paintGuideFigure(poseFrame);
@@ -2713,9 +2958,12 @@ async function refreshServiceWorker() {
 }
 
 async function boot() {
+  mountRotateOverlay();
+  lockLandscape();
   applyChrome();
   await Promise.all([audio.load(), loadMotion()]);
   renderAndBars();
+  syncRotateOverlay();
   if ("serviceWorker" in navigator) {
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
