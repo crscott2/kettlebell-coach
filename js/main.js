@@ -102,7 +102,9 @@ let portraitDismissed = false;
 let guideViewAngle = null;
 let guideAnimStep = 0;
 let cameraSetupOpen = false;
-const GUIDE_REP_MS = 5400;
+const GUIDE_STEP_MS = 2200;
+const GUIDE_HOLD_MS = 1100;
+const GUIDE_REP_MS = (GUIDE_STEP_MS + GUIDE_HOLD_MS) * 3;
 const PORTRAIT_DISMISS_KEY = "kb-portrait-ok";
 audio.setMode(state.settings.audioMode);
 
@@ -1772,7 +1774,7 @@ function paint(poseFrame) {
   if (liveRefs.repDock) liveRefs.repDock.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
   liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay);
   if (liveRefs.doNow) liveRefs.doNow.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
-  if (liveRefs.voiceHint) liveRefs.voiceHint.classList.toggle("is-hidden", !voiceListening);
+  paintVoiceHint();
   startPanelAnim();
   syncVoiceListen();
   const checks = warmup
@@ -2235,9 +2237,51 @@ function currentTutorial() {
     exerciseId: exercise.id,
     cameraAngle: angle,
     camera: tutorial.camera || `${cameraStanceCopy(angle)}. 4–6 ft away, head to knees in frame.`,
+    titles: tutorial.titles || exercise.howto || [],
     steps: tutorial.steps || [exercise.detail, exercise.cues.good, exercise.cues.lockout],
     watch: tutorial.watch || exercise.cues.spine,
   };
+}
+
+function guidePlayback(t) {
+  const cycle = GUIDE_STEP_MS + GUIDE_HOLD_MS;
+  const total = cycle * 3;
+  const local = ((t % total) + total) % total;
+  const step = Math.min(2, Math.floor(local / cycle));
+  const within = local - step * cycle;
+  const holding = within >= GUIDE_STEP_MS;
+  const phase = holding ? 1 : within / GUIDE_STEP_MS;
+  return { step, phase, holding };
+}
+
+function guideDemoU(step, phase, holding, warmup) {
+  if (warmup) {
+    const peak = [0.55, 0.25, 0.5][step] ?? 0.5;
+    return holding ? peak : phase;
+  }
+  const start = step / 3;
+  const end = (step + 1) / 3;
+  return holding ? end : start + phase * (end - start);
+}
+
+function guideStepLabel(spec, step) {
+  const title = (spec.titles && spec.titles[step]) || `Step ${step + 1}`;
+  return `Step ${step + 1} of 3 · ${title}`;
+}
+
+function syncGuideChrome(step) {
+  const spec = currentTutorial();
+  const angle = currentCameraAngle(step);
+  if (guideRefs.step) guideRefs.step.textContent = guideStepLabel(spec, step);
+  if (guideRefs.steps) guideRefs.steps.forEach((item, index) => item.classList.toggle("is-on", index === step));
+  if (guideRefs.sideBtn) guideRefs.sideBtn.classList.toggle("is-on", angle === "side");
+  if (guideRefs.frontBtn) guideRefs.frontBtn.classList.toggle("is-on", angle === "front");
+  if (guideRefs.stance) {
+    guideRefs.stance.textContent = cameraStanceCopy(angle);
+    guideRefs.stance.dataset.angle = angle;
+    guideRefs.stance.className = `stance-pill is-${angle}`;
+  }
+  if (guideRefs.camera) guideRefs.camera.textContent = spec.camera;
 }
 
 function paintGuideFigure(poseFrame) {
@@ -2314,8 +2358,8 @@ function startPanelAnim() {
       return;
     }
     const spec = currentTutorial();
-    const u = (((now % GUIDE_REP_MS) + GUIDE_REP_MS) % GUIDE_REP_MS) / GUIDE_REP_MS;
-    const step = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+    const play = guidePlayback(now);
+    const step = play.step;
     guideAnimStep = step;
     const move = spec.moves && spec.moves[step];
     const warmupMove = !session.warmupOnly ? false : true;
@@ -2328,6 +2372,7 @@ function startPanelAnim() {
       warmup: warmupMove || session.phase === "warmup",
       view: viewOpts.view,
       warmupMove: move && move.warmupMove ? move.warmupMove : viewOpts.warmupMove,
+      demoU: guideDemoU(step, play.phase, play.holding, !!(move || warmupMove || session.phase === "warmup")),
     });
     poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
     paintPanelFigure(poseFrame);
@@ -2348,8 +2393,8 @@ function startGuideAnim() {
     if (!guideOpen || !guideRefs.step) return;
     const t = now - started;
     const spec = currentTutorial();
-    const u = (((t % GUIDE_REP_MS) + GUIDE_REP_MS) % GUIDE_REP_MS) / GUIDE_REP_MS;
-    const step = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+    const play = guidePlayback(t);
+    const step = play.step;
     guideAnimStep = step;
     const move = spec.moves && spec.moves[step];
     const warmupMove = !session || session.warmupOnly || session.phase === "warmup";
@@ -2362,17 +2407,11 @@ function startGuideAnim() {
       warmup: warmupMove,
       view: viewOpts.view,
       warmupMove: move && move.warmupMove ? move.warmupMove : viewOpts.warmupMove,
+      demoU: guideDemoU(step, play.phase, play.holding, warmupMove),
     });
     poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
     paintGuideFigure(poseFrame);
-    guideRefs.step.textContent = `Step ${step + 1}`;
-    guideRefs.steps.forEach((item, index) => item.classList.toggle("is-on", index === step));
-    if (guideRefs.stance) {
-      guideRefs.stance.textContent = currentStanceCopy(step);
-      guideRefs.stance.dataset.angle = currentCameraAngle(step);
-      guideRefs.stance.className = `stance-pill is-${currentCameraAngle(step)}`;
-    }
-    if (guideRefs.camera) guideRefs.camera.textContent = currentTutorial().camera;
+    syncGuideChrome(step);
     guideRaf = requestAnimationFrame(tick);
   };
   guideRaf = requestAnimationFrame(tick);
@@ -2410,10 +2449,12 @@ function renderGuide() {
     type: "button",
     onClick: () => { audio.unlock(); setGuideViewAngle("front"); },
   }, "Front view");
+  const stepsList = el("ol", { class: "guide-steps" }, steps);
   guideRefs = {
     canvas,
-    step: el("div", { class: "guide-step", text: "Step 1" }),
+    step: el("div", { class: "guide-step", text: guideStepLabel(spec, 0) }),
     steps,
+    stepsList,
     stance,
     camera,
     sideBtn,
@@ -2425,12 +2466,16 @@ function renderGuide() {
       guideRefs.step,
     ]),
     el("div", { class: "guide-copy" }, [
-      el("p", { class: "guide-kicker", text: "How to do it" }),
-      el("h2", { text: spec.name }),
-      stance,
-      el("div", { class: "view-toggle", role: "group", "aria-label": "Demo view" }, [sideBtn, frontBtn]),
-      camera,
-      el("ol", { class: "guide-steps" }, steps),
+      el("div", { class: "guide-copy-head" }, [
+        el("p", { class: "guide-kicker", text: "How to do it" }),
+        el("h2", { text: spec.name }),
+        el("div", { class: "guide-meta" }, [
+          stance,
+          el("div", { class: "view-toggle", role: "group", "aria-label": "Demo view" }, [sideBtn, frontBtn]),
+        ]),
+        camera,
+      ]),
+      stepsList,
       el("p", { class: "guide-watch", text: `Watch out for: ${spec.watch}` }),
       el("p", { class: "guide-hand", text: "✋ Raise a hand to continue" }),
       el("button", { class: "guide-gotit", type: "button", onClick: () => { audio.unlock(); closeGuide(); } }, "Got it"),
@@ -2480,11 +2525,41 @@ function closeGuide() {
 }
 
 function speechEngine() {
+  if (!voiceCommandsEnabled()) return null;
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
 function voiceCommandsEnabled() {
-  return true;
+  return state.settings.voiceCommands === true;
+}
+
+function paintVoiceHint() {
+  if (!liveRefs.voiceHint) return;
+  const label = liveRefs.voiceHint.querySelector(".voice-label");
+  if (!voiceCommandsEnabled()) {
+    liveRefs.voiceHint.classList.remove("is-hidden", "is-on");
+    liveRefs.voiceHint.classList.add("is-off");
+    if (label) label.textContent = "Mic off";
+    liveRefs.voiceHint.setAttribute("aria-label", "Microphone commands off");
+    return;
+  }
+  liveRefs.voiceHint.classList.remove("is-off");
+  liveRefs.voiceHint.classList.toggle("is-on", !!voiceListening);
+  liveRefs.voiceHint.classList.toggle("is-hidden", !voiceListening);
+  if (label) label.textContent = "\"help\" · \"done\"";
+  liveRefs.voiceHint.setAttribute("aria-label", voiceListening ? "Listening for help or done" : "Microphone commands on");
+}
+
+function setVoiceCommands(enabled) {
+  state.settings.voiceCommands = !!enabled;
+  state.settings.micDefaultOffMigrated = true;
+  persist();
+  if (voiceCommandsEnabled()) {
+    if (canListenForVoice()) startVoiceListen();
+    else paintVoiceHint();
+  } else {
+    haltSpeechRecognition();
+  }
 }
 
 function workoutActivelyRunning() {
@@ -2525,7 +2600,7 @@ function haltSpeechRecognition() {
       /* Recognition may already be idle. */
     }
   }
-  if (liveRefs.voiceHint) liveRefs.voiceHint.classList.add("is-hidden");
+  paintVoiceHint();
 }
 
 function stopVoiceListen() {
@@ -2552,9 +2627,12 @@ function trackerStillStarting() {
 }
 
 function startVoiceListen() {
+  if (!canListenForVoice()) {
+    paintVoiceHint();
+    return;
+  }
   const Engine = speechEngine();
   if (!Engine) return;
-  if (!canListenForVoice()) return;
   voiceWanted = true;
   if (voiceRec) return;
   try {
@@ -2584,7 +2662,7 @@ function startVoiceListen() {
         try {
           rec.start();
           voiceListening = true;
-          if (liveRefs.voiceHint) liveRefs.voiceHint.classList.remove("is-hidden");
+          paintVoiceHint();
         } catch {
           voiceListening = false;
         }
@@ -2593,7 +2671,7 @@ function startVoiceListen() {
     voiceRec = rec;
     rec.start();
     voiceListening = true;
-    if (liveRefs.voiceHint) liveRefs.voiceHint.classList.remove("is-hidden");
+    paintVoiceHint();
   } catch {
     voiceListening = false;
     voiceRec = null;
@@ -2628,7 +2706,7 @@ function syncVoiceListen() {
       /* start() throws if already started */
     }
   } else if (!voiceRec) startVoiceListen();
-  if (liveRefs.voiceHint) liveRefs.voiceHint.classList.toggle("is-hidden", !voiceListening);
+  paintVoiceHint();
 }
 
 function openSettings() {
@@ -2690,6 +2768,23 @@ function renderSettings() {
         },
       }, "Test Voice"),
       el("p", { class: "help", text: "Ara’s coaching needs one tap to unlock sound on iPhone. If the Ring/Silent switch is on mute, or volume is down, Safari stays quiet." }),
+    ]),
+    settingsCard("Mic commands", [
+      el("button", {
+        class: `ghost-btn mic-commands-toggle${voiceCommandsEnabled() ? " is-on" : ""}`,
+        type: "button",
+        "aria-pressed": voiceCommandsEnabled() ? "true" : "false",
+        onClick: () => {
+          audio.unlock();
+          const next = !voiceCommandsEnabled();
+          setVoiceCommands(next);
+          showToast(next ? "Mic commands on. Say help or done during a workout." : "Mic commands off.");
+          closeSettings();
+          openSettings();
+          if (view === "live") paint(session && session.lastPose);
+        },
+      }, voiceCommandsEnabled() ? "Mic commands (“help” / “done”): on" : "Mic commands (“help” / “done”): off"),
+      el("p", { class: "help", text: "Off by default. iOS Safari can hold the microphone open if this is enabled." }),
     ]),
     settingsCard("Camera", [
       cameraFacingToggle("settings"),
@@ -2944,23 +3039,23 @@ window.__kb = {
     if (!guideOpen) openGuide();
     stopGuideAnim();
     const spec = currentTutorial();
-    const u = (((t % GUIDE_REP_MS) + GUIDE_REP_MS) % GUIDE_REP_MS) / GUIDE_REP_MS;
-    const step = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+    const play = guidePlayback(t);
+    const step = play.step;
     const move = spec.moves && spec.moves[step];
     const warmupMove = !session || session.warmupOnly || session.phase === "warmup";
     const poseFrame = demoPose(t, {
       pattern: move ? move.pattern : spec.pattern,
       exerciseId: move ? move.exerciseId : spec.exerciseId,
       form: "good",
-      repMs: GUIDE_REP_MS,
       calm: true,
       warmup: warmupMove,
       view: currentCameraAngle(step),
       warmupMove: move && move.warmupMove,
+      demoU: guideDemoU(step, play.phase, play.holding, warmupMove),
     });
     poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
-    for (let i = 0; i < 6; i += 1) paintGuideFigure(poseFrame);
-    if (guideRefs.step) guideRefs.step.textContent = `Step ${step + 1}`;
+    for (let i = 0; i < 10; i += 1) paintGuideFigure(poseFrame);
+    syncGuideChrome(step);
   },
   skipCalibration() {
     skipCalibration();
@@ -3048,6 +3143,8 @@ window.__kb = {
       voiceListening: !!voiceListening,
       voiceWanted: !!voiceWanted,
       voiceActive: !!voiceRec,
+      voiceCommands: voiceCommandsEnabled(),
+      micDefaultOffMigrated: state.settings.micDefaultOffMigrated === true,
       panelSkeleton: !!(liveRefs.panelCanvas && !liveRefs.panelCanvas.classList.contains("is-hidden")),
       panelSkeletonReady: !!(panelSkeleton && panelSkeleton.ready),
       howtoSteps: document.querySelectorAll(".howto-step").length,

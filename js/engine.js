@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.3.9";
-export const CACHE_NAME = "kb-coach-v14";
+export const VERSION = "1.3.10";
+export const CACHE_NAME = "kb-coach-v15";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -105,6 +105,8 @@ export function freshState(now = new Date()) {
       cameraFacing: "environment",
       cameraFeed: true,
       showPoints: true,
+      voiceCommands: false,
+      micDefaultOffMigrated: true,
     },
     modifiers: { repDelta: 0, timeDelta: 0, restDelta: 0 },
     logs: [],
@@ -127,7 +129,8 @@ export function freshState(now = new Date()) {
 export function normalizeState(raw) {
   const base = freshState();
   if (!raw || typeof raw !== "object") return base;
-  const settings = { ...base.settings, ...(raw.settings || {}) };
+  const rawSettings = raw.settings && typeof raw.settings === "object" ? raw.settings : {};
+  const settings = { ...base.settings, ...rawSettings };
   if (!["full", "short", "chimes"].includes(settings.audioMode)) settings.audioMode = "full";
   if (!["auto", "tv", "phone"].includes(settings.tvMode)) settings.tvMode = "auto";
   if (!["user", "environment"].includes(settings.cameraFacing)) settings.cameraFacing = "environment";
@@ -135,6 +138,15 @@ export function normalizeState(raw) {
   settings.demo = !!settings.demo;
   settings.cameraFeed = settings.cameraFeed !== false;
   settings.showPoints = settings.showPoints !== false;
+  // Saved installs from v1.3.6–v1.3.9 never stored this flag. Force mic commands
+  // off once, then honor an explicit opt-in on later loads.
+  if (rawSettings.micDefaultOffMigrated === true) {
+    settings.voiceCommands = rawSettings.voiceCommands === true;
+    settings.micDefaultOffMigrated = true;
+  } else {
+    settings.voiceCommands = false;
+    settings.micDefaultOffMigrated = true;
+  }
   const weight = Number(settings.weight);
   settings.weight = Number.isFinite(weight) && weight > 0 && weight < 200 ? Math.round(weight * 10) / 10 : null;
   const perWeek = Number(settings.sessionsPerWeek);
@@ -661,7 +673,7 @@ function curvePose(tMs, options, curve) {
     source: "demo",
     landmarks: null,
     haloAngle: wrapAngle(read("haloAngleAppUnwrapped", read("haloAngleMidUnwrapped", 0))),
-    demoJoints: options.pin ? null : textbookDemoJoints(exerciseId, u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
+    demoJoints: options.pin ? null : textbookDemoJoints(exerciseId, options.demoU ?? u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
     demoBounds: null,
     exerciseId: options.exerciseId || exerciseId,
   };
@@ -733,7 +745,7 @@ export function demoPose(tMs, options = {}) {
     source: "demo",
     landmarks: null,
     haloAngle: pattern === "halo" ? (tMs / 700) * Math.PI * 2 : 0,
-    demoJoints: options.pin ? null : textbookDemoJoints(options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift", u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
+    demoJoints: options.pin ? null : textbookDemoJoints(options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift", options.demoU ?? u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
     exerciseId: options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift",
   };
   if (pose.demoJoints) pose.demoBounds = demoJointBounds(pose.demoJoints);
