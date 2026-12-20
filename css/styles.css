@@ -106,10 +106,18 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: #fff;
+  background: #1A1C1E;
   display: grid;
   place-items: center;
   flex: none;
+  overflow: hidden;
+  box-shadow: 0 0 0 1.5px #343942;
+}
+.logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
 }
 .wordmark { display: flex; align-items: baseline; gap: 7px; }
 .word-kb { font-weight: 650; font-size: 22px; letter-spacing: -0.04em; }
@@ -1119,6 +1127,98 @@ body[data-layout="phone"] { min-height: 100dvh; overflow: auto; }
 .history { list-style: none; margin: 0; padding: 0; }
 .history li { padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05); font-size: 14px; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+.settings-modal {
+  background: rgba(12, 13, 15, 0.72);
+}
+.settings-dialog.card,
+.settings-dialog {
+  background: #1C1E21;
+  border: 1px solid #343942;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: #F4F5F7;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-dialog h2 {
+  margin: 0;
+  color: #F7F8FA;
+  font-weight: 640;
+}
+.settings-dialog .ver {
+  color: #C5CAD1;
+  letter-spacing: 0.08em;
+}
+.settings-head { align-items: center; }
+.settings-close {
+  flex: none;
+  min-width: 84px;
+  background: #262A30;
+  border: 1px solid #343942;
+  color: #F4F5F7;
+}
+.settings-card {
+  background: #262A30;
+  border: 1px solid #343942;
+  border-radius: 16px;
+  padding: 12px;
+}
+.settings-dialog h3 {
+  margin: 0 0 8px;
+  color: #E8EAED;
+}
+.settings-dialog .help {
+  color: #C5CAD1;
+  line-height: 1.4;
+}
+.settings-dialog .ghost-btn,
+.settings-dialog .text-btn,
+.settings-dialog .cam-switch-btn {
+  background: #22252A;
+  border: 1px solid #343942;
+  color: #F4F5F7;
+}
+.settings-dialog .ghost-btn.is-on,
+.settings-dialog .cam-switch-btn.is-on {
+  background: #343942;
+  border-color: #F5D000;
+  color: #FFF4B0;
+}
+.settings-dialog .ghost-btn:disabled {
+  color: #9AA1AA;
+  border-color: #343942;
+  background: #1C1E21;
+  opacity: 1;
+}
+.settings-dialog .text-btn {
+  color: #F0C9CC;
+  background: transparent;
+}
+.settings-dialog .cam-switch {
+  background: #1C1E21;
+  border: 1px solid #343942;
+}
+.settings-dialog .field { color: #D5D9DE; }
+.settings-dialog .field input,
+.settings-dialog .field select,
+.settings-dialog .row-actions input,
+.settings-dialog .row-actions select {
+  background: #1C1E21;
+  border: 1px solid #343942;
+  color: #F7F8FA;
+}
+.settings-dialog .history li {
+  color: #E8EAED;
+  border-bottom-color: #343942;
+}
+.settings-dialog .row-actions input,
+.settings-dialog .row-actions select {
+  border-radius: 12px;
+  padding: 10px 12px;
+}
 .toast {
   position: fixed;
   bottom: 18px;

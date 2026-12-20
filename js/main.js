@@ -124,13 +124,6 @@ function svgIcon(path, color) {
   ]);
 }
 
-function lockIcon() {
-  return el("svg", { viewBox: "0 0 24 24", width: "18", height: "18", "aria-hidden": "true" }, [
-    el("rect", { x: "6", y: "11", width: "12", height: 9, rx: "2", fill: "#12181f" }),
-    el("path", { d: "M8 11V8a4 4 0 0 1 8 0v3", fill: "none", stroke: "#12181f", "stroke-width": "2" }),
-  ]);
-}
-
 function gearIcon() {
   return svgIcon("M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.2 3.1-1.5-.3a6.8 6.8 0 0 0-.6-1.5l.9-1.2a.8.8 0 0 0-.1-1l-1.4-1.4a.8.8 0 0 0-1-.1l-1.2.9a6.8 6.8 0 0 0-1.5-.6L13.4 4.8a.8.8 0 0 0-.8-.8h-2a.8.8 0 0 0-.8.8l-.3 1.5a6.8 6.8 0 0 0-1.5.6l-1.2-.9a.8.8 0 0 0-1 .1L3.4 7.5a.8.8 0 0 0-.1 1l.9 1.2c-.3.5-.5 1-.6 1.5l-1.5.3a.8.8 0 0 0-.7.8v2c0 .4.3.7.7.8l1.5.3c.1.5.3 1 .6 1.5l-.9 1.2a.8.8 0 0 0 .1 1l1.4 1.4a.8.8 0 0 0 1 .1l1.2-.9c.5.3 1 .5 1.5.6l.3 1.5c.1.4.4.7.8.7h2c.4 0 .7-.3.8-.7l.3-1.5c.5-.1 1-.3 1.5-.6l1.2.9a.8.8 0 0 0 1-.1l1.4-1.4a.8.8 0 0 0 .1-1l-.9-1.2c.3-.5.5-1 .6-1.5l1.5-.3a.8.8 0 0 0 .7-.8v-2a.8.8 0 0 0-.7-.8z");
 }
@@ -169,12 +162,27 @@ function showToast(message) {
 
 function brand() {
   return el("div", { class: "brand" }, [
-    el("div", { class: "logo", "aria-hidden": "true" }, [lockIcon()]),
+    el("div", { class: "logo", "aria-hidden": "true" }, [
+      el("img", {
+        class: "logo-img",
+        src: `assets/icon-192.png?v=${VERSION}`,
+        alt: "",
+        width: "36",
+        height: "36",
+      }),
+    ]),
     el("div", { class: "wordmark" }, [
       el("span", { class: "word-kb", text: "kb" }),
       el("span", { class: "word-coach", text: "coach" }),
       el("span", { class: "ver", text: `v${VERSION}` }),
     ]),
+  ]);
+}
+
+function settingsCard(title, kids) {
+  return el("section", { class: "settings-card" }, [
+    title ? el("h3", { text: title }) : null,
+    ...(Array.isArray(kids) ? kids : [kids]),
   ]);
 }
 
@@ -2280,163 +2288,174 @@ function renderSettings() {
   const perWeek = el("input", { type: "number", min: "1", max: "7", value: String(state.settings.sessionsPerWeek) });
   const time = el("input", { type: "time", value: state.settings.reminderTime });
   const status = el("p", { class: "help", text: creds.repo ? "Saved on this device only." : "Not configured." });
-  const dialog = el("div", { class: "card dialog", role: "dialog", "aria-modal": "true", "aria-label": "Settings" }, [
-    el("div", { class: "kicker-row" }, [
+  const dialog = el("div", { class: "card dialog settings-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Settings" }, [
+    el("div", { class: "kicker-row settings-head" }, [
       el("h2", { text: "Settings" }),
-      el("button", { class: "ghost-btn", type: "button", onClick: closeSettings }, "Close"),
+      el("button", { class: "ghost-btn settings-close", type: "button", onClick: closeSettings }, "Close"),
     ]),
     el("p", { class: "ver", text: `v${VERSION} · cache ${CACHE_NAME}` }),
-    el("h3", { text: "Audio" }),
-    el("div", { class: "seg" }, ["full", "short", "chimes"].map((mode) => el("button", {
-      class: `ghost-btn${state.settings.audioMode === mode ? " is-on" : ""}`,
-      type: "button",
-      onClick: () => {
-        audio.unlock();
-        state.settings.audioMode = mode;
-        audio.setMode(mode);
-        persist();
-        if (mode !== "chimes") audio.preview();
-        closeSettings();
-        openSettings();
-      },
-    }, { full: "Full Coach", short: "Short Cues", chimes: "Chimes Only" }[mode]))),
-    el("button", {
-      class: "ghost-btn test-voice",
-      type: "button",
-      onClick: () => {
-        audio.unlock();
-        if (state.settings.audioMode === "chimes") {
-          state.settings.audioMode = "full";
-          audio.setMode("full");
-          persist();
-        }
-        audio.preview();
-        showToast("If you still hear nothing, check the iPhone Ring/Silent switch and volume.");
-      },
-    }, "Test Voice"),
-    el("p", { class: "help", text: "Ara’s coaching needs one tap to unlock sound on iPhone. If the Ring/Silent switch is on mute, or volume is down, Safari stays quiet." }),
-    el("h3", { text: "Camera" }),
-    cameraFacingToggle("settings"),
-    el("p", { class: "help", text: "Back (Wide) uses the rear ultra-wide lens when this phone exposes it. Front stays mirrored." }),
-    el("h3", { text: "Body points" }),
-    el("button", {
-      class: "ghost-btn",
-      type: "button",
-      onClick: () => {
-        audio.unlock();
-        state.settings.showPoints = state.settings.showPoints === false;
-        persist();
-        showToast(state.settings.showPoints ? "Body points on." : "Body points hidden.");
-        closeSettings();
-        if (view === "live") paint(session && session.lastPose);
-        else render();
-      },
-    }, state.settings.showPoints === false ? "Body points: off" : "Body points: on"),
-    el("h3", { text: "Practice" }),
-    el("button", {
-      class: "ghost-btn",
-      type: "button",
-      onClick: () => {
-        audio.unlock();
-        closeSettings();
-        start("program", true);
-      },
-    }, "Try Demo Mode"),
-    el("h3", { text: "Skeleton lighting" }),
-    el("div", { class: "seg" }, THEMES.map((theme) => {
-      const open = state.unlockedThemes.includes(theme.id);
-      return el("button", {
-        class: `ghost-btn${state.settings.theme === theme.id ? " is-on" : ""}`,
+    settingsCard("Audio", [
+      el("div", { class: "seg" }, ["full", "short", "chimes"].map((mode) => el("button", {
+        class: `ghost-btn${state.settings.audioMode === mode ? " is-on" : ""}`,
         type: "button",
-        disabled: open ? false : true,
         onClick: () => {
-          if (!open) return;
-          state.settings.theme = theme.id;
+          audio.unlock();
+          state.settings.audioMode = mode;
+          audio.setMode(mode);
           persist();
-          applyChrome();
+          if (mode !== "chimes") audio.preview();
           closeSettings();
           openSettings();
         },
-      }, open ? theme.name : `${theme.name} · locked`);
-    })),
-    el("h3", { text: "Optional bell weight" }),
-    el("div", { class: "row-actions" }, [
-      weightInput,
-      unit,
-      el("button", { class: "ghost-btn", type: "button", onClick: () => {
-        const value = Number(weightInput.value);
-        state.settings.weight = Number.isFinite(value) && value > 0 ? value : null;
-        state.settings.weightUnit = unit.value === "kg" ? "kg" : "lb";
-        persist();
-        showToast(state.settings.weight ? "Saved for your log only." : "Weight cleared.");
-      } }, "Save weight"),
+      }, { full: "Full Coach", short: "Short Cues", chimes: "Chimes Only" }[mode]))),
+      el("button", {
+        class: "ghost-btn test-voice",
+        type: "button",
+        onClick: () => {
+          audio.unlock();
+          if (state.settings.audioMode === "chimes") {
+            state.settings.audioMode = "full";
+            audio.setMode("full");
+            persist();
+          }
+          audio.preview();
+          showToast("If you still hear nothing, check the iPhone Ring/Silent switch and volume.");
+        },
+      }, "Test Voice"),
+      el("p", { class: "help", text: "Ara’s coaching needs one tap to unlock sound on iPhone. If the Ring/Silent switch is on mute, or volume is down, Safari stays quiet." }),
     ]),
-    el("p", { class: "help", text: "Never shown on the workout cards. Leave blank if you don't want it stored." }),
-    el("h3", { text: "Week rhythm" }),
-    el("div", { class: "row-actions" }, [
-      perWeek,
-      time,
-      el("button", { class: "ghost-btn", type: "button", onClick: () => {
-        state.settings.sessionsPerWeek = Math.min(7, Math.max(1, Number(perWeek.value) || 3));
-        state.settings.reminderTime = time.value || "07:00";
-        persist();
-        showToast("Week goal saved.");
-      } }, "Save goal"),
-      el("button", { class: "ghost-btn", type: "button", onClick: () => download("kb-coach.ics", buildIcs(state.settings), "text/calendar") }, "Add to Apple Calendar"),
+    settingsCard("Camera", [
+      cameraFacingToggle("settings"),
+      el("p", { class: "help", text: "Back (Wide) uses the rear ultra-wide lens when this phone exposes it. Front stays mirrored." }),
     ]),
-    el("h3", { text: "Backup" }),
-    el("div", { class: "row-actions" }, [
-      el("button", { class: "ghost-btn", type: "button", onClick: () => download("kb-coach-backup.json", JSON.stringify(exportPayload(state, audio.bagSnapshot()), null, 2), "application/json") }, "Export JSON"),
-      el("button", { class: "ghost-btn", type: "button", onClick: pickBackup }, "Import JSON"),
-      el("button", { class: "ghost-btn", type: "button", onClick: () => copySummary(latestEntry()) }, "Copy Summary for Ara"),
+    settingsCard("Body points", [
+      el("button", {
+        class: "ghost-btn",
+        type: "button",
+        onClick: () => {
+          audio.unlock();
+          state.settings.showPoints = state.settings.showPoints === false;
+          persist();
+          showToast(state.settings.showPoints ? "Body points on." : "Body points hidden.");
+          closeSettings();
+          if (view === "live") paint(session && session.lastPose);
+          else render();
+        },
+      }, state.settings.showPoints === false ? "Body points: off" : "Body points: on"),
     ]),
-    el("h3", { text: "Recent sessions" }),
-    el("ul", { class: "history" }, state.logs.slice(-6).reverse().map((log) => el("li", { text: `${log.date} · ${log.program} · ${log.totalReps} reps · ${log.cleanPct}% clean` })) ),
-    state.logs.length ? null : el("p", { class: "help", text: "No sessions yet." }),
-    el("h3", { text: "Private GitHub sync" }),
-    el("p", { class: "help", text: "Optional. A fine-grained token with Contents on one private repo, stored only in localStorage on this device. It is not in the backup and not written into the app." }),
-    el("label", { class: "field" }, ["Repo", repoInput]),
-    el("label", { class: "field" }, ["Token", tokenInput]),
-    status,
-    el("div", { class: "row-actions" }, [
-      el("button", { class: "ghost-btn", type: "button", onClick: () => {
-        const repo = parseRepo(repoInput.value);
-        const token = parseToken(tokenInput.value);
-        if (!repo || !token) {
-          status.textContent = "Use owner/repo and a token of letters, numbers, _ or -.";
+    settingsCard("Practice", [
+      el("button", {
+        class: "ghost-btn",
+        type: "button",
+        onClick: () => {
+          audio.unlock();
+          closeSettings();
+          start("program", true);
+        },
+      }, "Try Demo Mode"),
+    ]),
+    settingsCard("Skeleton lighting", [
+      el("div", { class: "seg" }, THEMES.map((theme) => {
+        const open = state.unlockedThemes.includes(theme.id);
+        return el("button", {
+          class: `ghost-btn${state.settings.theme === theme.id ? " is-on" : ""}`,
+          type: "button",
+          disabled: open ? false : true,
+          onClick: () => {
+            if (!open) return;
+            state.settings.theme = theme.id;
+            persist();
+            applyChrome();
+            closeSettings();
+            openSettings();
+          },
+        }, open ? theme.name : `${theme.name} · locked`);
+      })),
+    ]),
+    settingsCard("Optional bell weight", [
+      el("div", { class: "row-actions" }, [
+        weightInput,
+        unit,
+        el("button", { class: "ghost-btn", type: "button", onClick: () => {
+          const value = Number(weightInput.value);
+          state.settings.weight = Number.isFinite(value) && value > 0 ? value : null;
+          state.settings.weightUnit = unit.value === "kg" ? "kg" : "lb";
+          persist();
+          showToast(state.settings.weight ? "Saved for your log only." : "Weight cleared.");
+        } }, "Save weight"),
+      ]),
+      el("p", { class: "help", text: "Never shown on the workout cards. Leave blank if you don't want it stored." }),
+    ]),
+    settingsCard("Week rhythm", [
+      el("div", { class: "row-actions" }, [
+        perWeek,
+        time,
+        el("button", { class: "ghost-btn", type: "button", onClick: () => {
+          state.settings.sessionsPerWeek = Math.min(7, Math.max(1, Number(perWeek.value) || 3));
+          state.settings.reminderTime = time.value || "07:00";
+          persist();
+          showToast("Week goal saved.");
+        } }, "Save goal"),
+        el("button", { class: "ghost-btn", type: "button", onClick: () => download("kb-coach.ics", buildIcs(state.settings), "text/calendar") }, "Add to Apple Calendar"),
+      ]),
+    ]),
+    settingsCard("Backup", [
+      el("div", { class: "row-actions" }, [
+        el("button", { class: "ghost-btn", type: "button", onClick: () => download("kb-coach-backup.json", JSON.stringify(exportPayload(state, audio.bagSnapshot()), null, 2), "application/json") }, "Export JSON"),
+        el("button", { class: "ghost-btn", type: "button", onClick: pickBackup }, "Import JSON"),
+        el("button", { class: "ghost-btn", type: "button", onClick: () => copySummary(latestEntry()) }, "Copy Summary for Ara"),
+      ]),
+    ]),
+    settingsCard("Recent sessions", [
+      el("ul", { class: "history" }, state.logs.slice(-6).reverse().map((log) => el("li", { text: `${log.date} · ${log.program} · ${log.totalReps} reps · ${log.cleanPct}% clean` })) ),
+      state.logs.length ? null : el("p", { class: "help", text: "No sessions yet." }),
+    ]),
+    settingsCard("Private GitHub sync", [
+      el("p", { class: "help", text: "Optional. A fine-grained token with Contents on one private repo, stored only in localStorage on this device. It is not in the backup and not written into the app." }),
+      el("label", { class: "field" }, ["Repo", repoInput]),
+      el("label", { class: "field" }, ["Token", tokenInput]),
+      status,
+      el("div", { class: "row-actions" }, [
+        el("button", { class: "ghost-btn", type: "button", onClick: () => {
+          const repo = parseRepo(repoInput.value);
+          const token = parseToken(tokenInput.value);
+          if (!repo || !token) {
+            status.textContent = "Use owner/repo and a token of letters, numbers, _ or -.";
+            return;
+          }
+          saveGithub({ repo, token });
+          status.textContent = "Saved on this device only.";
+        } }, "Save token"),
+        el("button", { class: "ghost-btn", type: "button", onClick: async () => {
+          status.textContent = "Checking…";
+          const result = await checkRepo({ repo: repoInput.value, token: tokenInput.value });
+          status.textContent = result.ok ? "Repo reachable." : result.error;
+        } }, "Check access"),
+        el("button", { class: "ghost-btn", type: "button", onClick: () => { clearGithub(); tokenInput.value = ""; repoInput.value = ""; status.textContent = "Removed from this device."; } }, "Remove token"),
+      ]),
+    ]),
+    settingsCard("Reset", [
+      el("button", { class: "text-btn", type: "button", onClick: (event) => {
+        if (event.currentTarget.dataset.armed !== "1") {
+          event.currentTarget.dataset.armed = "1";
+          event.currentTarget.textContent = "Tap again to erase this device";
           return;
         }
-        saveGithub({ repo, token });
-        status.textContent = "Saved on this device only.";
-      } }, "Save token"),
-      el("button", { class: "ghost-btn", type: "button", onClick: async () => {
-        status.textContent = "Checking…";
-        const result = await checkRepo({ repo: repoInput.value, token: tokenInput.value });
-        status.textContent = result.ok ? "Repo reachable." : result.error;
-      } }, "Check access"),
-      el("button", { class: "ghost-btn", type: "button", onClick: () => { clearGithub(); tokenInput.value = ""; repoInput.value = ""; status.textContent = "Removed from this device."; } }, "Remove token"),
+        state = saveState({ version: 1 });
+        clearGithub();
+        audio.replaceBags({});
+        summary = null;
+        session = null;
+        selectedDay = "A";
+        view = "home";
+        releaseScreenAwake();
+        closeSettings();
+        render();
+        showToast("Progress on this device was cleared.");
+      } }, "Reset progress"),
     ]),
-    el("h3", { text: "Reset" }),
-    el("button", { class: "text-btn", type: "button", onClick: (event) => {
-      if (event.currentTarget.dataset.armed !== "1") {
-        event.currentTarget.dataset.armed = "1";
-        event.currentTarget.textContent = "Tap again to erase this device";
-        return;
-      }
-      state = saveState({ version: 1 });
-      clearGithub();
-      audio.replaceBags({});
-      summary = null;
-      session = null;
-      selectedDay = "A";
-      view = "home";
-      releaseScreenAwake();
-      closeSettings();
-      render();
-      showToast("Progress on this device was cleared.");
-    } }, "Reset progress"),
   ]);
-  const scrim = el("div", { class: "modal", onClick: (event) => { if (event.target === scrim) closeSettings(); } }, [dialog]);
+  const scrim = el("div", { class: "modal settings-modal", onClick: (event) => { if (event.target === scrim) closeSettings(); } }, [dialog]);
   return scrim;
 }
 

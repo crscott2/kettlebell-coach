@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v11. App version v1.3.6. */
-const CACHE = "kb-coach-v11";
+/* KB Coach service worker. Cache name kb-coach-v12. App version v1.3.7. */
+const CACHE = "kb-coach-v12";
 const ASSETS = [
   "./",
   "./index.html",
@@ -26,10 +26,16 @@ const ASSETS = [
   "./assets/data/motion-curves.json",
   "./assets/skeleton-swing.jpg",
   "./assets/skeleton-lockout.jpg",
-  "./assets/favicon.svg",
+  "./favicon.ico",
+  "./assets/favicon.ico",
+  "./assets/favicon-32.png",
+  "./assets/favicon-64.png",
+  "./assets/apple-touch-icon.png",
   "./assets/icon-180.png",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
+  "./assets/icon-192-maskable.png",
+  "./assets/icon-512-maskable.png",
   "./assets/fonts/outfit-latin.woff2",
   "./assets/keep-awake.mp4",
 ];
