@@ -394,6 +394,7 @@ function buildTargets(landmarks, worldLandmarks, options) {
   targets.hip = midpoint(targets.lHip, targets.rHip);
   targets.shoulder = midpoint(targets.lShoulder, targets.rShoulder);
   targets.ear = midpoint(targets.lEar, targets.rEar) || targets.nose;
+  targets.viewAngle = options.viewAngle;
   if (!targets.facing) targets.facing = facingFromTargets({ ...targets, _height: options.height || 1 });
   constrainAnatomy(targets);
   return targets;
@@ -1192,6 +1193,7 @@ export function createSkeletonView(canvas) {
     });
     view.allowWristFlex = options.mode === "live";
     targets.mode = options.mode;
+    targets.viewAngle = options.viewAngle;
     targets.exerciseId = options.exerciseId;
     targets.grip = options.warmup ? "open" : (options.grip || "both");
     targets.plantFeet = options.plantFeet !== false && options.exerciseId !== "plank";
@@ -1206,14 +1208,20 @@ export function createSkeletonView(canvas) {
       if (Math.abs(forward.x) > Math.abs(forward.z) + 0.04) {
         view.root.rotateY(forward.x >= 0 ? -Math.PI / 2 : Math.PI / 2);
         recenterHips(view);
-      } else if (forward.z < -0.02) {
-        view.root.rotateY(Math.PI);
-        recenterHips(view);
       }
+      // Front view must show the face, sternum, kneecaps, and toes.
+      // The posed mesh presents its back to the camera, so yaw 180°.
+      view.root.rotateY(Math.PI);
+      recenterHips(view);
     } else if (options.mode !== "live" && options.viewAngle === "side") {
       const forward = skeletonForward(view);
       if (Math.abs(forward.z) > Math.abs(forward.x) + 0.04) {
         view.root.rotateY(forward.z >= 0 ? Math.PI / 2 : -Math.PI / 2);
+        recenterHips(view);
+      }
+      const profile = skeletonForward(view);
+      if (Math.abs(profile.x) + 0.04 < Math.abs(profile.z)) {
+        view.root.rotateY(profile.z >= 0 ? Math.PI / 2 : -Math.PI / 2);
         recenterHips(view);
       }
     }

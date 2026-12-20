@@ -673,7 +673,7 @@ function curvePose(tMs, options, curve) {
     source: "demo",
     landmarks: null,
     haloAngle: wrapAngle(read("haloAngleAppUnwrapped", read("haloAngleMidUnwrapped", 0))),
-    demoJoints: options.pin ? null : textbookDemoJoints(exerciseId, u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
+    demoJoints: options.pin ? null : textbookDemoJoints(exerciseId, options.demoU ?? u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
     demoBounds: null,
     exerciseId: options.exerciseId || exerciseId,
   };
@@ -745,7 +745,7 @@ export function demoPose(tMs, options = {}) {
     source: "demo",
     landmarks: null,
     haloAngle: pattern === "halo" ? (tMs / 700) * Math.PI * 2 : 0,
-    demoJoints: options.pin ? null : textbookDemoJoints(options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift", u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
+    demoJoints: options.pin ? null : textbookDemoJoints(options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift", options.demoU ?? u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
     exerciseId: options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift",
   };
   if (pose.demoJoints) pose.demoBounds = demoJointBounds(pose.demoJoints);

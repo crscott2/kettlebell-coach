@@ -324,13 +324,44 @@ function plankJoints(u) {
 }
 
 function sweepJoints(u) {
-  const pose = hingePose(downUp(u, 0.5), { leanDeg: 42, hipBack: -0.46, hipDrop: 0.12 });
+  const pose = hingePose(downUp(u, 0.5), { leanDeg: 46, hipBack: -0.5, hipDrop: 0.14 });
+  const step = downUp(u, 0.5);
+  const frontAnkle = { x: pose.ankle.x + 0.34 * step, y: pose.ankle.y };
+  const frontKnee = step < 0.08 ? pose.knee : solveKnee(pose.hip, frontAnkle, BODY.thigh, BODY.shin, 1);
   const wrist = {
-    x: lerp(pose.shoulder.x + 0.04, pose.knee.x + 0.06, pose.h),
-    y: lerp(pose.hip.y + 0.08, pose.knee.y + 0.08, pose.h),
+    x: lerp(pose.shoulder.x + 0.06, frontAnkle.x + 0.04, pose.h),
+    y: lerp(pose.hip.y + 0.1, frontAnkle.y - 0.08, pose.h),
   };
   const arm = armTo(pose.shoulder, wrist, BODY.upper, BODY.forearm, 1);
+  return pack({
+    ...pose,
+    rAnkle: frontAnkle,
+    rKnee: frontKnee,
+    rToe: { x: frontAnkle.x + BODY.foot, y: frontAnkle.y + 0.02 },
+    elbow: arm.elbow,
+    wrist: arm.wrist,
+  });
+}
+
+function hingeWarmupJoints(u) {
+  const pose = hingePose(downUp(u, 0.55), { leanDeg: 45, hipBack: -0.58, hipDrop: 0.14 });
+  const wrist = { x: pose.shoulder.x + 0.1, y: pose.hip.y + 0.28 };
+  const arm = armTo(pose.shoulder, wrist, BODY.upper, BODY.forearm, 1);
   return pack({ ...pose, elbow: arm.elbow, wrist: arm.wrist });
+}
+
+function circlesSideJoints(u) {
+  const stand = standingBase();
+  const ang = clamp(u, 0, 1) * Math.PI * 2;
+  const wrist = {
+    x: stand.shoulder.x + 0.08 + Math.cos(ang) * 0.42,
+    y: stand.shoulder.y - Math.sin(ang) * 0.62,
+  };
+  const elbow = {
+    x: stand.shoulder.x + 0.04 + Math.cos(ang) * 0.22,
+    y: stand.shoulder.y - Math.sin(ang) * 0.34,
+  };
+  return pack({ ...stand, elbow, wrist });
 }
 
 function packFront(pose) {
@@ -357,10 +388,10 @@ function packFront(pose) {
     side(pose.ear, pose.nose, stance.ear, 1),
     side(pose.shoulder, pose.hip, stance.shoulder, -1),
     side(pose.shoulder, pose.hip, stance.shoulder, 1),
-    pose.lElbow ? [midX - stance.elbow + (pose.lElbow.x - (pose.shoulder.x || 0)) * 0.15, pose.lElbow.y] : side(lElbow, pose.shoulder, stance.elbow, -1),
-    pose.rElbow ? [midX + stance.elbow + (pose.rElbow.x - (pose.shoulder.x || 0)) * 0.15, pose.rElbow.y] : side(rElbow, pose.shoulder, stance.elbow, 1),
-    pose.lWrist ? [midX - stance.wrist + (pose.lWrist.x - (pose.shoulder.x || 0)) * 0.2, pose.lWrist.y] : side(lWrist, pose.shoulder, stance.wrist, -1),
-    pose.rWrist ? [midX + stance.wrist + (pose.rWrist.x - (pose.shoulder.x || 0)) * 0.2, pose.rWrist.y] : side(rWrist, pose.shoulder, stance.wrist, 1),
+    pose.lElbow ? [Math.abs(pose.lElbow.x) > 0.08 ? pose.lElbow.x : midX - stance.elbow, pose.lElbow.y] : side(lElbow, pose.shoulder, stance.elbow, -1),
+    pose.rElbow ? [Math.abs(pose.rElbow.x) > 0.08 ? pose.rElbow.x : midX + stance.elbow, pose.rElbow.y] : side(rElbow, pose.shoulder, stance.elbow, 1),
+    pose.lWrist ? [Math.abs(pose.lWrist.x) > 0.08 ? pose.lWrist.x : midX - stance.wrist, pose.lWrist.y] : side(lWrist, pose.shoulder, stance.wrist, -1),
+    pose.rWrist ? [Math.abs(pose.rWrist.x) > 0.08 ? pose.rWrist.x : midX + stance.wrist, pose.rWrist.y] : side(rWrist, pose.shoulder, stance.wrist, 1),
     side(pose.hip, pose.knee, stance.hip, -1),
     side(pose.hip, pose.knee, stance.hip, 1),
     side(pose.lKnee || pose.knee, pose.hip, stance.knee, -1),
@@ -416,27 +447,61 @@ function haloFrontJoints(u) {
 function circlesFrontJoints(u) {
   const stand = standingBase();
   const ang = clamp(u, 0, 1) * Math.PI * 2;
-  const reach = 0.42;
+  const lift = Math.sin(ang);
+  const out = 0.72 + Math.max(0, Math.cos(ang)) * 0.06;
+  const wristY = stand.shoulder.y - lift * 0.7;
+  const elbowY = stand.shoulder.y - lift * 0.38;
   return packFront({
     ...stand,
     nose: { x: 0, y: stand.nose.y },
-    lElbow: { x: -0.28, y: stand.shoulder.y + Math.sin(ang) * 0.16 },
-    rElbow: { x: 0.28, y: stand.shoulder.y + Math.sin(ang + Math.PI) * 0.16 },
-    lWrist: { x: -reach, y: stand.shoulder.y + Math.sin(ang) * 0.28 },
-    rWrist: { x: reach, y: stand.shoulder.y + Math.sin(ang + Math.PI) * 0.28 },
+    lElbow: { x: -Math.max(0.28, out * 0.62), y: elbowY },
+    rElbow: { x: Math.max(0.28, out * 0.62), y: elbowY },
+    lWrist: { x: -out, y: wristY },
+    rWrist: { x: out, y: wristY },
   });
 }
 
 function sweepFrontJoints(u) {
-  const pose = hingePose(downUp(u, 0.5), { leanDeg: 28, hipBack: -0.12, hipDrop: 0.18 });
-  const drop = pose.h;
+  const drop = downUp(u, 0.5);
+  const stand = standingBase();
   return packFront({
-    ...pose,
-    nose: { x: 0, y: pose.nose.y },
-    lElbow: { x: pose.shoulder.x, y: lerp(pose.shoulder.y + 0.42, pose.knee.y - 0.04, drop) },
-    rElbow: { x: pose.shoulder.x, y: lerp(pose.shoulder.y + 0.42, pose.knee.y - 0.04, drop) },
-    lWrist: { x: pose.shoulder.x, y: lerp(pose.hip.y + 0.1, pose.knee.y + 0.1, drop) },
-    rWrist: { x: pose.shoulder.x, y: lerp(pose.hip.y + 0.1, pose.knee.y + 0.1, drop) },
+    nose: { x: 0, y: lerp(stand.nose.y, stand.nose.y + 0.34, drop) },
+    ear: { x: 0, y: lerp(stand.ear.y, stand.ear.y + 0.32, drop) },
+    shoulder: { x: 0, y: lerp(stand.shoulder.y, stand.shoulder.y + 0.28, drop) },
+    hip: { x: 0, y: lerp(stand.hip.y, stand.hip.y + 0.22, drop) },
+    knee: stand.knee,
+    ankle: stand.ankle,
+    toe: stand.toe,
+    lAnkle: stand.ankle,
+    rAnkle: stand.ankle,
+    lKnee: { x: 0, y: lerp(stand.knee.y, stand.knee.y + 0.06, drop) },
+    rKnee: { x: 0, y: lerp(stand.knee.y, stand.knee.y + 0.06, drop) },
+    lToe: stand.toe,
+    rToe: stand.toe,
+    lElbow: { x: -0.22, y: lerp(stand.shoulder.y + 0.5, stand.knee.y - 0.08, drop) },
+    rElbow: { x: 0.22, y: lerp(stand.shoulder.y + 0.5, stand.knee.y - 0.08, drop) },
+    lWrist: { x: -0.18, y: lerp(stand.hip.y + 0.34, stand.knee.y + 0.18, drop) },
+    rWrist: { x: 0.18, y: lerp(stand.hip.y + 0.34, stand.knee.y + 0.18, drop) },
+  });
+}
+
+function hingeWarmupFrontJoints(u) {
+  const h = downUp(u, 0.55);
+  const stand = standingBase();
+  return packFront({
+    nose: { x: 0, y: lerp(stand.nose.y, stand.nose.y + 0.28, h) },
+    ear: { x: 0, y: lerp(stand.ear.y, stand.ear.y + 0.26, h) },
+    shoulder: { x: 0, y: lerp(stand.shoulder.y, stand.shoulder.y + 0.22, h) },
+    hip: { x: 0, y: lerp(stand.hip.y, stand.hip.y + 0.2, h) },
+    knee: { x: 0, y: lerp(stand.knee.y, stand.knee.y + 0.08, h) },
+    ankle: stand.ankle,
+    toe: stand.toe,
+    lKnee: { x: 0, y: lerp(stand.knee.y, stand.knee.y - 0.02, h) },
+    rKnee: { x: 0, y: lerp(stand.knee.y, stand.knee.y - 0.02, h) },
+    lElbow: { x: -0.28, y: lerp(stand.shoulder.y + 0.5, stand.hip.y + 0.28, h) },
+    rElbow: { x: 0.28, y: lerp(stand.shoulder.y + 0.5, stand.hip.y + 0.28, h) },
+    lWrist: { x: -0.24, y: lerp(stand.hip.y + 0.36, stand.hip.y + 0.42, h) },
+    rWrist: { x: 0.24, y: lerp(stand.hip.y + 0.36, stand.hip.y + 0.42, h) },
   });
 }
 
@@ -457,8 +522,8 @@ function pressFrontJoints(u) {
 
 function sideJointsFor(exerciseId, u, options = {}) {
   const id = exerciseId || "deadlift";
-  if (options.warmupMove === "hinges") return deadliftJoints(u);
-  if (options.warmupMove === "shoulders") return haloJoints(u);
+  if (options.warmupMove === "hinges") return hingeWarmupJoints(u);
+  if (options.warmupMove === "shoulders") return circlesSideJoints(u);
   if (options.warmupMove === "sweeps" || (options.warmup && id === "deadlift" && options.warmupMove !== "hinges")) return sweepJoints(u);
   if (id === "deadlift" || id === "hinge") return deadliftJoints(u);
   if (id === "swing") return swingJoints(u);
@@ -476,7 +541,7 @@ function frontJointsFor(exerciseId, u, options = {}) {
   const id = exerciseId || "deadlift";
   if (options.warmupMove === "shoulders") return circlesFrontJoints(u);
   if (options.warmupMove === "sweeps") return sweepFrontJoints(u);
-  if (options.warmupMove === "hinges") return packFront({ ...hingePose(downUp(u, 0.62), { leanDeg: 18, hipBack: -0.12, hipDrop: 0.16 }), nose: { x: 0, y: standingBase().nose.y } });
+  if (options.warmupMove === "hinges") return hingeWarmupFrontJoints(u);
   if (id === "march") return marchFrontJoints(u);
   if (id === "halo") return haloFrontJoints(u);
   if (id === "press") return pressFrontJoints(u);
