@@ -66,22 +66,21 @@ function demoFacingX(landmarks) {
   return dx / weight >= 0 ? 1 : -1;
 }
 
-export function landmarksFromDemoJoints(demoJoints, viewAngle = "side") {
+export function landmarksFromDemoJoints(demoJoints) {
   if (!demoJoints || !demoJoints.length) return null;
   const landmarks = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
+  const joint3 = !!(demoJoints[0] && demoJoints[0].length >= 3);
   demoJoints.forEach((joint, i) => {
     const id = DEMO_INDEX[i];
     if (id == null || !joint) return;
-    landmarks[id] = { x: joint[0], y: joint[1], z: 0, visibility: 0.99 };
+    landmarks[id] = { x: joint[0], y: joint[1], z: joint3 ? joint[2] || 0 : 0, visibility: 0.99 };
   });
-  const front = viewAngle === "front";
-  const face = front ? 1 : demoFacingX(landmarks);
+  const face = joint3 ? 1 : demoFacingX(landmarks);
   const nose = landmarks[0];
   if (vis(nose) > 0.5) {
-    if (front) {
-      landmarks[2] = { x: nose.x - 0.025, y: nose.y - 0.015, z: 0.02, visibility: 0.9 };
-      landmarks[5] = { x: nose.x + 0.025, y: nose.y - 0.015, z: 0.02, visibility: 0.9 };
-      landmarks[0] = { ...nose, z: 0.04 };
+    if (joint3) {
+      landmarks[2] = { x: nose.x - 0.025, y: nose.y - 0.015, z: nose.z, visibility: 0.9 };
+      landmarks[5] = { x: nose.x + 0.025, y: nose.y - 0.015, z: nose.z, visibility: 0.9 };
     } else {
       landmarks[2] = { x: nose.x - 0.02 * face, y: nose.y - 0.015, z: 0.01, visibility: 0.9 };
       landmarks[5] = { x: nose.x + 0.02 * face, y: nose.y - 0.015, z: -0.01, visibility: 0.9 };
@@ -90,18 +89,58 @@ export function landmarksFromDemoJoints(demoJoints, viewAngle = "side") {
   const lWrist = landmarks[15];
   const rWrist = landmarks[16];
   if (vis(lWrist) > 0.5) {
-    landmarks[19] = { x: lWrist.x + 0.04 * face, y: lWrist.y + 0.05, z: 0.02, visibility: 0.8 };
+    landmarks[19] = { x: lWrist.x, y: lWrist.y + 0.05, z: (lWrist.z || 0) + (joint3 ? 0.03 : 0.02), visibility: 0.8 };
   }
   if (vis(rWrist) > 0.5) {
-    landmarks[20] = { x: rWrist.x + 0.04 * face, y: rWrist.y + 0.05, z: -0.02, visibility: 0.8 };
+    landmarks[20] = { x: rWrist.x, y: rWrist.y + 0.05, z: (rWrist.z || 0) + (joint3 ? 0.03 : -0.02), visibility: 0.8 };
   }
   if (vis(landmarks[27]) > 0.5 && vis(landmarks[31]) < 0.2) {
-    landmarks[31] = { x: landmarks[27].x + 0.08 * face, y: landmarks[27].y + 0.04, z: 0.02, visibility: 0.8 };
+    landmarks[31] = { x: landmarks[27].x, y: landmarks[27].y + 0.04, z: (landmarks[27].z || 0) + 0.08, visibility: 0.8 };
   }
   if (vis(landmarks[28]) > 0.5 && vis(landmarks[32]) < 0.2) {
-    landmarks[32] = { x: landmarks[28].x + 0.08 * face, y: landmarks[28].y + 0.04, z: -0.02, visibility: 0.8 };
+    landmarks[32] = { x: landmarks[28].x, y: landmarks[28].y + 0.04, z: (landmarks[28].z || 0) + 0.08, visibility: 0.8 };
   }
   return landmarks;
+}
+
+const DEMO_TARGET_KEYS = ["nose", "lEar", "rEar", "lShoulder", "rShoulder", "lElbow", "rElbow", "lWrist", "rWrist", "lHip", "rHip", "lKnee", "rKnee", "lAnkle", "rAnkle", "lFoot", "rFoot"];
+
+function demoJointPoint(joint, scale) {
+  if (!joint) return null;
+  const z = joint.length >= 3 ? joint[2] || 0 : 0;
+  return new THREE.Vector3(joint[0] * scale, -joint[1] * scale, z * scale);
+}
+
+function plantDemoTargets(targets, exerciseId) {
+  if (exerciseId === "march" || exerciseId === "plank") return;
+  const feet = [targets.lAnkle, targets.rAnkle, targets.lFoot, targets.rFoot].filter(Boolean);
+  if (feet.length < 2) return;
+  const floor = Math.min(...feet.map((point) => point.y));
+  for (const point of feet) point.y = floor;
+}
+
+function buildDemoTargets(demoJoints, options) {
+  const scale = options.height || 1;
+  const targets = {};
+  DEMO_TARGET_KEYS.forEach((key, index) => {
+    targets[key] = demoJointPoint(demoJoints[index], scale);
+  });
+  if (targets.lWrist) {
+    targets.lIndex = targets.lWrist.clone().add(new THREE.Vector3(0, -0.04 * scale, 0.03 * scale));
+    targets.lIndexVis = 0.8;
+  }
+  if (targets.rWrist) {
+    targets.rIndex = targets.rWrist.clone().add(new THREE.Vector3(0, -0.04 * scale, 0.03 * scale));
+    targets.rIndexVis = 0.8;
+  }
+  plantDemoTargets(targets, options.exerciseId);
+  targets.hip = midpoint(targets.lHip, targets.rHip);
+  targets.shoulder = midpoint(targets.lShoulder, targets.rShoulder);
+  targets.ear = midpoint(targets.lEar, targets.rEar) || targets.nose;
+  const span = targets.lShoulder && targets.rShoulder ? targets.lShoulder.distanceTo(targets.rShoulder) : 0;
+  targets.facing = { forward: new THREE.Vector3(0, 0, 1), sideView: false, span };
+  constrainAnatomy(targets);
+  return targets;
 }
 
 function makeHaloTexture() {
@@ -451,6 +490,7 @@ function rotateRootToward(root, fromDir, toDir) {
   root.updateWorldMatrix(true, true);
 }
 
+const _worldUp = new THREE.Vector3(0, 1, 0);
 const _headEuler = new THREE.Euler();
 const _headQuat = new THREE.Quaternion();
 const _headTarget = new THREE.Quaternion();
@@ -763,7 +803,9 @@ function poseSkeleton(view, targets, fault) {
   if (scaled.lHip && scaled.rHip) {
     const restRight = bones.thigh_R.getWorldPosition(new THREE.Vector3())
       .sub(bones.thigh_L.getWorldPosition(new THREE.Vector3()));
-    const targetRight = scaled.rHip.clone().sub(scaled.lHip);
+    const targetRight = scaled.mode !== "live" && scaled.facing && scaled.facing.forward && scaled.facing.forward.z > 0.5
+      ? scaled.lHip.clone().sub(scaled.rHip)
+      : scaled.rHip.clone().sub(scaled.lHip);
     const axis = targetUp.clone().normalize();
     restRight.addScaledVector(axis, -restRight.dot(axis));
     targetRight.addScaledVector(axis, -targetRight.dot(axis));
@@ -797,6 +839,24 @@ function poseSkeleton(view, targets, fault) {
   poseHands(view, scaled.grip || "open");
 
   correctFacing(view, scaled);
+  if (scaled.mode !== "live") {
+    const leftThigh = bones.thigh_L.getWorldPosition(new THREE.Vector3());
+    const rightThigh = bones.thigh_R.getWorldPosition(new THREE.Vector3());
+    if (leftThigh.x > rightThigh.x) {
+      for (const key of ["Ear", "Shoulder", "Elbow", "Wrist", "Index", "Hip", "Knee", "Ankle", "Foot"]) {
+        const leftKey = `l${key}`;
+        const rightKey = `r${key}`;
+        const swap = scaled[leftKey];
+        scaled[leftKey] = scaled[rightKey];
+        scaled[rightKey] = swap;
+      }
+      const leftVis = scaled.lIndexVis;
+      scaled.lIndexVis = scaled.rIndexVis;
+      scaled.rIndexVis = leftVis;
+      reaimLimbs(view, scaled);
+      poseHands(view, scaled.grip || "open");
+    }
+  }
   root.updateWorldMatrix(true, true);
   const demoMode = scaled.mode !== "live";
   smoothPose(view, scaled.mode === "live" ? 0.38 : 0.92, demoMode);
@@ -842,7 +902,7 @@ function correctFacing(view, scaled) {
     ? have.x * want.x < 0 && Math.abs(want.x) > 0.02
     : have.z < -0.01 && Math.abs(want.x) < 0.08;
   if (!mismatch) return;
-  root.rotateY(Math.PI);
+  root.rotateOnWorldAxis(_worldUp, Math.PI);
   recenterHips(view);
   reaimLimbs(view, scaled);
 }
@@ -886,12 +946,23 @@ function smoothPose(view, alpha, snapOnJump = false) {
   view.prevPose = capturePose(view);
 }
 
+function placeDemoCamera(view, viewAngle) {
+  const { camera } = view;
+  if (viewAngle === "side") camera.position.set(12, 0, 0);
+  else camera.position.set(0, 0, 12);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+}
+
 function boneWorldBox(view) {
   const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   const point = new THREE.Vector3();
+  const inv = view.camera.matrixWorldInverse;
   view.root.updateWorldMatrix(true, true);
   const consider = (object) => {
     object.getWorldPosition(point);
+    point.applyMatrix4(inv);
     bounds.minX = Math.min(bounds.minX, point.x);
     bounds.maxX = Math.max(bounds.maxX, point.x);
     bounds.minY = Math.min(bounds.minY, point.y);
@@ -907,17 +978,25 @@ function boneWorldBox(view) {
 }
 
 function fitDemoSimple(view, width, height) {
-  const { root } = view;
+  const { root, camera } = view;
   root.scale.setScalar(1);
   root.position.set(0, 0, 0);
   root.updateWorldMatrix(true, true);
+  camera.updateMatrixWorld(true);
   const box = boneWorldBox(view);
   const scale = Math.min((width * 0.56) / box.width, (height * 0.62) / box.height);
   root.scale.setScalar(scale);
-  root.position.set(-box.cx * scale, -box.cy * scale - height * 0.12, 0);
   root.updateWorldMatrix(true, true);
-  view.halo.position.set(0, 0, -1.4);
-  view.halo.scale.set(box.width * scale * 1.35, box.height * scale * 1.2, 1);
+  const fitted = boneWorldBox(view);
+  const camRight = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+  const camUp = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+  root.position.addScaledVector(camRight, -fitted.cx);
+  root.position.addScaledVector(camUp, -fitted.cy - height * 0.12);
+  root.updateWorldMatrix(true, true);
+  view.halo.quaternion.copy(camera.quaternion);
+  const haloBack = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  view.halo.position.copy(haloBack.multiplyScalar(1.4));
+  view.halo.scale.set(fitted.width * 1.35, fitted.height * 1.2, 1);
 }
 
 function fitToCanvas(view, landmarks, options) {
@@ -930,11 +1009,15 @@ function fitToCanvas(view, landmarks, options) {
   camera.bottom = -height / 2;
   camera.near = -4000;
   camera.far = 4000;
-  camera.position.set(0, 0, 12);
-  camera.rotation.set(0, 0, 0);
-  camera.up.set(0, 1, 0);
+  if (options.mode !== "live") {
+    placeDemoCamera(view, options.viewAngle === "front" ? "front" : "side");
+  } else {
+    camera.position.set(0, 0, 12);
+    camera.rotation.set(0, 0, 0);
+    camera.up.set(0, 1, 0);
+    camera.updateMatrixWorld(true);
+  }
   camera.updateProjectionMatrix();
-  camera.updateMatrixWorld(true);
 
   if (options.mode !== "live") {
     fitDemoSimple(view, width, height);
@@ -1017,8 +1100,7 @@ function placeKettlebell(view, exerciseId, grip, warmup) {
   const hold = grip === "R" ? right.clone() : grip === "L" ? left.clone() : left.clone().add(right).multiplyScalar(0.5);
   const scale = view.root.scale.x || 1;
   const target = hold.clone();
-  target.y -= 0.1 * scale;
-  target.x += 0.01 * scale;
+  target.y -= 0.085 * scale;
   view.bellPos = target.clone();
   view.bellExercise = exerciseId;
   view.bellExercise = exerciseId;
@@ -1164,16 +1246,18 @@ export function createSkeletonView(canvas) {
       return;
     }
     const poseFrame = options.poseFrame;
+    const demoJoints = poseFrame && poseFrame.demoJoints;
+    const useDemo3d = options.mode !== "live" && demoJoints && demoJoints.length && demoJoints[0] && demoJoints[0].length >= 3;
     let landmarks = poseFrame && poseFrame.landmarks ? completeLowerBody(poseFrame.landmarks) : poseFrame && poseFrame.landmarks;
     let yDown = true;
-    if ((!landmarks || !landmarks.length) && poseFrame && poseFrame.demoJoints) {
-      landmarks = landmarksFromDemoJoints(poseFrame.demoJoints, options.viewAngle);
+    if (!useDemo3d && (!landmarks || !landmarks.length) && demoJoints) {
+      landmarks = landmarksFromDemoJoints(demoJoints);
       yDown = true;
     }
-    if (landmarks && options.mode !== "live") {
+    if (!useDemo3d && landmarks && options.mode !== "live") {
       landmarks = stabilizeDemoFeet(landmarks, options.exerciseId, options.plantFeet !== false);
     }
-    if (!landmarks) {
+    if (!useDemo3d && !landmarks) {
       view.root.visible = false;
       view.kettlebell.visible = false;
       renderer.render(scene, camera);
@@ -1181,16 +1265,19 @@ export function createSkeletonView(canvas) {
     }
     view.root.visible = true;
     const mirror = !!options.mirror;
-    const targets = buildTargets(landmarks, poseFrame && poseFrame.worldLandmarks, {
-      mirror,
-      yDown,
-      width: view.canvas.clientWidth || 1,
-      height: view.canvas.clientHeight || 1,
-      minVis: options.mode === "live" ? 0.3 : 0.15,
-      depthScale: options.mode === "live" ? 0.55 : 1,
-      sideZ: 0.045,
-      viewAngle: options.viewAngle,
-    });
+    const canvasHeight = view.canvas.clientHeight || 1;
+    const targets = useDemo3d
+      ? buildDemoTargets(demoJoints, { height: canvasHeight, exerciseId: options.exerciseId })
+      : buildTargets(landmarks, poseFrame && poseFrame.worldLandmarks, {
+        mirror,
+        yDown,
+        width: view.canvas.clientWidth || 1,
+        height: canvasHeight,
+        minVis: options.mode === "live" ? 0.3 : 0.15,
+        depthScale: options.mode === "live" ? 0.55 : 1,
+        sideZ: 0.045,
+        viewAngle: options.viewAngle,
+      });
     view.allowWristFlex = options.mode === "live";
     targets.mode = options.mode;
     targets.viewAngle = options.viewAngle;
@@ -1202,28 +1289,6 @@ export function createSkeletonView(canvas) {
       view.root.visible = false;
       renderer.render(scene, camera);
       return;
-    }
-    if (options.mode !== "live" && options.viewAngle === "front") {
-      const forward = skeletonForward(view);
-      if (Math.abs(forward.x) > Math.abs(forward.z) + 0.04) {
-        view.root.rotateY(forward.x >= 0 ? -Math.PI / 2 : Math.PI / 2);
-        recenterHips(view);
-      }
-      // Front view must show the face, sternum, kneecaps, and toes.
-      // The posed mesh presents its back to the camera, so yaw 180°.
-      view.root.rotateY(Math.PI);
-      recenterHips(view);
-    } else if (options.mode !== "live" && options.viewAngle === "side") {
-      const forward = skeletonForward(view);
-      if (Math.abs(forward.z) > Math.abs(forward.x) + 0.04) {
-        view.root.rotateY(forward.z >= 0 ? Math.PI / 2 : -Math.PI / 2);
-        recenterHips(view);
-      }
-      const profile = skeletonForward(view);
-      if (Math.abs(profile.x) + 0.04 < Math.abs(profile.z)) {
-        view.root.rotateY(profile.z >= 0 ? Math.PI / 2 : -Math.PI / 2);
-        recenterHips(view);
-      }
     }
     fitToCanvas(view, landmarks, options);
     flattenPlantedFeet(view, options.exerciseId, targets.plantFeet);

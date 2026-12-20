@@ -1158,14 +1158,20 @@ body[data-view="home"] .shell {
   gap: 6px;
   flex: none;
 }
-.guide-meta {
+.guide-title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 .guide-copy h2 { margin: 0; font-size: 26px; font-weight: 620; letter-spacing: -0.03em; }
-.guide-camera { margin: 0; color: var(--cyan-2); font-size: 14px; }
+.guide-framing {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: 0.01em;
+}
 .guide-steps {
   margin: 0;
   padding: 0;
@@ -1467,7 +1473,7 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   .guide-copy { gap: 5px; }
   .guide-copy-head { gap: 4px; }
   .guide-copy h2 { font-size: 18px; }
-  .guide-camera { font-size: 11px; }
+  .guide-framing { font-size: 11px; }
   .guide-steps { gap: 4px; }
   .guide-steps li { font-size: 12px; line-height: 1.28; grid-template-columns: 22px minmax(0, 1fr); }
   .guide-steps b { width: 22px; height: 22px; font-size: 11px; }
@@ -1475,7 +1481,7 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   .guide-hand { font-size: 12px; }
   .guide-gotit { height: 36px; font-size: 15px; }
   .guide-step { font-size: 12px; padding: 5px 10px; top: 8px; }
-  .guide-meta .stance-pill { font-size: 12px; padding: 4px 8px; }
+  .guide-title-row .stance-pill { font-size: 12px; padding: 4px 8px; }
   .view-pill { padding: 4px 8px; font-size: 11px; }
 }
 
@@ -1684,7 +1690,7 @@ body[data-view="live"] .shell { height: 100%; }
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
-.guide-meta .stance-pill {
+.guide-title-row .stance-pill {
   align-self: center;
   padding: 5px 10px;
   font-size: 13px;
@@ -1692,6 +1698,16 @@ body[data-view="live"] .shell { height: 100%; }
 .view-toggle {
   display: inline-flex;
   gap: 6px;
+}
+.guide-demo .view-toggle {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(4, 8, 12, 0.62);
 }
 .view-pill {
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1892,7 +1908,37 @@ body[data-view="live"] .shell { height: 100%; }
   body[data-view="home"] .phase b { font-size: 11px; }
   body[data-view="home"] .phase small { font-size: 9px; }
   body[data-view="home"] .phases { display: grid; }
-  .guide-copy { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .guide-modal {
+    padding:
+      max(8px, env(safe-area-inset-top, 0px))
+      max(12px, env(safe-area-inset-right, 0px))
+      max(6px, env(safe-area-inset-bottom, 0px))
+      max(12px, env(safe-area-inset-left, 0px));
+  }
+  .guide-sheet {
+    padding: 6px 8px;
+    gap: 8px;
+  }
+  .guide-copy {
+    gap: 3px;
+    overflow: hidden;
+  }
+  .guide-copy-head { gap: 2px; }
+  .guide-copy h2 { font-size: 16px; }
+  .guide-title-row { gap: 6px; }
+  .guide-title-row .stance-pill { font-size: 11px; padding: 3px 8px; }
+  .guide-framing { font-size: 11px; }
+  .guide-steps {
+    gap: 3px;
+    flex: 0 1 auto;
+    overflow: visible;
+  }
+  .guide-steps li { font-size: 11px; line-height: 1.22; }
+  .guide-watch { padding: 4px 7px; font-size: 10px; line-height: 1.25; }
+  .guide-hand { font-size: 11px; }
+  .guide-gotit { height: 32px; font-size: 14px; }
+  .guide-demo .view-toggle { bottom: 6px; }
+  .guide-step { top: 6px; font-size: 11px; padding: 4px 8px; }
 }
 
 @media (orientation: portrait) {
