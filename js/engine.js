@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.5.3";
-export const CACHE_NAME = "kb-coach-v23";
+export const VERSION = "1.6.0";
+export const CACHE_NAME = "kb-coach-v24";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -334,6 +334,78 @@ export function classifyTempo(repMs, exerciseId) {
   return "good";
 }
 
+export function faultFlashCopy(fault, tempo, exerciseId) {
+  if (fault === "spine") return "Flatten back";
+  if (fault === "depth") return "Hips back";
+  if (fault === "knees") return "Knees out";
+  if (fault === "level") return "Stay level";
+  if (fault === "lockout") return "Stand tall";
+  if (tempo === "too_fast") return "Slow down";
+  if (tempo === "too_slow") return exerciseId === "swing" ? "Snap hips" : "Keep pace";
+  return "";
+}
+
+export function liveSetIndex(exercise, block) {
+  const b = Math.max(0, Number(block) || 0);
+  if (exercise && exercise.perSide) return Math.floor(b / 2) + 1;
+  return b + 1;
+}
+
+export function repHudModel({ shown = 0, target = 0, timed = false, secondsLeft = 0, secondsTotal = 0 } = {}) {
+  if (timed) {
+    const total = Math.max(1, Number(secondsTotal) || 1);
+    const left = Math.max(0, Number(secondsLeft) || 0);
+    const done = Math.max(0, Math.min(total, total - left));
+    return {
+      kind: "timed",
+      label: String(Math.max(0, Math.ceil(left))),
+      of: "SEC",
+      filled: done,
+      total,
+      ratio: Math.max(0, Math.min(1, done / total)),
+      segments: [],
+    };
+  }
+  const t = Math.max(1, Math.round(Number(target) || 1));
+  const s = Math.max(0, Math.min(t, Math.round(Number(shown) || 0)));
+  return {
+    kind: "reps",
+    label: `${s} / ${t}`,
+    of: `/ ${t}`,
+    filled: s,
+    total: t,
+    ratio: s / t,
+    segments: Array.from({ length: t }, (_, index) => index < s),
+  };
+}
+
+export function setHudModel({ set = 1, sets = 3 } = {}) {
+  const total = Math.max(1, Math.round(Number(sets) || 1));
+  const current = Math.max(1, Math.min(total, Math.round(Number(set) || 1)));
+  return {
+    label: `SET ${current} OF ${total}`,
+    current,
+    total,
+    pills: Array.from({ length: total }, (_, index) => {
+      const n = index + 1;
+      if (n < current) return "done";
+      if (n === current) return "active";
+      return "upcoming";
+    }),
+  };
+}
+
+export function encouragementMoment(shown, target) {
+  const t = Math.round(Number(target) || 0);
+  const s = Math.round(Number(shown) || 0);
+  if (t < 2 || s <= 0) return null;
+  const halfway = Math.max(1, Math.round(t / 2));
+  if (s === halfway) return "groove";
+  if (t >= 4 && s === t - 2) return "final";
+  if (t < 4 && s === t - 1) return "final";
+  return null;
+}
+
 export function bannerCopy({ fault, phase, remaining, timed, secondsLeft, tempo, exerciseId }) {
   if (fault === "spine") return "Reset posture — flatten back before next rep";
   if (fault === "depth") return "Get the depth — hips back before you stand";
@@ -419,15 +491,20 @@ export function assessForm(pose, pattern, ctx = {}) {
     checks.lockout = angle >= lockCut ? "pass" : "pending";
   }
 
-  const kneeFloor = tuned.kneeAngleMinAllowed ?? (pattern === "hinge" ? 125 : 130);
-  const kneeForwardCut = tuned.kneeForwardFailAbove ?? 0.42;
+  const kneeFloor = tuned.kneeAngleMinAllowed ?? (pattern === "hinge" ? 118 : 124);
+  const kneeForwardCut = tuned.kneeForwardFailAbove ?? 0.48;
+  const kneeCaveCut = 0.095;
+  const kneeCave = Number(pose.kneeCave) || 0;
   const kneeBad =
-    (pattern === "squat" && (pose.kneeForward > kneeForwardCut || pose.kneeCave > 0.055)) ||
-    ((pattern === "swing" || pattern === "hinge") && (pose.kneeCave > 0.07 || pose.kneeAngle < kneeFloor));
+    (pattern === "squat" && (pose.kneeForward > kneeForwardCut || kneeCave > kneeCaveCut)) ||
+    ((pattern === "swing" || pattern === "hinge") && (kneeCave > kneeCaveCut || pose.kneeAngle < kneeFloor));
   if (kneeBad) checks.knees = "fail";
 
+  if (pattern === "march" || pattern === "halo" || pattern === "plank" || pattern === "row") {
+    checks.knees = "pass";
+  }
   if (lowConfidence(pose, "spine")) checks.spine = "pending";
-  if (lowConfidence(pose, "knees")) checks.knees = "pending";
+  if (lowConfidence(pose, "knees", 0.55)) checks.knees = "pending";
   if (lowConfidence(pose, "level")) checks.level = "pending";
   if (lowConfidence(pose, pattern === "squat" ? "knees" : pattern === "row" || pattern === "plank" ? "elbow" : "hip")) {
     if (checks.depth === "fail") checks.depth = "pending";
@@ -442,7 +519,7 @@ export function assessForm(pose, pattern, ctx = {}) {
   return { ...checks, primary, angle, torso: Math.round(pose.torsoFromHorizontal || 0) };
 }
 
-export function createFaultTracker({ persistMs = 450, persistFrames = 6 } = {}) {
+export function createFaultTracker({ persistMs = 450, persistFrames = 6, kneesPersistMs = 600, kneesPersistFrames = 8 } = {}) {
   let badFrames = 0;
   let since = null;
   let primary = null;
@@ -458,7 +535,11 @@ export function createFaultTracker({ persistMs = 450, persistFrames = 6 } = {}) 
       if (fault) {
         if (since == null) since = now;
         badFrames += 1;
-        const ready = badFrames >= persistFrames || (since != null && now - since >= persistMs);
+        const knees = fault === "knees";
+        const needMs = knees ? kneesPersistMs : persistMs;
+        const needFrames = knees ? kneesPersistFrames : persistFrames;
+        const held = since != null && now - since >= needMs;
+        const ready = knees ? (held && badFrames >= needFrames) : (badFrames >= persistFrames || held);
         if (ready) {
           const fired = tone !== "bad";
           tone = "bad";
@@ -1086,14 +1167,18 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
     : jointAngle(midPoint(g(7), g(8)), midPoint(lShoulder, rShoulder), midPoint(lHip, rHip));
   const torsoFromHorizontal = torsoAngle(shoulder, hip);
   const centerX = (lHip.x + rHip.x) / 2;
-  const leftGap = Math.abs(lAnkle.x - centerX) - Math.abs(lKnee.x - centerX);
-  const rightGap = Math.abs(rAnkle.x - centerX) - Math.abs(rKnee.x - centerX);
+  const ankleReady = (point) => !!(point && !point.synthesized && vis(point) >= 0.55);
+  const leftAnkleReady = ankleReady(lAnkle) && vis(lKnee) >= 0.55 && vis(lHip) >= 0.55;
+  const rightAnkleReady = ankleReady(rAnkle) && vis(rKnee) >= 0.55 && vis(rHip) >= 0.55;
+  const leftGap = leftAnkleReady ? Math.abs(lAnkle.x - centerX) - Math.abs(lKnee.x - centerX) : 0;
+  const rightGap = rightAnkleReady ? Math.abs(rAnkle.x - centerX) - Math.abs(rKnee.x - centerX) : 0;
   const kneeCave = cameraAngle === "side"
     ? (side === "left" ? leftGap : rightGap)
     : Math.max(leftGap, rightGap);
   const face = nose.x >= (lShoulder.x + rShoulder.x) / 2 ? 1 : -1;
   const shin = Math.hypot(knee.x - ankle.x, knee.y - ankle.y) || 1;
-  const kneeForward = ((knee.x - ankle.x) * face) / shin;
+  const workingAnkleReady = side === "left" ? leftAnkleReady : rightAnkleReady;
+  const kneeForward = workingAnkleReady ? ((knee.x - ankle.x) * face) / shin : 0.05;
   const shoulderLevel = Math.abs(lShoulder.y - rShoulder.y);
   const wristHeight = clamp((hip.y - wrist.y) / (Math.abs(shoulder.y - hip.y) || 0.2), 0, 1.4);
   const otherWrist = side === "left" ? g(16) : g(15);
@@ -1121,7 +1206,7 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
   const jointVis = {
     spine: Math.min(vis(ear), vis(shoulder), vis(hip)),
     hip: Math.min(vis(shoulder), vis(hip), vis(knee)),
-    knees: Math.min(vis(hip), vis(knee), vis(ankle) || vis(knee)),
+    knees: workingAnkleReady ? Math.min(vis(hip), vis(knee), vis(ankle)) : Math.min(vis(hip), vis(knee), 0.2),
     elbow: Math.min(vis(shoulder), vis(elbow), vis(wrist)),
     level: Math.min(vis(lShoulder), vis(rShoulder)),
   };
