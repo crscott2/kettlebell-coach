@@ -27,8 +27,17 @@ function writeJSON(key, value) {
   }
 }
 
+function savedMicDefaultMigrated(raw) {
+  return !!(raw && raw.settings && raw.settings.micDefaultOffMigrated === true);
+}
+
 export function loadState() {
-  return normalizeState(readJSON(STATE_KEY) || freshState());
+  const raw = readJSON(STATE_KEY);
+  const state = normalizeState(raw || freshState());
+  // Persist the one-time mic-off migration so existing v1.3.6–v1.3.9 installs
+  // do not keep an implicit always-on SpeechRecognition listener.
+  if (raw && !savedMicDefaultMigrated(raw)) saveState(state);
+  return state;
 }
 
 export function saveState(state) {

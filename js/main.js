@@ -1772,7 +1772,7 @@ function paint(poseFrame) {
   if (liveRefs.repDock) liveRefs.repDock.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
   liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay);
   if (liveRefs.doNow) liveRefs.doNow.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
-  if (liveRefs.voiceHint) liveRefs.voiceHint.classList.toggle("is-hidden", !voiceListening);
+  paintVoiceHint();
   startPanelAnim();
   syncVoiceListen();
   const checks = warmup
@@ -2480,11 +2480,41 @@ function closeGuide() {
 }
 
 function speechEngine() {
+  if (!voiceCommandsEnabled()) return null;
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
 function voiceCommandsEnabled() {
-  return true;
+  return state.settings.voiceCommands === true;
+}
+
+function paintVoiceHint() {
+  if (!liveRefs.voiceHint) return;
+  const label = liveRefs.voiceHint.querySelector(".voice-label");
+  if (!voiceCommandsEnabled()) {
+    liveRefs.voiceHint.classList.remove("is-hidden", "is-on");
+    liveRefs.voiceHint.classList.add("is-off");
+    if (label) label.textContent = "Mic off";
+    liveRefs.voiceHint.setAttribute("aria-label", "Microphone commands off");
+    return;
+  }
+  liveRefs.voiceHint.classList.remove("is-off");
+  liveRefs.voiceHint.classList.toggle("is-on", !!voiceListening);
+  liveRefs.voiceHint.classList.toggle("is-hidden", !voiceListening);
+  if (label) label.textContent = "\"help\" · \"done\"";
+  liveRefs.voiceHint.setAttribute("aria-label", voiceListening ? "Listening for help or done" : "Microphone commands on");
+}
+
+function setVoiceCommands(enabled) {
+  state.settings.voiceCommands = !!enabled;
+  state.settings.micDefaultOffMigrated = true;
+  persist();
+  if (voiceCommandsEnabled()) {
+    if (canListenForVoice()) startVoiceListen();
+    else paintVoiceHint();
+  } else {
+    haltSpeechRecognition();
+  }
 }
 
 function workoutActivelyRunning() {
@@ -2525,7 +2555,7 @@ function haltSpeechRecognition() {
       /* Recognition may already be idle. */
     }
   }
-  if (liveRefs.voiceHint) liveRefs.voiceHint.classList.add("is-hidden");
+  paintVoiceHint();
 }
 
 function stopVoiceListen() {
@@ -2552,9 +2582,12 @@ function trackerStillStarting() {
 }
 
 function startVoiceListen() {
+  if (!canListenForVoice()) {
+    paintVoiceHint();
+    return;
+  }
   const Engine = speechEngine();
   if (!Engine) return;
-  if (!canListenForVoice()) return;
   voiceWanted = true;
   if (voiceRec) return;
   try {
@@ -2584,7 +2617,7 @@ function startVoiceListen() {
         try {
           rec.start();
           voiceListening = true;
-          if (liveRefs.voiceHint) liveRefs.voiceHint.classList.remove("is-hidden");
+          paintVoiceHint();
         } catch {
           voiceListening = false;
         }
@@ -2593,7 +2626,7 @@ function startVoiceListen() {
     voiceRec = rec;
     rec.start();
     voiceListening = true;
-    if (liveRefs.voiceHint) liveRefs.voiceHint.classList.remove("is-hidden");
+    paintVoiceHint();
   } catch {
     voiceListening = false;
     voiceRec = null;
@@ -2628,7 +2661,7 @@ function syncVoiceListen() {
       /* start() throws if already started */
     }
   } else if (!voiceRec) startVoiceListen();
-  if (liveRefs.voiceHint) liveRefs.voiceHint.classList.toggle("is-hidden", !voiceListening);
+  paintVoiceHint();
 }
 
 function openSettings() {
@@ -2690,6 +2723,23 @@ function renderSettings() {
         },
       }, "Test Voice"),
       el("p", { class: "help", text: "Ara’s coaching needs one tap to unlock sound on iPhone. If the Ring/Silent switch is on mute, or volume is down, Safari stays quiet." }),
+    ]),
+    settingsCard("Mic commands", [
+      el("button", {
+        class: `ghost-btn mic-commands-toggle${voiceCommandsEnabled() ? " is-on" : ""}`,
+        type: "button",
+        "aria-pressed": voiceCommandsEnabled() ? "true" : "false",
+        onClick: () => {
+          audio.unlock();
+          const next = !voiceCommandsEnabled();
+          setVoiceCommands(next);
+          showToast(next ? "Mic commands on. Say help or done during a workout." : "Mic commands off.");
+          closeSettings();
+          openSettings();
+          if (view === "live") paint(session && session.lastPose);
+        },
+      }, voiceCommandsEnabled() ? "Mic commands (“help” / “done”): on" : "Mic commands (“help” / “done”): off"),
+      el("p", { class: "help", text: "Off by default. iOS Safari can hold the microphone open if this is enabled." }),
     ]),
     settingsCard("Camera", [
       cameraFacingToggle("settings"),
@@ -3048,6 +3098,8 @@ window.__kb = {
       voiceListening: !!voiceListening,
       voiceWanted: !!voiceWanted,
       voiceActive: !!voiceRec,
+      voiceCommands: voiceCommandsEnabled(),
+      micDefaultOffMigrated: state.settings.micDefaultOffMigrated === true,
       panelSkeleton: !!(liveRefs.panelCanvas && !liveRefs.panelCanvas.classList.contains("is-hidden")),
       panelSkeletonReady: !!(panelSkeleton && panelSkeleton.ready),
       howtoSteps: document.querySelectorAll(".howto-step").length,

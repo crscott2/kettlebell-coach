@@ -1509,6 +1509,13 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   background: #10b981;
   box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
 }
+.voice-hint.is-off {
+  color: rgba(255, 255, 255, 0.42);
+}
+.voice-hint.is-off .voice-dot {
+  background: #6e7c8d;
+  box-shadow: none;
+}
 .status-pill { pointer-events: none; }
 .audio-pill.is-on, .pause-btn.is-on, .feed-btn.is-on, .guide-toggle.is-on {
   border-color: rgba(16, 185, 129, 0.45);
