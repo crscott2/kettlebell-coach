@@ -19,8 +19,10 @@ import {
   demoPose,
   handHold,
   framePause,
+  frameAwayMs,
   createCalibration,
   updateCalibration,
+  createFaultTracker,
   framingParts,
   parseRepo,
   parseToken,
@@ -600,6 +602,24 @@ function currentFacing() {
   return (state.settings.cameraFacing || pose.getFacing() || poseStatus.facing) === "user" ? "user" : "environment";
 }
 
+function liveVideoMirrored() {
+  return state.settings.mirrorLiveVideo !== false;
+}
+
+function applyLiveMirror(video, canvas) {
+  const mirrored = liveVideoMirrored();
+  if (video) {
+    video.classList.toggle("is-mirrored", mirrored);
+    video.classList.remove("is-rear");
+    video.dataset.mirrored = mirrored ? "true" : "false";
+  }
+  if (canvas) {
+    canvas.classList.toggle("is-mirrored", mirrored);
+    canvas.dataset.mirrored = mirrored ? "true" : "false";
+  }
+  return mirrored;
+}
+
 function cameraBadgeText() {
   if (currentFacing() !== "environment") return "Front";
   if (poseStatus.streamActive && poseStatus.cameraWide) return "Back · Wide";
@@ -647,8 +667,8 @@ function paintCameraChrome() {
     liveRefs.camBadge.textContent = badge;
     liveRefs.camBadge.classList.toggle("is-hidden", !session || session.input === "demo");
   }
-  if (liveRefs.video) liveRefs.video.classList.toggle("is-rear", facing === "environment");
-  if (frameRefs.video) frameRefs.video.classList.toggle("is-rear", facing === "environment");
+  applyLiveMirror(liveRefs.video, liveRefs.canvas);
+  applyLiveMirror(frameRefs.video, null);
 }
 
 function chooseCameraFacing(nextFacing) {
@@ -837,6 +857,7 @@ async function start(kind, forceDemo) {
     block: 0,
     phase: forceDemo ? "gate" : "calibrate",
     calib: forceDemo ? { step: "ready", frames: [], holdSince: null, baseline: null, progress: 1 } : createCalibration(),
+    calibDone: !!forceDemo,
     warmupIndex: 0,
     warmupLeft: WARMUP[0].seconds * 1000,
     restLeft: 0,
@@ -851,6 +872,7 @@ async function start(kind, forceDemo) {
     tone: "good",
     badFrames: 0,
     goodFrames: 3,
+    faultTracker: createFaultTracker(),
     primary: null,
     tempoCue: null,
     checks: null,
@@ -929,10 +951,12 @@ function beginSet() {
   session.goodSamples = 0;
   session.setReps = 0;
   session.setClean = 0;
-  session.badFrames = 0;
-  session.goodFrames = 3;
-  session.tone = "good";
-  session.primary = null;
+    session.badFrames = 0;
+    session.goodFrames = 3;
+    session.tone = "good";
+    session.primary = null;
+    if (session.faultTracker) session.faultTracker.reset();
+    if (typeof pose.resetTracking === "function") pose.resetTracking();
   session.momentum = "warm";
   session.counter.reset();
   session.tempoCue = null;
@@ -1126,6 +1150,7 @@ async function pushSummary() {
 function skipCalibration() {
   if (!session) return;
   session.calib = { step: "ready", frames: [], holdSince: null, baseline: session.calib && session.calib.baseline, progress: 1 };
+  session.calibDone = true;
   session.phase = "gate";
   session.promptedFor = "gate";
   pose.setOptions({ calibration: session.calib.baseline || null });
@@ -1136,6 +1161,7 @@ function finishCalibrationReady() {
   if (!session || !session.calib) return;
   session.phase = "gate";
   session.promptedFor = "gate";
+  session.calibDone = true;
   pose.setOptions({ calibration: session.calib.baseline || null });
   maybeAutoOpenGuide();
 }
@@ -1243,9 +1269,19 @@ function onHand() {
 
 function gateOpen() {
   if (!session) return false;
-  if (guideOpen || session.pausedManual) return true;
+  if (session.pausedManual || guideOpen) {
+    if (session.phase === "calibrate") return session.calib && session.calib.step === "ready";
+    return true;
+  }
+  if (session.phase === "work" || session.phase === "celebrate" || session.phase === "warmup") return false;
   if (session.phase === "calibrate") return session.calib && session.calib.step === "ready";
   return session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || session.phase === "finish";
+}
+
+function handPromptActive() {
+  if (!session) return false;
+  if ((session.phase === "work" || session.phase === "celebrate") && !session.pausedManual && !guideOpen) return false;
+  return gateOpen();
 }
 
 function handProgress() {
@@ -1256,7 +1292,7 @@ function held() {
   return session.pausedManual || session.frame.paused || session.frozen || session.guideOpen || guideOpen;
 }
 
-function syncForm(poseFrame) {
+function syncForm(poseFrame, now = performance.now()) {
   const exercise = current();
   const snap = session.counter.snapshot();
   const assessed = assessForm(poseFrame, exercise.pattern, { phase: snap.phase, reachedDepth: snap.reachedDepth, exerciseId: exercise.id, calibration: session.calib && session.calib.baseline });
@@ -1269,19 +1305,15 @@ function syncForm(poseFrame) {
   if (session.phase !== "work" && session.phase !== "celebrate") {
     session.primary = null;
     session.tone = "good";
+    if (session.faultTracker) session.faultTracker.reset();
     return;
   }
-  if (assessed.primary) {
-    session.badFrames += 1;
-    session.goodFrames = 0;
-  } else {
-    session.goodFrames += 1;
-    session.badFrames = 0;
-  }
-  if (session.badFrames >= 3) session.tone = "bad";
-  if (session.goodFrames >= 3) session.tone = "good";
-  session.primary = session.tone === "bad" ? assessed.primary || session.primary : null;
-  if (session.tone === "bad" && session.badFrames === 3) audio.cue("fault", { fault: session.primary, exerciseId: exercise.id });
+  if (!session.faultTracker) session.faultTracker = createFaultTracker();
+  const tracked = session.faultTracker.update(assessed.primary, now);
+  session.badFrames = tracked.badFrames;
+  session.tone = tracked.tone;
+  session.primary = tracked.primary;
+  if (tracked.fired) audio.cue("fault", { fault: session.primary, exerciseId: exercise.id });
 }
 
 function onFrame(poseFrame, now) {
@@ -1294,19 +1326,31 @@ function onFrame(poseFrame, now) {
   if (!session.frozen) {
     const dt = session.lastFrame ? Math.min(80, now - session.lastFrame) : 0;
     session.lastFrame = now;
+    const snap = session.counter && typeof session.counter.snapshot === "function" ? session.counter.snapshot() : null;
     if (session.phase === "calibrate") session.frame = { paused: false, awaySince: null, backSince: null };
-    else session.frame = framePause(session.frame, poseFrame.inFrame, now);
-    if (session.input === "camera" && session.phase === "calibrate") {
+    else session.frame = framePause(session.frame, poseFrame.inFrame, now, frameAwayMs(session.phase, snap && snap.phase));
+    if (session.calibDone && session.phase === "calibrate") {
+      session.phase = "gate";
+    }
+    if (session.input === "camera" && session.phase === "calibrate" && !session.calibDone) {
       session.calib = updateCalibration(session.calib, poseFrame, now);
       if (session.calib.baseline) pose.setOptions({ calibration: session.calib.baseline });
       if (session.calib.step === "ready") finishCalibrationReady();
     }
+    const prompt = handPromptActive();
+    pose.setOptions({
+      handPrompt: prompt,
+      cameraAngle: coachingCameraAngle(),
+      view: coachingCameraAngle(),
+    });
     const lockedPose = {
       ...poseFrame,
       bodyLocked: session.input === "demo" ? !!poseFrame.inFrame : !!(poseFrame.bodyLocked && poseFrame.inFrame),
       calibration: session.calib && session.calib.baseline,
+      handPrompt: prompt,
+      handRaised: prompt ? poseFrame.handRaised : false,
     };
-    if (gateOpen() && !session.frame.paused) {
+    if (prompt && !session.frame.paused) {
       session.hand = handHold(session.hand, lockedPose, now, 750, 1500);
       if (session.hand.justFired) {
         const coolUntil = session.hand.coolUntil;
@@ -1339,7 +1383,7 @@ function onFrame(poseFrame, now) {
         session.celebrateLeft -= dt;
         if (session.celebrateLeft <= 0) advanceAfterSet();
       } else if (session.phase === "work") {
-        syncForm(poseFrame);
+        syncForm(poseFrame, now);
         session.samples += 1;
         if (!session.primary) session.goodSamples += 1;
         if (current().timed) {
@@ -1371,7 +1415,7 @@ function onFrame(poseFrame, now) {
       session.promptedFor = "gate";
     }
   } else {
-    syncForm(poseFrame);
+    syncForm(poseFrame, now);
   }
   markLockOn(poseFrame);
   paint(poseFrame);
@@ -1480,6 +1524,7 @@ function renderLive() {
     audio.unlock();
     if (!session) return;
     session.pausedManual = !session.pausedManual;
+    if (typeof pose.resetTracking === "function") pose.resetTracking();
     if (session.pausedManual) {
       if (session.counter && typeof session.counter.hold === "function") session.counter.hold();
       audio.cue("pause");
@@ -1612,6 +1657,7 @@ function enterDemoMode() {
   if (session.phase === "calibrate") {
     session.phase = "gate";
     session.calib = { step: "ready", frames: [], holdSince: null, baseline: null, progress: 1 };
+    session.calibDone = true;
   }
   pose.startDemo();
   session.phase = "gate";
@@ -1661,7 +1707,7 @@ function paint(poseFrame) {
   liveRefs.points.setAttribute("aria-pressed", showPoints ? "true" : "false");
   liveRefs.video.classList.toggle("is-hidden", !cameraReady);
   liveRefs.video.classList.remove("is-dim", "is-off");
-  liveRefs.video.classList.toggle("is-rear", currentFacing() === "environment");
+  applyLiveMirror(liveRefs.video, liveRefs.canvas);
   liveRefs.stage.classList.toggle("is-live-video", cameraReady);
   liveRefs.stage.classList.toggle("is-demo-stage", demo);
   if (liveRefs.flip) liveRefs.flip.classList.toggle("is-hidden", demo);
@@ -1713,6 +1759,8 @@ function paint(poseFrame) {
   const warmupActive = !!(session.warmupOnly || session.phase === "warmup" || session.phase === "gate" || session.phase === "calibrate");
   pose.setOptions({
     view: coachingCameraAngle(),
+    cameraAngle: coachingCameraAngle(),
+    handPrompt: handPromptActive(),
     warmup: warmupActive,
     warmupMove: warmupActive ? currentWarmupMove(session.phase === "warmup" ? 0 : (guideOpen ? guideAnimStep : panelAnimStep)).id : undefined,
   });
@@ -1748,15 +1796,17 @@ function paint(poseFrame) {
     liveRefs.cameraCopy.textContent = "KB Coach watches your body on this phone. Video never leaves the device.";
   }
 
-  const lockConfirm = !demo && session.phase !== "calibrate" && session.lockConfirmUntil && performance.now() < session.lockConfirmUntil;
-  const showVeil = !showCameraCard && (session.phase === "calibrate" || session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || session.phase === "finish" || lockConfirm);
+  const promptPhase = session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || session.phase === "finish";
+  const lockConfirm = !demo && promptPhase && session.lockConfirmUntil && performance.now() < session.lockConfirmUntil;
+  const showCalibrate = session.phase === "calibrate" && !session.calibDone;
+  const showVeil = !showCameraCard && (showCalibrate || promptPhase || lockConfirm);
   liveRefs.veil.classList.toggle("is-hidden", !showVeil);
-  liveRefs.skip.classList.toggle("is-hidden", !(session.phase === "calibrate" || (session.warmupOnly && (session.phase === "gate" || session.phase === "warmup"))) || lockConfirm);
-  liveRefs.skip.textContent = session.phase === "calibrate" ? "Skip calibration" : "End warm-up";
-  liveRefs.frameChips.classList.toggle("is-hidden", session.phase !== "calibrate");
+  liveRefs.skip.classList.toggle("is-hidden", !(showCalibrate || (session.warmupOnly && (session.phase === "gate" || session.phase === "warmup"))) || lockConfirm);
+  liveRefs.skip.textContent = showCalibrate ? "Skip calibration" : "End warm-up";
+  liveRefs.frameChips.classList.toggle("is-hidden", !showCalibrate);
   paintHandMeter(liveRefs.handMeter, showVeil);
   paintFramingChips(poseFrame);
-  if (session.phase === "calibrate") {
+  if (showCalibrate) {
     const step = (session.calib && session.calib.step) || "frame";
     if (step === "frame") {
       liveRefs.veilTitle.textContent = "Stand 4–6 ft away with head to knees in frame";
@@ -1866,7 +1916,7 @@ function paintHandMeter(meter, visible, forcedProgress, forcedLabel) {
 
 function paintFramingChips(poseFrame) {
   if (!liveRefs.frameChips) return;
-  const parts = (poseFrame && poseFrame.framing) || framingParts(poseFrame && poseFrame.landmarks) || {};
+  const parts = (poseFrame && poseFrame.framing) || framingParts(poseFrame && poseFrame.landmarks, coachingCameraAngle()) || {};
   liveRefs.frameChips.querySelectorAll(".frame-chip").forEach((chip) => {
     const key = chip.getAttribute("data-part");
     chip.classList.toggle("is-on", !!parts[key]);
@@ -1983,13 +2033,17 @@ function drawLiveOverlay(poseFrame) {
   lastOverlay = drawPoseOverlay(canvas, {
     video: liveRefs.video,
     landmarks: (poseFrame && poseFrame.landmarks) || (session && session.previewLandmarks) || null,
-    mirror: currentFacing() !== "environment",
+    mirror: false,
     checks: (session && session.previewChecks) || (session && session.checks),
     fault: (session && session.previewFault) || (session && session.tone === "bad" ? session.primary : null),
     hidden: !showPoints,
     fit: "cover",
     tone,
+    cameraAngle: coachingCameraAngle(),
+    workingSide: poseFrame && poseFrame.workingSide,
+    minVis: 0.45,
   });
+  applyLiveMirror(liveRefs.video, canvas);
 }
 
 function drawDemoSkeleton() {
@@ -2100,7 +2154,7 @@ function renderFraming() {
   frameRefs = {};
   const video = el("video", { class: "cam", playsinline: true, muted: true, autoplay: true });
   video.muted = true;
-  video.classList.toggle("is-rear", currentFacing() === "environment");
+  applyLiveMirror(video, null);
   const status = el("h1", { class: "title", text: state.settings.demo ? "Practice skeleton is standing in" : "Looking for head to knees" });
   frameRefs.video = video;
   frameRefs.status = status;
@@ -2136,7 +2190,7 @@ function renderFraming() {
 
 function paintFraming(poseFrame) {
   if (!frameRefs.status) return;
-  if (frameRefs.video) frameRefs.video.classList.toggle("is-rear", currentFacing() === "environment");
+  applyLiveMirror(frameRefs.video, null);
   frameRefs.status.textContent = poseFrame && poseFrame.inFrame ? "Head to knees locked" : "Stand 4–6 ft away so head to knees fit";
 }
 
@@ -2644,7 +2698,21 @@ function renderSettings() {
     ]),
     settingsCard("Camera", [
       cameraFacingToggle("settings"),
-      el("p", { class: "help", text: "Back (Wide) uses the rear ultra-wide lens when this phone exposes it. Front stays mirrored." }),
+      el("button", {
+        class: `ghost-btn mirror-toggle${liveVideoMirrored() ? " is-on" : ""}`,
+        type: "button",
+        "aria-pressed": liveVideoMirrored() ? "true" : "false",
+        onClick: () => {
+          audio.unlock();
+          state.settings.mirrorLiveVideo = !liveVideoMirrored();
+          persist();
+          showToast(liveVideoMirrored() ? "Live video mirrored like a gym mirror." : "Live video unmirrored.");
+          closeSettings();
+          openSettings();
+          if (view === "live") paint(session && session.lastPose);
+        },
+      }, liveVideoMirrored() ? "Mirror live video: on" : "Mirror live video: off"),
+      el("p", { class: "help", text: "Back (Wide) uses the rear ultra-wide lens when this phone exposes it. Mirror live video is on by default for Front and Back so Apple TV feels like a gym mirror. HUD text stays left-to-right." }),
     ]),
     settingsCard("Body points", [
       el("button", {
@@ -3021,6 +3089,9 @@ window.__kb = {
       guideAnimStep,
       demoStage: !!(session && session.input === "demo"),
       showPoints: state.settings.showPoints !== false,
+      mirrorLiveVideo: liveVideoMirrored(),
+      videoMirrored: !!(liveRefs.video && liveRefs.video.classList.contains("is-mirrored")),
+      overlayMirrored: !!(liveRefs.canvas && liveRefs.canvas.classList.contains("is-mirrored")),
       audioMode: state.settings.audioMode,
       audioUnlocked: !!audio.unlocked,
     };

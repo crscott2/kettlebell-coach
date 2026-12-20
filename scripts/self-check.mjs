@@ -17,6 +17,7 @@ import {
   evaluateMilestones,
   formatSummary,
   framePause,
+  frameAwayMs,
   freshState,
   handHold,
   createCalibration,
@@ -24,6 +25,9 @@ import {
   finishCalibration,
   completeLowerBody,
   framingParts,
+  bodyCoverage,
+  createFaultTracker,
+  uprightForHandRaise,
   mergeRemoteList,
   momentumPhase,
   normalizeState,
@@ -39,6 +43,7 @@ import {
 import { dayPlan, expressPlan, formatDose, EXERCISES, WARMUP_TUTORIAL } from "../js/program.js";
 import { buildManifest, validateCatalog } from "./ara-catalog.mjs";
 import { clipFitsExercise, faultClipFilter, faultClipIds, tempoClipFilter, tempoClipIds, tempoFallbackText } from "../js/audio.js";
+import { createLandmarkSmoother } from "../js/pose.js";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 let failed = 0;
@@ -317,17 +322,18 @@ check("plank coach curve stays green", plankFaults === 0);
 check("halo audio fallback", fs.readFileSync(path.join(root, "js/audio.js"), "utf8").includes("speakText(clip.text"));
 
 let hand = { since: null, fired: false };
-hand = handHold(hand, { handRaised: true, inFrame: true, bodyLocked: true }, 1000);
+const uprightHand = { handRaised: true, inFrame: true, bodyLocked: true, uprightForHand: true, hipAngle: 170, kneeAngle: 168, torsoFromHorizontal: 86, handPrompt: true };
+hand = handHold(hand, uprightHand, 1000);
 check("hand not yet", hand.justFired === false);
-hand = handHold(hand, { handRaised: true, inFrame: true, bodyLocked: true }, 1000 + 749);
+hand = handHold(hand, uprightHand, 1000 + 749);
 check("hand still short", hand.justFired === false);
-hand = handHold(hand, { handRaised: true, inFrame: true, bodyLocked: true }, 1000 + 750);
+hand = handHold(hand, uprightHand, 1000 + 750);
 check("hand fires", hand.justFired === true);
-hand = handHold(hand, { handRaised: true, inFrame: true, bodyLocked: true }, 1000 + 900);
+hand = handHold(hand, uprightHand, 1000 + 900);
 check("hand once", hand.justFired === false);
-hand = handHold({ ...hand, coolUntil: 1000 + 750 + 1500 }, { handRaised: true, inFrame: true, bodyLocked: true }, 1000 + 900);
+hand = handHold({ ...hand, coolUntil: 1000 + 750 + 1500 }, uprightHand, 1000 + 900);
 check("hand cooldown", hand.justFired === false && hand.progress === 0);
-hand = handHold(hand, { handRaised: false, inFrame: true, bodyLocked: true }, 4000);
+hand = handHold(hand, { ...uprightHand, handRaised: false }, 4000);
 check("hand resets", hand.since == null);
 check("framing empty", framingParts(null).full === false);
 const kneesOnly = Array.from({ length: 33 }, (_, i) => ({
@@ -466,13 +472,13 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.5.1" && CACHE_NAME === "kb-coach-v21" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
+check("version", VERSION === "1.5.2" && CACHE_NAME === "kb-coach-v22" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
 const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
 check("standalone landscape", manifestJson.display === "standalone" && manifestJson.orientation === "landscape" && String(manifestJson.background_color).toLowerCase() === "#1a1c1e" && String(manifestJson.theme_color).toLowerCase() === "#1a1c1e");
-check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.5.1") && html.includes("assets/favicon-32.png?v=1.5.1") && html.includes("assets/favicon-64.png?v=1.5.1") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
+check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.5.2") && html.includes("assets/favicon-32.png?v=1.5.2") && html.includes("assets/favicon-64.png?v=1.5.2") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
 check("ios headers", html.includes('apple-mobile-web-app-capable" content="yes"') && html.includes('apple-mobile-web-app-status-bar-style" content="black-translucent"') && html.includes("viewport-fit=cover"));
 check("tv bleed", css.includes("#090B0F") && css.includes("100dvh") && css.includes("100vw") && css.includes("safe-area-inset-top") && css.includes("overflow: hidden"));
 check("overlay hud", css.includes(".stage.has-overlay") && css.includes("white-space: nowrap") && css.includes("backdrop-filter: blur(14px)") && css.includes(".cue-banner {\n  display: none;"));
@@ -487,7 +493,8 @@ check("sw assets", [...sw.matchAll(/"\.\/[^"]+"/g)].every((match) => {
 const poseJs = fs.readFileSync(path.join(root, "js/pose.js"), "utf8");
 const startCameraSrc = poseJs.slice(poseJs.indexOf("function startCamera"), poseJs.indexOf("function setFacing"));
 check("camera first", startCameraSrc.indexOf("requestStream") < startCameraSrc.indexOf("loadLandmarker") && poseJs.includes("getUserMedia") && poseJs.includes("facingMode") && poseJs.includes("enumerateDevices") && poseJs.includes("ultra") && poseJs.includes("vision_bundle.mjs") && poseJs.includes('delegate') && poseJs.includes('"CPU"') && poseJs.includes("TRACKER_ATTEMPT_MS") && poseJs.includes("cancelTrackerLoad") && poseJs.includes("landmarkerPromise = null") && poseJs.includes("finally"));
-check("camera switcher", mainJs.includes("Back (Wide)") && mainJs.includes("chooseCameraFacing") && mainJs.includes("Back · Wide") && css.includes(".cam-switch") && css.includes("scaleX(-1)") && css.includes(".cam.is-rear"));
+check("camera switcher", mainJs.includes("Back (Wide)") && mainJs.includes("chooseCameraFacing") && mainJs.includes("Back · Wide") && css.includes(".cam-switch") && css.includes("scaleX(-1)") && css.includes(".cam.is-mirrored") && css.includes(".cam-draw.is-mirrored"));
+check("mirror live video default", freshState().settings.mirrorLiveVideo === true && normalizeState({ version: 1, settings: {} }).settings.mirrorLiveVideo === true && normalizeState({ version: 1, settings: { mirrorLiveVideo: false } }).settings.mirrorLiveVideo === false && mainJs.includes("Mirror live video") && mainJs.includes("mirrorLiveVideo") && mainJs.includes("applyLiveMirror") && mainJs.includes("mirror: false"));
 check("close framing copy", mainJs.includes("4–6 ft") && mainJs.includes("head to knees") && !mainJs.includes("Head, hips, and ankles all need to be visible."));
 check("no silent demo", !mainJs.includes('session.input = "demo";\n    showToast') && mainJs.includes("Try Demo Mode") && mainJs.includes("Enable Camera to Track Your Form") && mainJs.includes("Retry Tracker") && mainJs.includes("cancelTrackerLoad"));
 check("honest status", mainJs.includes("Camera live · Step into view") && mainJs.includes("Body locked") && mainJs.includes("Loading tracker…") && mainJs.includes("Demo mode") && mainJs.includes("Body locked — raise a hand to start"));
@@ -529,6 +536,103 @@ check("camera stance", programJs.includes("Stand sideways to camera") && program
 const demoStageJs = fs.readFileSync(path.join(root, "js/demo-stage.js"), "utf8");
 check("keyframe demos", ["deadlift-1.webp", "deadlift-a.webp", "deadlift-mid.webp", "deadlift-b.webp", "deadlift-2.webp", "squat-1.webp", "squat-mid.webp", "squat-b.webp", "squat-2.webp", "row-1.webp", "row-mid.webp", "row-b.webp", "row-2.webp", "swing-1.webp", "swing-a.webp", "swing-mid.webp", "swing-2.webp", "march-1.webp", "march-a.webp", "march-2.webp", "march-b.webp", "march-mid.webp", "gorilla-1.webp", "gorilla-mid.webp", "gorilla-b.webp", "gorilla-2.webp", "halo-1.webp", "halo-mid.webp", "halo-2.webp", "halo-b.webp", "plank-1.webp", "plank-a.webp", "plank-mid.webp", "plank-2.webp", "warmup-1.webp", "warmup-2.webp", "warmup-3.webp", "warmup-4.webp"].every((file) => fs.existsSync(path.join(root, "assets/demos", file)) && sw.includes(`./assets/demos/${file}`)) && fs.readdirSync(path.join(root, "assets/demos")).filter((file) => file.endsWith(".webp")).length === 38 && demoStageJs.includes("DEMO_HOLD_MS = 1700") && demoStageJs.includes("GUIDE_HOLD_MS = 4000") && demoStageJs.includes("DEMO_STEP_COUNT = 4") && demoStageJs.includes("LIVE_LOOPS") && demoStageJs.includes("holdMs: 300") && demoStageJs.includes("holdMs: 265") && demoStageJs.includes("#FFD600") && demoStageJs.includes("#22C55E") && demoStageJs.includes("warmup-4.webp") && demoStageJs.includes("deadlift-mid.webp") && demoStageJs.includes("deadlift-a.webp") && mainJs.includes("assets/demos/deadlift-2.webp") && mainJs.includes("showLiveFrame") && mainJs.includes("cam-check-hud") && css.includes(".cam-check-hud") && css.includes("rgba(15, 18, 22, 0.72)") && css.includes("backdrop-filter: blur(8px)") && css.includes("aspect-ratio: 1 / 1"));
 check("start yellow", css.includes(".start-btn") && css.includes("background: #FFD900") && css.includes("color: #1A1C1E") && mainJs.includes('svgIcon("M8 5l12 7-12 7z", "#1A1C1E")'));
+
+function blankLandmarks(fill = 0.05) {
+  return Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: fill, presence: fill }));
+}
+function setLm(list, index, x, y, vis) {
+  list[index] = { x, y, z: 0, visibility: vis, presence: vis };
+}
+function sideDeadliftLandmarks({ hinged = false, farVis = 0.05, wristAboveHead = false } = {}) {
+  const lm = blankLandmarks(farVis);
+  const near = 0.93;
+  if (!hinged) {
+    setLm(lm, 0, 0.42, 0.16, near);
+    setLm(lm, 7, 0.40, 0.18, near);
+    setLm(lm, 8, 0.46, 0.18, farVis);
+    setLm(lm, 11, 0.44, 0.30, near);
+    setLm(lm, 12, 0.50, 0.30, farVis);
+    setLm(lm, 13, 0.43, 0.43, near);
+    setLm(lm, 14, 0.52, 0.43, farVis);
+    setLm(lm, 15, 0.42, wristAboveHead ? 0.10 : 0.56, near);
+    setLm(lm, 16, 0.54, 0.56, farVis);
+    setLm(lm, 23, 0.46, 0.52, near);
+    setLm(lm, 24, 0.52, 0.52, farVis);
+    setLm(lm, 25, 0.47, 0.72, near);
+    setLm(lm, 26, 0.53, 0.72, farVis);
+    setLm(lm, 27, 0.46, 0.90, near);
+    setLm(lm, 28, 0.54, 0.90, farVis);
+  } else {
+    setLm(lm, 0, 0.24, 0.46, near);
+    setLm(lm, 7, 0.23, 0.47, near);
+    setLm(lm, 8, 0.30, 0.47, farVis);
+    setLm(lm, 11, 0.26, 0.50, near);
+    setLm(lm, 12, 0.34, 0.50, farVis);
+    setLm(lm, 13, 0.25, 0.58, near);
+    setLm(lm, 14, 0.36, 0.58, farVis);
+    setLm(lm, 15, 0.24, wristAboveHead ? 0.40 : 0.70, near);
+    setLm(lm, 16, 0.38, 0.70, farVis);
+    setLm(lm, 23, 0.48, 0.54, near);
+    setLm(lm, 24, 0.54, 0.54, farVis);
+    setLm(lm, 25, 0.47, 0.72, near);
+    setLm(lm, 26, 0.54, 0.72, farVis);
+    setLm(lm, 27, 0.46, 0.90, near);
+    setLm(lm, 28, 0.55, 0.90, farVis);
+  }
+  return lm;
+}
+
+const hingedSide = sideDeadliftLandmarks({ hinged: true, farVis: 0.05, wristAboveHead: true });
+const hingedCoverage = bodyCoverage(hingedSide, "side");
+const hingedPose = poseFromLandmarks(hingedSide, null, { cameraAngle: "side", handPrompt: true });
+check("side hinge stays in frame", hingedCoverage.inFrame === true && hingedPose.inFrame === true && hingedPose.bodyLocked === true);
+check("side hinge far knee ignored", framingParts(hingedSide, "side").knees === true && framingParts(hingedSide, "front").knees === false);
+check("hinge never raises hand", hingedPose.handRaised === false && uprightForHandRaise(hingedPose) === false);
+let hingeHand = { since: null, fired: false };
+hingeHand = handHold(hingeHand, hingedPose, 1000);
+hingeHand = handHold(hingeHand, hingedPose, 2000);
+check("hinge never handHold", hingeHand.justFired === false && hingeHand.progress === 0);
+let hingeFrame = { paused: false, awaySince: null, backSince: null };
+for (let t = 0; t <= 4000; t += 200) hingeFrame = framePause(hingeFrame, hingedPose.inFrame, t, frameAwayMs("work", "down"));
+check("hinge never framePause", hingeFrame.paused === false);
+const deadliftCounter = createRepCounter("hinge", "deadlift");
+const standPose = poseFromLandmarks(sideDeadliftLandmarks({ hinged: false }), null, { cameraAngle: "side", handPrompt: false });
+const hingePoseLive = poseFromLandmarks(sideDeadliftLandmarks({ hinged: true }), null, { cameraAngle: "side", handPrompt: false });
+deadliftCounter.update(standPose, 0);
+deadliftCounter.update(hingePoseLive, 400);
+deadliftCounter.update(hingePoseLive, 900);
+const countedHinge = deadliftCounter.update(standPose, 1600);
+deadliftCounter.update(standPose, 2200);
+check("side hinge counts rep", countedHinge.counted === true && deadliftCounter.snapshot().reps === 1 && standPose.inFrame === true && hingePoseLive.inFrame === true);
+
+const cleanSpine = { inFrame: true, hipAngle: 105, spineAngle: 172, spineAngleMidline: 172, kneeAngle: 164, torsoFromHorizontal: 48, kneeCave: 0, kneeForward: 0.05, shoulderLevel: 0.01, jointVis: { spine: 0.92, knees: 0.9, hip: 0.9, elbow: 0.9, level: 0.9 } };
+const noisyJump = { ...cleanSpine, kneeAngle: 72, kneeCave: 0.2, jointVis: { spine: 0.92, knees: 0.18, hip: 0.9, elbow: 0.9, level: 0.9 } };
+const noisyForm = assessForm(noisyJump, "hinge", { exerciseId: "deadlift", phase: "bottom", reachedDepth: true });
+check("low confidence leg jump is not a fault", noisyForm.knees !== "fail" && noisyForm.primary !== "knees");
+const tracker = createFaultTracker();
+let cue = false;
+for (const t of [0, 40]) {
+  const step = tracker.update(assessForm(noisyJump, "hinge", { exerciseId: "deadlift", phase: "bottom", reachedDepth: true }).primary, t);
+  if (step.fired) cue = true;
+}
+check("two frame glitch never cues Ara", cue === false && tracker.snapshot().tone !== "bad");
+tracker.update(null, 80);
+const roundedLive = { ...cleanSpine, spineAngle: 128, spineAngleMidline: 128 };
+let sustained = null;
+for (let t = 100; t <= 700; t += 50) {
+  sustained = tracker.update(assessForm(roundedLive, "hinge", { exerciseId: "deadlift", phase: "bottom", reachedDepth: true }).primary, t);
+}
+check("sustained rounding triggers fault", sustained && sustained.tone === "bad" && sustained.primary === "spine");
+
+const smoother = createLandmarkSmoother();
+const stable = blankLandmarks(0.9);
+setLm(stable, 25, 0.50, 0.75, 0.92);
+smoother.apply(stable);
+const teleported = blankLandmarks(0.9);
+setLm(teleported, 25, 0.08, 0.18, 0.18);
+const damped = smoother.apply(teleported);
+check("smoother clamps low-confidence teleport", Math.hypot(damped[25].x - 0.50, damped[25].y - 0.75) < 0.08);
+check("overlay visibility floor", fs.readFileSync(path.join(root, "js/overlay.js"), "utf8").includes("options.minVis ?? 0.45") && mainJs.includes("handPromptActive") && mainJs.includes("frameAwayMs") && mainJs.includes("calibDone"));
 
 console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
 process.exit(failed ? 1 : 0);

@@ -6,7 +6,7 @@
  * still treats the Start tap as a user gesture.
  */
 
-import { completeLowerBody, demoPose, poseFromLandmarks } from "./engine.js";
+import { completeLowerBody, demoPose, pickWorkingSide, poseFromLandmarks } from "./engine.js";
 
 const VISION_VERSION = "0.10.21";
 const VISION_MODULE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}/vision_bundle.mjs`;
@@ -44,54 +44,43 @@ function shortTrackerError(error) {
   return "Body tracker could not start on this phone.";
 }
 
-function createOneEuro(minCutoff = 1.15, beta = 0.018, dCutoff = 1.0) {
-  let xPrev = null;
-  let dxPrev = 0;
-  let tPrev = null;
-  const alpha = (cutoff, dt) => {
-    const tau = 1 / (2 * Math.PI * cutoff);
-    return 1 / (1 + tau / dt);
-  };
-  return (value, now) => {
-    if (!Number.isFinite(value)) return xPrev ?? 0;
-    if (xPrev == null) {
-      xPrev = value;
-      tPrev = now;
-      return value;
-    }
-    const dt = Math.max(1 / 90, Math.min(0.08, (now - tPrev) / 1000));
-    tPrev = now;
-    const dx = (value - xPrev) / dt;
-    const edx = dxPrev + alpha(dCutoff, dt) * (dx - dxPrev);
-    dxPrev = edx;
-    const cutoff = minCutoff + beta * Math.abs(edx);
-    const a = alpha(cutoff, dt);
-    xPrev += a * (value - xPrev);
-    return xPrev;
-  };
-}
-
-function createLandmarkSmoother() {
-  const filters = [];
-  const ensure = (index, key) => {
-    const id = `${index}:${key}`;
-    if (!filters[id]) filters[id] = createOneEuro(key === "z" ? 0.9 : 1.2, key === "z" ? 0.012 : 0.02);
-    return filters[id];
-  };
+export function createLandmarkSmoother() {
+  const prev = [];
   return {
     reset() {
-      for (const key of Object.keys(filters)) delete filters[key];
+      prev.length = 0;
     },
-    apply(landmarks, now) {
+    apply(landmarks) {
       if (!landmarks || !landmarks.length) return landmarks;
       return landmarks.map((landmark, index) => {
         if (!landmark) return landmark;
-        return {
+        const vis = landmark.visibility ?? landmark.presence ?? 0;
+        const last = prev[index];
+        if (!last) {
+          const seeded = { ...landmark };
+          prev[index] = seeded;
+          return { ...seeded };
+        }
+        const alpha = vis >= 0.5 ? 0.4 : 0.12;
+        const maxJump = vis >= 0.5 ? 0.11 : 0.04;
+        let x = last.x + alpha * ((landmark.x ?? last.x) - last.x);
+        let y = last.y + alpha * ((landmark.y ?? last.y) - last.y);
+        const dx = x - last.x;
+        const dy = y - last.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxJump && dist > 0) {
+          x = last.x + dx * (maxJump / dist);
+          y = last.y + dy * (maxJump / dist);
+        }
+        const z = last.z + alpha * (((landmark.z || 0) - last.z));
+        const next = {
           ...landmark,
-          x: ensure(index, "x")(landmark.x, now),
-          y: ensure(index, "y")(landmark.y, now),
-          z: ensure(index, "z")(landmark.z || 0, now),
+          x,
+          y,
+          z,
         };
+        prev[index] = next;
+        return { ...next };
       });
     },
   };
@@ -108,6 +97,8 @@ export function createPoseController(onFrame, onStatus) {
     pattern: "hinge",
     exerciseId: "deadlift",
     calibration: null,
+    cameraAngle: "side",
+    handPrompt: false,
   };
   let running = false;
   let raf = 0;
@@ -132,11 +123,26 @@ export function createPoseController(onFrame, onStatus) {
   let fps = 30;
   let lastStatus = "";
   let cameraTicket = 0;
+  let lastWorkingSide = null;
   const landmarkSmoother = createLandmarkSmoother();
   const worldSmoother = createLandmarkSmoother();
 
+  function resetTracking() {
+    landmarkSmoother.reset();
+    worldSmoother.reset();
+    lastWorkingSide = null;
+    lastLivePose = null;
+    lastVideoTime = -1;
+  }
+
   function setOptions(partial) {
+    const prevExercise = options.exerciseId;
+    const prevAngle = options.cameraAngle || options.view;
     Object.assign(options, partial);
+    if (partial && (partial.exerciseId && partial.exerciseId !== prevExercise)) resetTracking();
+    if (partial && ((partial.cameraAngle && partial.cameraAngle !== prevAngle) || (partial.view && partial.view !== prevAngle))) {
+      lastWorkingSide = null;
+    }
   }
 
   function snapshotStatus(extra = {}) {
@@ -409,8 +415,7 @@ export function createPoseController(onFrame, onStatus) {
       running = true;
       lastNow = 0;
       lastVideoTime = -1;
-      landmarkSmoother.reset();
-      worldSmoother.reset();
+      resetTracking();
       loop(performance.now());
       emitStatus();
     });
@@ -442,9 +447,7 @@ export function createPoseController(onFrame, onStatus) {
       attachVideo(videoEl, stream);
       await playVideo();
       if (ticket !== cameraTicket) return facing;
-      landmarkSmoother.reset();
-      worldSmoother.reset();
-      lastVideoTime = -1;
+      resetTracking();
       emitStatus();
       return facing;
     });
@@ -485,8 +488,7 @@ export function createPoseController(onFrame, onStatus) {
     running = true;
     lastNow = 0;
     lastVideoTime = -1;
-    landmarkSmoother.reset();
-    worldSmoother.reset();
+    resetTracking();
     loop(performance.now());
     emitStatus();
   }
@@ -503,6 +505,7 @@ export function createPoseController(onFrame, onStatus) {
     running = false;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
+    resetTracking();
   }
 
   function stop() {
@@ -514,8 +517,7 @@ export function createPoseController(onFrame, onStatus) {
     stopTracks();
     trackerLoading = false;
     trackerError = "";
-    landmarkSmoother.reset();
-    worldSmoother.reset();
+    resetTracking();
     emitStatus();
   }
 
@@ -547,6 +549,9 @@ export function createPoseController(onFrame, onStatus) {
         pose.bodyLocked = !!pose.inFrame;
         pose.streamActive = false;
         pose.trackerReady = false;
+        pose.handPrompt = options.handPrompt === true;
+        pose.uprightForHand = true;
+        if (options.handPrompt !== true) pose.handRaised = false;
         pose.framing = { head: !!pose.inFrame, shoulders: !!pose.inFrame, elbows: !!pose.inFrame, wrists: !!pose.inFrame, hips: !!pose.inFrame, knees: !!pose.inFrame, ankles: !!pose.inFrame, full: !!pose.inFrame };
       } else if (video && video.readyState >= 2 && landmarker) {
         if (video.currentTime !== lastVideoTime) {
@@ -554,7 +559,13 @@ export function createPoseController(onFrame, onStatus) {
           const result = landmarker.detectForVideo(video, now);
           const rawLandmarks = result && result.landmarks && result.landmarks[0];
           const landmarks = completeLowerBody(landmarkSmoother.apply(rawLandmarks, now));
-          pose = poseFromLandmarks(landmarks, options.calibration || null);
+          lastWorkingSide = pickWorkingSide(landmarks, lastWorkingSide);
+          pose = poseFromLandmarks(landmarks, options.calibration || null, {
+            cameraAngle: options.cameraAngle || options.view || "side",
+            preferredSide: lastWorkingSide,
+            handPrompt: options.handPrompt === true,
+          });
+          lastWorkingSide = pose.workingSide || lastWorkingSide;
           const rawWorld = (result && result.worldLandmarks && result.worldLandmarks[0]) || null;
           pose.worldLandmarks = worldSmoother.apply(rawWorld, now);
           lastLivePose = pose;
@@ -567,7 +578,8 @@ export function createPoseController(onFrame, onStatus) {
         pose.streamActive = snapshotStatus().streamActive;
         pose.trackerReady = true;
         pose.bodyLocked = !!(pose.bodyLocked && pose.landmarks && pose.inFrame);
-        if (options.hand) pose.handRaised = true;
+        if (options.hand && options.handPrompt === true) pose.handRaised = true;
+        if (options.handPrompt !== true) pose.handRaised = false;
         if (options.out) {
           pose.inFrame = false;
           pose.visibility = 0.05;
@@ -592,6 +604,7 @@ export function createPoseController(onFrame, onStatus) {
     setFacing,
     stop,
     hold,
+    resetTracking,
     getFacing() {
       return facing;
     },
