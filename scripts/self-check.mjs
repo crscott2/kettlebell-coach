@@ -8,6 +8,9 @@ import {
   consecutiveRhythm,
   createBagStore,
   createRepCounter,
+  classifyTempo,
+  bannerCopy,
+  TEMPO_BOUNDS,
   demoPose,
   encodeB64,
   decodeB64,
@@ -35,6 +38,7 @@ import {
 } from "../js/engine.js";
 import { dayPlan, expressPlan, formatDose, EXERCISES, WARMUP_TUTORIAL } from "../js/program.js";
 import { buildManifest, validateCatalog } from "./ara-catalog.mjs";
+import { clipFitsExercise, faultClipFilter, faultClipIds, tempoClipFilter, tempoClipIds, tempoFallbackText } from "../js/audio.js";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 let failed = 0;
@@ -137,6 +141,141 @@ const plankOld = createRepCounter("plank", "plank");
 plankOld.update(plankPose(172), 0);
 plankOld.update(plankPose(150), 400);
 check("plank shallow pull waits", plankOld.snapshot().reps === 0);
+
+function hingePose(hip, extra = {}) {
+  return {
+    inFrame: true,
+    hipAngle: hip,
+    kneeAngle: 164,
+    spineAngle: extra.spineAngle ?? 172,
+    spineAngleMidline: extra.spineAngle ?? 172,
+    kneeCave: 0,
+    kneeForward: 0.05,
+    shoulderLevel: 0.01,
+    torsoFromHorizontal: hip > 150 ? 86 : 48,
+    wristHeight: extra.wristHeight ?? 0.12,
+    ...extra,
+  };
+}
+
+function squatPose(knee) {
+  return {
+    inFrame: true,
+    hipAngle: knee > 150 ? 168 : 118,
+    kneeAngle: knee,
+    spineAngle: 172,
+    spineAngleMidline: 172,
+    kneeCave: 0,
+    kneeForward: 0.05,
+    shoulderLevel: 0.01,
+    torsoFromHorizontal: 80,
+    wristHeight: 0.2,
+  };
+}
+
+function countedResult(counter, frames) {
+  let last = null;
+  let counted = null;
+  for (const frame of frames) {
+    last = counter.update(frame.pose, frame.now);
+    if (last.counted) counted = last;
+  }
+  return counted || last;
+}
+
+function driveHinge(counter, start, duration, extra = {}) {
+  return countedResult(counter, [
+    { pose: hingePose(170, extra), now: start },
+    { pose: hingePose(138, extra), now: start + duration * 0.18 },
+    { pose: hingePose(96, extra), now: start + duration * 0.4 },
+    { pose: hingePose(140, extra), now: start + duration * 0.68 },
+    { pose: hingePose(170, extra), now: start + duration },
+  ]);
+}
+
+function driveSquat(counter, start, duration) {
+  return countedResult(counter, [
+    { pose: squatPose(170), now: start },
+    { pose: squatPose(132), now: start + duration * 0.18 },
+    { pose: squatPose(96), now: start + duration * 0.4 },
+    { pose: squatPose(140), now: start + duration * 0.68 },
+    { pose: squatPose(170), now: start + duration },
+  ]);
+}
+
+function driveSwing(counter, start, duration) {
+  return countedResult(counter, [
+    { pose: hingePose(170, { wristHeight: 0.1 }), now: start },
+    { pose: hingePose(138, { wristHeight: 0.12 }), now: start + duration * 0.18 },
+    { pose: hingePose(96, { wristHeight: 0.18 }), now: start + duration * 0.4 },
+    { pose: hingePose(150, { wristHeight: 0.55 }), now: start + duration * 0.62 },
+    { pose: hingePose(170, { wristHeight: 0.72 }), now: start + duration * 0.78 },
+    { pose: hingePose(168, { wristHeight: 0.5 }), now: start + duration },
+  ]);
+}
+
+check("tempo bounds present", TEMPO_BOUNDS.deadlift.tooFastBelow === 1300 && TEMPO_BOUNDS.swing.tooSlowAbove === 2200 && TEMPO_BOUNDS.plank.tooSlowAbove == null && TEMPO_BOUNDS.march.tooSlowAbove == null);
+check("classify tempo windows", classifyTempo(900, "deadlift") === "too_fast" && classifyTempo(2400, "deadlift") === "good" && classifyTempo(6000, "deadlift") === "too_slow" && classifyTempo(700, "swing") === "too_fast" && classifyTempo(1600, "swing") === "good" && classifyTempo(2500, "swing") === "too_slow" && classifyTempo(7000, "plank") === "good" && classifyTempo(7000, "march") === "good");
+check("banner tempo copy", bannerCopy({ tempo: "too_fast", exerciseId: "deadlift" }) === "Slow it down — control the rep" && bannerCopy({ tempo: "too_fast", exerciseId: "swing" }) === "Let the bell float — don't rush" && bannerCopy({ tempo: "too_slow", exerciseId: "swing" }) === "Snap the hips faster" && bannerCopy({ tempo: "too_slow", exerciseId: "squat" }) === "Keep a steady pace" && bannerCopy({ fault: "spine", tempo: "too_fast", exerciseId: "deadlift" }) === "Reset posture — flatten back before next rep");
+
+const rushedDeadlift = createRepCounter("hinge", "deadlift");
+const rushedDeadliftRep = driveHinge(rushedDeadlift, 0, 900);
+check("rushed deadlift too_fast", rushedDeadliftRep.counted === true && rushedDeadliftRep.tempo === "too_fast" && rushedDeadliftRep.lastRepMs < 1300 && rushedDeadliftRep.tempoCue === true);
+
+const rushedSquat = createRepCounter("squat", "squat");
+const rushedSquatRep = driveSquat(rushedSquat, 0, 900);
+check("rushed squat too_fast", rushedSquatRep.counted === true && rushedSquatRep.tempo === "too_fast" && rushedSquatRep.lastRepMs < 1300);
+
+const steadyDeadlift = createRepCounter("hinge", "deadlift");
+const steadyDeadliftRep = driveHinge(steadyDeadlift, 0, 2400);
+check("steady deadlift good tempo", steadyDeadliftRep.counted === true && steadyDeadliftRep.tempo === "good" && steadyDeadliftRep.lastRepMs >= 1300 && steadyDeadliftRep.lastRepMs <= 5500 && steadyDeadliftRep.tempoCue === false);
+
+const sluggishSwing = createRepCounter("swing", "swing");
+const sluggishSwingRep = driveSwing(sluggishSwing, 0, 4200);
+check("sluggish swing too_slow", sluggishSwingRep.counted === true && sluggishSwingRep.tempo === "too_slow" && sluggishSwingRep.lastRepMs > 2200);
+
+const crispSwing = createRepCounter("swing", "swing");
+const crispSwingRep = driveSwing(crispSwing, 0, 1800);
+check("crisp swing good tempo", crispSwingRep.counted === true && crispSwingRep.tempo === "good" && crispSwingRep.lastRepMs >= 850 && crispSwingRep.lastRepMs <= 2200);
+
+const franticSwing = createRepCounter("swing", "swing");
+const franticSwingRep = driveSwing(franticSwing, 0, 900);
+check("frantic swing too_fast", franticSwingRep.counted === true && franticSwingRep.tempo === "too_fast" && franticSwingRep.lastRepMs < 850);
+
+const pausedHinge = createRepCounter("hinge", "deadlift");
+pausedHinge.update(hingePose(170), 0);
+pausedHinge.update(hingePose(138), 200);
+pausedHinge.update(hingePose(96), 400);
+pausedHinge.hold();
+pausedHinge.update(hingePose(96), 8000);
+pausedHinge.update(hingePose(140), 8300);
+const pausedFinish = pausedHinge.update(hingePose(170), 8600);
+check("pause does not false too_slow", pausedFinish.tempo !== "too_slow" && pausedHinge.snapshot().tempo !== "too_slow");
+
+const outOfFrameHinge = createRepCounter("hinge", "deadlift");
+outOfFrameHinge.update(hingePose(170), 0);
+outOfFrameHinge.update(hingePose(138), 180);
+outOfFrameHinge.update({ ...hingePose(96), inFrame: false }, 400);
+outOfFrameHinge.update(hingePose(96), 7000);
+outOfFrameHinge.update(hingePose(140), 7300);
+const outFinish = outOfFrameHinge.update(hingePose(170), 7600);
+check("out of frame does not false too_slow", outFinish.tempo !== "too_slow");
+
+const faultedRush = createRepCounter("hinge", "deadlift");
+const faultedRushRep = driveHinge(faultedRush, 0, 900, { spineAngle: 128 });
+check("safety fault beats tempo cue", faultedRushRep.counted === true && faultedRushRep.tempo === "too_fast" && faultedRushRep.tempoCue === false);
+
+const formItems = manifest.categories.form_corrections;
+const allItems = Object.values(manifest.categories).flat();
+check("deadlift depth skips plank clips", faultClipIds(formItems, "depth", "deadlift").every((id) => !id.includes("plank")) && faultClipIds(formItems, "depth", "deadlift").some((id) => id.includes("hinge")));
+check("plank depth stays on plank", faultClipIds(formItems, "depth", "plank").every((id) => id.includes("plank")) && !faultClipIds(formItems, "depth", "plank").some((id) => id.includes("hinge")));
+check("plank level skips carry", faultClipIds(formItems, "level", "plank").every((id) => id.includes("plank") && !id.includes("carry")));
+check("march level uses carry not plank", faultClipIds(formItems, "level", "march").every((id) => id.includes("carry") && !id.includes("plank")));
+check("deadlift never gets plank or carry", formItems.filter((item) => clipFitsExercise(item, "deadlift")).every((item) => !item.id.includes("plank") && !item.id.includes("carry")));
+check("swing lock prefers float clip", faultClipIds(formItems, "lockout", "swing").includes("form-lock-03") && !faultClipIds(formItems, "lockout", "deadlift").includes("form-lock-03"));
+check("swing knees can use swing cue", faultClipFilter("knees", "swing")({ id: "form-knee-03" }) === true && faultClipFilter("knees", "squat")({ id: "form-knee-03" }) === false);
+check("tempo clips stay exercise scoped", tempoClipIds(allItems, "too_fast", "deadlift").length > 0 && tempoClipIds(allItems, "too_fast", "deadlift").every((id) => !id.includes("plank") && !id.includes("carry")) && tempoClipIds(allItems, "too_slow", "swing").some((id) => id.includes("enc-warm-04") || id.includes("lock-03") || id.includes("enc-locked-01")) && tempoClipFilter("too_fast", "halo")({ id: "warm-05", text: "Slow circle. No shrugging." }) === true);
+check("tempo fallback copy", tempoFallbackText("too_fast", "deadlift").includes("Slow it down") && tempoFallbackText("too_slow", "swing").includes("Snap the hips"));
 
 const rowClean = assessForm({ spineAngle: 112, spineAngleMidline: 150, elbowAngle: 80, elbowAngleWorking: 80, hipAngle: 110, kneeAngle: 160, torsoFromHorizontal: 40, kneeCave: 0, kneeForward: 0, shoulderLevel: 0.01 }, "row", { exerciseId: "row", phase: "bottom", reachedDepth: true });
 check("row midline stays green", rowClean.spine === "pass" && rowClean.primary == null);
@@ -327,13 +466,13 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.4.0" && CACHE_NAME === "kb-coach-v17" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/warmup-3.webp") && !sw.includes("kb-coach-v16") && !sw.includes("kb-coach-v15") && !sw.includes("kb-coach-v14") && !sw.includes("kb-coach-v13") && !sw.includes("kb-coach-v12") && !sw.includes("kb-coach-v11") && !sw.includes("kb-coach-v10") && !sw.includes("kb-coach-v9") && !sw.includes("kb-coach-v8") && !sw.includes("kb-coach-v7") && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !/"kb-coach-v1"/.test(sw));
+check("version", VERSION === "1.4.1" && CACHE_NAME === "kb-coach-v18" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/warmup-3.webp") && !sw.includes("kb-coach-v17") && !sw.includes("kb-coach-v16") && !sw.includes("kb-coach-v15") && !sw.includes("kb-coach-v14") && !sw.includes("kb-coach-v13") && !sw.includes("kb-coach-v12") && !sw.includes("kb-coach-v11") && !sw.includes("kb-coach-v10") && !sw.includes("kb-coach-v9") && !sw.includes("kb-coach-v8") && !sw.includes("kb-coach-v7") && !sw.includes("kb-coach-v6") && !sw.includes("kb-coach-v5") && !sw.includes("kb-coach-v4") && !sw.includes("kb-coach-v3") && !sw.includes("kb-coach-v2") && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
 const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
 check("standalone landscape", manifestJson.display === "standalone" && manifestJson.orientation === "landscape" && String(manifestJson.background_color).toLowerCase() === "#1a1c1e" && String(manifestJson.theme_color).toLowerCase() === "#1a1c1e");
-check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.4.0") && html.includes("assets/favicon-32.png?v=1.4.0") && html.includes("assets/favicon-64.png?v=1.4.0") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
+check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.4.1") && html.includes("assets/favicon-32.png?v=1.4.1") && html.includes("assets/favicon-64.png?v=1.4.1") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
 check("ios headers", html.includes('apple-mobile-web-app-capable" content="yes"') && html.includes('apple-mobile-web-app-status-bar-style" content="black-translucent"') && html.includes("viewport-fit=cover"));
 check("tv bleed", css.includes("#090B0F") && css.includes("100dvh") && css.includes("100vw") && css.includes("safe-area-inset-top") && css.includes("overflow: hidden"));
 check("overlay hud", css.includes(".stage.has-overlay") && css.includes("white-space: nowrap") && css.includes("backdrop-filter: blur(14px)") && css.includes(".cue-banner {\n  display: none;"));
@@ -374,6 +513,7 @@ const demoStageSrc = fs.readFileSync(path.join(root, "js/demo-stage.js"), "utf8"
 check("demo skeleton only", mainJs.includes("drawDemoSkeleton") && mainJs.includes("createDemoStage") && mainJs.includes("How to do it") && demoStageSrc.includes("#FFD600") && css.includes("drop-shadow(0 0 6px rgba(255, 214, 0, 0.75))") && css.includes("-webkit-touch-callout: none"));
 check("topbar hit targets", css.includes("z-index: 60") && css.includes("min-height: 36px") && mainJs.includes("leaveLive") && mainJs.includes("Points") && mainJs.includes("Exit workout"));
 check("ios audio unlock", audioJs.includes("ensurePlayer") && audioJs.includes("silent.wav") && audioJs.includes("playsinline") && audioJs.includes("preview()") && audioJs.includes("playSequence") && mainJs.includes("Test Voice") && fs.existsSync(path.join(root, "assets/audio/silent.wav")));
+check("exercise tempo cues", mainJs.includes('audio.cue("fault", { fault: session.primary, exerciseId: exercise.id })') && mainJs.includes('audio.cue("tempo", { tempo: result.tempo, exerciseId: exercise.id })') && mainJs.includes('audio.cue("tempo", { tempo: timedResult.tempo, exerciseId: current().id })') && mainJs.includes("session.counter.hold()") && audioJs.includes("event === \"tempo\"") && audioJs.includes("7000") && audioJs.includes("faultClipFilter") && audioJs.includes("tempoClipFilter"));
 check("quiet start", !mainJs.includes('audio.cue("calibrate")') && mainJs.includes("Raise a hand to open How to do it") && mainJs.includes("speakTutorial"));
 check("voice commands", mainJs.includes("SpeechRecognition") && mainJs.includes("webkitSpeechRecognition") && mainJs.includes('"help"') && mainJs.includes('"done"') && css.includes(".voice-hint") && css.includes(".exit-btn") && mainJs.includes("rec.abort()") && mainJs.includes("pagehide") && mainJs.includes("beforeunload") && mainJs.includes("haltSpeechRecognition") && mainJs.includes("canListenForVoice") && mainJs.includes("state.settings.voiceCommands === true") && mainJs.includes("Mic commands (“help” / “done”)") && mainJs.includes("iOS Safari can hold the microphone open") && mainJs.includes("if (!canListenForVoice())") && !mainJs.includes("function voiceCommandsEnabled() {\n  return true;\n}"));
 const freshMic = freshState();
