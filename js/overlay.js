@@ -95,14 +95,20 @@ export function drawPoseOverlay(canvas, options = {}) {
   const mirror = !!options.mirror;
   const tone = options.tone === "good" || options.tone === "bad" ? options.tone : "idle";
   const badJoints = tone === "bad" ? faultSet(options.checks, options.fault) : new Set();
-  const minVis = options.minVis ?? 0.28;
+  const minVis = options.minVis ?? 0.45;
+  const cameraAngle = options.cameraAngle === "front" ? "front" : (options.cameraAngle === "side" ? "side" : null);
+  const nearSide = options.workingSide === "right" ? "right" : (options.workingSide === "left" ? "left" : null);
+  const farJoints = cameraAngle === "side" && nearSide
+    ? new Set(nearSide === "left" ? [8, 12, 14, 16, 24, 26, 28] : [7, 11, 13, 15, 23, 25, 27])
+    : new Set();
   const points = [];
 
   const pointAt = (index) => {
     const landmark = landmarks[index];
     if (!landmark || vis(landmark) < minVis) return null;
+    if (farJoints.has(index) && vis(landmark) < 0.55) return null;
     const projected = projectLandmark(landmark, box, width, height, mirror);
-    return { index, ...projected, bad: badJoints.has(index) };
+    return { index, ...projected, bad: badJoints.has(index), dim: farJoints.has(index) };
   };
 
   const strokeFor = (bad) => {
@@ -123,10 +129,12 @@ export function drawPoseOverlay(canvas, options = {}) {
     ctx.moveTo(pa.x, pa.y);
     ctx.lineTo(pb.x, pb.y);
     ctx.strokeStyle = stroke.line;
-    ctx.lineWidth = stroke.width;
+    ctx.lineWidth = pa.dim || pb.dim ? Math.max(1.6, stroke.width - 0.8) : stroke.width;
     ctx.shadowColor = stroke.glow;
-    ctx.shadowBlur = stroke.blur;
+    ctx.shadowBlur = pa.dim || pb.dim ? 2 : stroke.blur;
+    ctx.globalAlpha = pa.dim || pb.dim ? 0.38 : 1;
     ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   ctx.shadowBlur = 0;
@@ -136,6 +144,7 @@ export function drawPoseOverlay(canvas, options = {}) {
     points.push(point);
     const radius = index === 0 ? 6.2 : 5.2;
     const fill = point.bad ? BAD : tone === "good" ? GOOD : NEUTRAL;
+    ctx.globalAlpha = point.dim ? 0.38 : 1;
     if (point.bad) {
       ctx.beginPath();
       ctx.arc(point.x, point.y, radius + 7, 0, Math.PI * 2);
@@ -157,6 +166,7 @@ export function drawPoseOverlay(canvas, options = {}) {
     ctx.arc(point.x, point.y, Math.max(1.6, radius - 2.6), 0, Math.PI * 2);
     ctx.fillStyle = point.bad || tone === "good" ? "#F4FFF9" : "#F7FAFC";
     ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   return { width, height, box, points, fit, mirror, tone };
