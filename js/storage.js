@@ -31,12 +31,17 @@ function savedMicDefaultMigrated(raw) {
   return !!(raw && raw.settings && raw.settings.micDefaultOffMigrated === true);
 }
 
+function savedAutoSyncDefined(raw) {
+  return !!(raw && raw.settings && typeof raw.settings.autoSync === "boolean");
+}
+
 export function loadState() {
   const raw = readJSON(STATE_KEY);
   const state = normalizeState(raw || freshState());
   // Persist the one-time mic-off migration so existing v1.3.6–v1.3.9 installs
   // do not keep an implicit always-on SpeechRecognition listener.
-  if (raw && !savedMicDefaultMigrated(raw)) saveState(state);
+  // Also persist autoSync: true for existing users whose stored flag is undefined.
+  if (raw && (!savedMicDefaultMigrated(raw) || !savedAutoSyncDefined(raw))) saveState(state);
   return state;
 }
 

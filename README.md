@@ -36,7 +36,7 @@ Clips land in `assets/audio/<category>/`. Re-running skips files that are alread
 
 ## Private workout log
 
-Settings can store `owner/repo` and a fine-grained GitHub token in `localStorage` on this device only. The token is not part of the JSON backup. When it is set, a finished session is appended to `workouts.json` through the GitHub Contents API. **Copy Summary for Ara** is always available.
+Settings can store `owner/repo` and a fine-grained GitHub token in `localStorage` on this device only. The token is not part of the JSON backup. **Auto-sync workouts** is on by default: when a token is set, a finished session is appended to `workouts.json` through the GitHub Contents API. Turn auto-sync off to keep workouts on this device until you tap **Sync Now**. **Copy Summary for Ara** is always available.
 
 ## Checks
 
