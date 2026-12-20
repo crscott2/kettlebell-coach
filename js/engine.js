@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.6.0";
-export const CACHE_NAME = "kb-coach-v24";
+export const VERSION = "1.6.1";
+export const CACHE_NAME = "kb-coach-v25";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -1884,12 +1884,16 @@ export function buildIcs({ days, time, now = new Date() }) {
   ].join("\r\n");
 }
 
-export function mergeRemoteList(list, entry) {
+export function mergeRemoteList(list, entryOrEntries) {
   if (!Array.isArray(list)) return { ok: false, error: "workouts.json is not a list. Sync skipped." };
+  const entries = Array.isArray(entryOrEntries) ? entryOrEntries : [entryOrEntries];
   const next = list.slice();
-  const index = next.findIndex((item) => item && item.id === entry.id);
-  if (index >= 0) next[index] = entry;
-  else next.push(entry);
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object" || !entry.id) continue;
+    const index = next.findIndex((item) => item && item.id === entry.id);
+    if (index >= 0) next[index] = entry;
+    else next.push(entry);
+  }
   return { ok: true, list: next };
 }
 

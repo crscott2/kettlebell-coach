@@ -56,7 +56,7 @@ import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
 import { createDemoStage, demoStepTitle, preloadDemoFrames, showDemoStep, showLiveFrame, livePlayback, liveLoop, visibleDemoImage, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
-import { checkRepo, syncWorkout } from "./sync.js";
+import { checkRepo, syncWorkout, syncWorkouts } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
 
 window.__kbErrors = [];
@@ -1171,6 +1171,34 @@ async function pushSummary() {
   if (log) log.sync = summary.sync.status;
   persist();
   render();
+}
+
+function githubCredsFromForm(repoValue, tokenValue) {
+  const saved = loadGithub();
+  return {
+    repo: parseRepo(repoValue) || parseRepo(saved.repo) || "",
+    token: parseToken(tokenValue) || parseToken(saved.token) || "",
+  };
+}
+
+function unsyncedLogs() {
+  return state.logs.filter((log) => log && log.sync !== "synced");
+}
+
+function syncedCountLabel(count) {
+  return `Synced ${count} workout${count === 1 ? "" : "s"}.`;
+}
+
+async function backfillLocalWorkouts(creds, { resyncAll = false } = {}) {
+  if (!state.logs.length) return { ok: true, empty: true, count: 0, unchanged: true };
+  const pending = unsyncedLogs();
+  const logs = pending.length && !resyncAll ? pending : state.logs;
+  const result = await syncWorkouts(logs.map((log) => buildEntry(log)), creds);
+  if (result.ok) {
+    for (const log of logs) log.sync = "synced";
+    persist();
+  }
+  return { ...result, empty: false, count: logs.length };
 }
 
 function currentCalibAngle() {
@@ -2990,7 +3018,7 @@ function renderSettings() {
       el("label", { class: "field" }, ["Token", tokenInput]),
       status,
       el("div", { class: "row-actions" }, [
-        el("button", { class: "ghost-btn", type: "button", onClick: () => {
+        el("button", { class: "ghost-btn", type: "button", onClick: async () => {
           const repo = parseRepo(repoInput.value);
           const token = parseToken(tokenInput.value);
           if (!repo || !token) {
@@ -2998,13 +3026,37 @@ function renderSettings() {
             return;
           }
           saveGithub({ repo, token });
-          status.textContent = "Saved on this device only.";
+          if (!unsyncedLogs().length) {
+            status.textContent = "Saved on this device only.";
+            return;
+          }
+          status.textContent = "Saved on this device. Syncing…";
+          const result = await backfillLocalWorkouts({ repo, token });
+          status.textContent = result.ok
+            ? (result.unchanged ? "Saved on this device. Already up to date." : `Saved on this device. ${syncedCountLabel(result.count)}`)
+            : `Saved on this device. Sync failed: ${result.error}`;
         } }, "Save token"),
         el("button", { class: "ghost-btn", type: "button", onClick: async () => {
           status.textContent = "Checking…";
           const result = await checkRepo({ repo: repoInput.value, token: tokenInput.value });
           status.textContent = result.ok ? "Repo reachable." : result.error;
         } }, "Check access"),
+        el("button", { class: "ghost-btn", type: "button", onClick: async () => {
+          const creds = githubCredsFromForm(repoInput.value, tokenInput.value);
+          if (!parseRepo(creds.repo) || !parseToken(creds.token)) {
+            status.textContent = "Add a valid repo and token first.";
+            return;
+          }
+          if (!state.logs.length) {
+            status.textContent = "No local workouts to sync yet.";
+            return;
+          }
+          status.textContent = "Syncing…";
+          const result = await backfillLocalWorkouts(creds, { resyncAll: unsyncedLogs().length === 0 });
+          status.textContent = result.ok
+            ? (result.unchanged ? "Already up to date." : syncedCountLabel(result.count))
+            : result.error;
+        } }, "Sync Now"),
         el("button", { class: "ghost-btn", type: "button", onClick: () => { clearGithub(); tokenInput.value = ""; repoInput.value = ""; status.textContent = "Removed from this device."; } }, "Remove token"),
       ]),
     ]),
