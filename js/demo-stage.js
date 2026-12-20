@@ -9,74 +9,94 @@ const EMERALD = "#22C55E";
 const FADE_MS = 380;
 
 export const DEMO_HOLD_MS = 1700;
+export const GUIDE_HOLD_MS = 4000;
+export const DEMO_STEP_COUNT = 4;
 
 export const DEMO_FILES = [
   "deadlift-1.webp",
+  "deadlift-mid.webp",
   "deadlift-2.webp",
   "squat-1.webp",
+  "squat-mid.webp",
   "squat-2.webp",
   "row-1.webp",
+  "row-mid.webp",
   "row-2.webp",
   "swing-1.webp",
+  "swing-mid.webp",
   "swing-2.webp",
   "march-1.webp",
   "march-2.webp",
+  "march-mid.webp",
   "gorilla-1.webp",
+  "gorilla-mid.webp",
   "gorilla-2.webp",
   "halo-1.webp",
+  "halo-mid.webp",
   "halo-2.webp",
   "plank-1.webp",
+  "plank-mid.webp",
   "plank-2.webp",
   "warmup-1.webp",
   "warmup-2.webp",
   "warmup-3.webp",
+  "warmup-4.webp",
 ];
 
 export const DEMO_SEQUENCES = {
   deadlift: [
     { file: "deadlift-1.webp", title: "Setup & Hinge" },
+    { file: "deadlift-mid.webp", title: "Brace & Mid-Pull" },
     { file: "deadlift-2.webp", title: "Drive & Lockout" },
-    { file: "deadlift-1.webp", title: "Hinge Back Down" },
+    { file: "deadlift-mid.webp", title: "Hinge Back Down" },
   ],
   squat: [
     { file: "squat-1.webp", title: "Chest Rack" },
+    { file: "squat-mid.webp", title: "Hips Back Halfway" },
     { file: "squat-2.webp", title: "Deep Squat" },
     { file: "squat-1.webp", title: "Stand Tall" },
   ],
   row: [
     { file: "row-1.webp", title: "Hinge & Hang" },
+    { file: "row-mid.webp", title: "Engage & Start Pull" },
     { file: "row-2.webp", title: "Pull to Hip" },
     { file: "row-1.webp", title: "Lower Slow" },
   ],
   swing: [
-    { file: "swing-1.webp", title: "Hike Back" },
-    { file: "swing-2.webp", title: "Hip Snap & Float" },
-    { file: "swing-1.webp", title: "Catch & Hinge" },
+    { file: "swing-1.webp", title: "Hike High & Back" },
+    { file: "swing-mid.webp", title: "Snap Hips Forward" },
+    { file: "swing-2.webp", title: "Float at Chest" },
+    { file: "swing-mid.webp", title: "Tame & Hinge" },
   ],
   march: [
     { file: "march-1.webp", title: "Tall Brace" },
-    { file: "march-2.webp", title: "Drive Knee" },
-    { file: "march-1.webp", title: "Switch Sides" },
+    { file: "march-2.webp", title: "Drive Left Knee" },
+    { file: "march-1.webp", title: "Set Down Level" },
+    { file: "march-mid.webp", title: "Drive Right Knee" },
   ],
   gorilla: [
-    { file: "gorilla-1.webp", title: "Wide Hinge" },
-    { file: "gorilla-2.webp", title: "Row to Ribcage" },
-    { file: "gorilla-1.webp", title: "Set & Switch" },
+    { file: "gorilla-1.webp", title: "Wide Flat Hinge" },
+    { file: "gorilla-mid.webp", title: "Drive Elbow Back" },
+    { file: "gorilla-2.webp", title: "Pull to Ribcage" },
+    { file: "gorilla-1.webp", title: "Place & Switch" },
   ],
   halo: [
     { file: "halo-1.webp", title: "Chest Rack" },
-    { file: "halo-2.webp", title: "Orbit Head" },
+    { file: "halo-mid.webp", title: "Wrap Past Ear" },
+    { file: "halo-2.webp", title: "Behind the Neck" },
     { file: "halo-1.webp", title: "Return to Chest" },
   ],
   plank: [
-    { file: "plank-1.webp", title: "High Plank" },
-    { file: "plank-2.webp", title: "Pull Across" },
-    { file: "plank-1.webp", title: "Brace Flat" },
+    { file: "plank-1.webp", title: "High Plank Brace" },
+    { file: "plank-mid.webp", title: "Reach Under & Grip" },
+    { file: "plank-2.webp", title: "Pull Bell Across" },
+    { file: "plank-1.webp", title: "Plant & Hold Flat" },
   ],
   warmup: [
     { file: "warmup-1.webp", title: "Hip Hinges" },
     { file: "warmup-2.webp", title: "Arm Circles" },
     { file: "warmup-3.webp", title: "Hamstring Sweeps" },
+    { file: "warmup-4.webp", title: "Deep Squat Pry" },
   ],
 };
 
@@ -177,39 +197,58 @@ function overlayParts(exerciseId, step) {
         ...lineArrow(38, 47, 26, 49),
       ];
     case "deadlift:1":
-      return lineArrow(64, 70, 64, 48);
+      return [
+        ...guideLine(62, 28, 42, 44),
+        ...lineArrow(64, 68, 64, 50),
+      ];
     case "deadlift:2":
+      return lineArrow(64, 70, 64, 48);
+    case "deadlift:3":
       return lineArrow(46, 42, 38, 56);
     case "squat:0":
       return lineArrow(70, 40, 70, 28);
     case "squat:1":
       return [
+        ...guideLine(48, 34, 38, 50),
+        ...lineArrow(72, 50, 72, 64),
+      ];
+    case "squat:2":
+      return [
         ...guideLine(46, 32, 40, 52),
         ...lineArrow(74, 48, 74, 64),
       ];
-    case "squat:2":
+    case "squat:3":
       return lineArrow(64, 62, 64, 42);
     case "row:0":
       return guideLine(62, 30, 40, 46);
     case "row:1":
-      return curveArrow("M 58 58 C 50 56, 44 50, 42 42", 42, 40, -1.9);
+      return curveArrow("M 58 62 C 54 56, 50 50, 48 44", 48, 42, -1.85);
     case "row:2":
+      return curveArrow("M 58 58 C 50 56, 44 50, 42 42", 42, 40, -1.9);
+    case "row:3":
       return lineArrow(54, 48, 58, 68);
     case "gorilla:0":
       return guideLine(62, 30, 40, 46);
     case "gorilla:1":
-      return curveArrow("M 62 58 C 54 54, 48 48, 46 40", 46, 38, -1.85);
+      return curveArrow("M 58 56 C 50 50, 46 44, 44 38", 44, 36, -1.9);
     case "gorilla:2":
+      return curveArrow("M 62 58 C 54 54, 48 48, 46 40", 46, 38, -1.85);
+    case "gorilla:3":
       return lineArrow(56, 50, 60, 70);
     case "swing:0":
       return lineArrow(50, 58, 36, 64);
     case "swing:1":
       return [
+        ...lineArrow(48, 58, 62, 52),
+        ...curveArrow("M 62 62 C 70 56, 76 50, 78 44", 78, 42, -0.7),
+      ];
+    case "swing:2":
+      return [
         ...curveArrow("M 58 70 C 70 62, 78 50, 76 38", 76, 36, -1.35),
         ...lineArrow(48, 58, 60, 54),
       ];
-    case "swing:2":
-      return curveArrow("M 70 40 C 62 52, 50 64, 40 68", 38, 70, 2.5);
+    case "swing:3":
+      return curveArrow("M 76 46 C 68 54, 58 62, 48 66", 46, 68, 2.45);
     case "march:0":
       return guideLine(33, 27, 67, 27, EMERALD, 1.7);
     case "march:1":
@@ -219,14 +258,21 @@ function overlayParts(exerciseId, step) {
       ];
     case "march:2":
       return guideLine(33, 27, 67, 27, EMERALD, 1.7);
+    case "march:3":
+      return [
+        ...guideLine(33, 27, 67, 27, EMERALD, 1.7),
+        ...lineArrow(38, 70, 40, 52),
+      ];
     case "halo:0":
       return [
         ...lineArrow(38, 42, 44, 38),
         ...lineArrow(62, 42, 56, 38),
       ];
     case "halo:1":
-      return curveArrow("M 64 16 C 80 18, 80 32, 66 34", 66, 35, 1.85);
+      return curveArrow("M 42 34 C 28 28, 26 16, 40 14", 42, 14, -0.2);
     case "halo:2":
+      return curveArrow("M 64 16 C 80 18, 80 32, 66 34", 66, 35, 1.85);
+    case "halo:3":
       return [
         ...lineArrow(38, 42, 44, 38),
         ...lineArrow(62, 42, 56, 38),
@@ -234,8 +280,13 @@ function overlayParts(exerciseId, step) {
     case "plank:0":
       return guideLine(20, 68, 74, 42, EMERALD, 1.7);
     case "plank:1":
-      return lineArrow(42, 68, 68, 66);
+      return [
+        ...guideLine(20, 68, 74, 42, EMERALD, 1.7),
+        ...lineArrow(48, 62, 52, 72),
+      ];
     case "plank:2":
+      return lineArrow(42, 68, 68, 66);
+    case "plank:3":
       return guideLine(20, 68, 74, 42, EMERALD, 1.7);
     case "warmup:0":
       return lineArrow(46, 52, 34, 56);
@@ -246,6 +297,12 @@ function overlayParts(exerciseId, step) {
       ];
     case "warmup:2":
       return curveArrow("M 62 42 C 66 54, 68 66, 66 78", 66, 80, 1.45);
+    case "warmup:3":
+      return [
+        ...lineArrow(28, 62, 18, 70, EMERALD),
+        ...lineArrow(72, 62, 82, 70, EMERALD),
+        ...lineArrow(50, 58, 50, 72),
+      ];
     default:
       return [];
   }
