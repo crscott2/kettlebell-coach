@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v13. App version v1.3.8. */
-const CACHE = "kb-coach-v13";
+/* KB Coach service worker. Cache name kb-coach-v14. App version v1.3.9. */
+const CACHE = "kb-coach-v14";
 const ASSETS = [
   "./",
   "./index.html",
@@ -114,7 +114,10 @@ async function cacheFirst(request) {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
+  // Leave MediaPipe WASM, the pose model, and other CDNs on the network path.
+  // Intercepting those cross-origin requests can stall iOS Safari camera startup.
   if (url.origin !== self.location.origin || event.request.method !== "GET") return;
+  if (url.hostname === "cdn.jsdelivr.net" || url.hostname === "storage.googleapis.com") return;
   if (isAudio(url)) {
     event.respondWith(cacheFirst(event.request));
     return;

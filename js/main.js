@@ -94,7 +94,8 @@ let voiceWanted = false;
 let voiceListening = false;
 let voiceRestartTimer = 0;
 let booting = false;
-let poseStatus = { usingDemo: true, streamActive: false, trackerLoading: false, trackerReady: false, facing: "environment", cameraWide: false, cameraLabel: "Back camera", videoReady: false };
+let poseStatus = { usingDemo: true, streamActive: false, trackerLoading: false, trackerReady: false, trackerError: "", facing: "environment", cameraWide: false, cameraLabel: "Back camera", videoReady: false };
+let cameraEnableToken = 0;
 let lockPulseTimer = 0;
 let swRefreshing = false;
 let portraitDismissed = false;
@@ -104,6 +105,19 @@ let cameraSetupOpen = false;
 const GUIDE_REP_MS = 5400;
 const PORTRAIT_DISMISS_KEY = "kb-portrait-ok";
 audio.setMode(state.settings.audioMode);
+
+function bindTap(node, handler) {
+  let last = 0;
+  const run = (event) => {
+    const now = performance.now();
+    if (now - last < 350) return;
+    last = now;
+    handler(event);
+  };
+  node.addEventListener("pointerup", run);
+  node.addEventListener("click", run);
+  return node;
+}
 
 function el(tag, props = {}, kids) {
   const svg = ["svg", "path", "circle", "rect", "line", "g", "polyline", "polygon", "defs", "linearGradient", "stop"].includes(tag);
@@ -276,9 +290,10 @@ function settingsButton() {
 }
 
 function leaveLive() {
+  cameraEnableToken += 1;
+  booting = false;
   audio.stopSpeech();
-  stopVoiceListen();
-  pose.stop();
+  releaseCapture();
   stopGuideAnim();
   stopPanelAnim();
   guideOpen = false;
@@ -721,6 +736,7 @@ function onPoseStatus(status) {
   poseStatus = { ...poseStatus, ...status };
   if (session && session.input === "camera" && session.cameraState !== "blocked") {
     if (status.trackerLoading) session.cameraState = "loading";
+    else if (status.trackerError && !status.trackerReady) session.cameraState = "tracker-failed";
     else if (status.streamActive && status.trackerReady) session.cameraState = "live";
   }
   if (view === "live" && session) paint(session.lastPose);
@@ -734,6 +750,9 @@ function cameraPillState(poseFrame) {
   }
   if (poseStatus.trackerLoading || session.cameraState === "loading") {
     return { id: "loading", label: "Loading tracker…", tone: "load" };
+  }
+  if (session.cameraState === "tracker-failed" || poseStatus.trackerError) {
+    return { id: "off", label: "Tracker failed", tone: "off" };
   }
   if (!poseStatus.streamActive) return { id: "off", label: "Camera off", tone: "off" };
   if (!poseStatus.trackerReady) return { id: "loading", label: "Loading tracker…", tone: "load" };
@@ -760,23 +779,59 @@ function markLockOn(poseFrame) {
 
 async function enableCamera() {
   if (!session || !liveRefs.video) return;
+  const token = ++cameraEnableToken;
   session.input = "camera";
   session.cameraState = "starting";
   session.cameraError = "";
   paint(session.lastPose);
   try {
     await pose.startCamera(liveRefs.video, state.settings.cameraFacing || "environment");
+    if (token !== cameraEnableToken || !session || session.input !== "camera") return;
     session.cameraState = poseStatus.trackerReady ? "live" : "loading";
     session.cameraError = "";
     if (session.phase === "calibrate" && session.promptedFor !== "calibrate") {
       session.promptedFor = "calibrate";
     }
+    if (poseStatus.trackerReady) startVoiceListen();
   } catch (error) {
-    pose.stop();
-    session.input = "camera";
-    session.cameraState = "blocked";
+    if (token !== cameraEnableToken || !session || session.input !== "camera") return;
+    const status = pose.getStatus();
+    if (status.streamActive) {
+      session.input = "camera";
+      session.cameraState = "tracker-failed";
+      session.cameraError = cameraErrorMessage(error);
+    } else {
+      pose.stop();
+      session.input = "camera";
+      session.cameraState = "blocked";
+      session.cameraError = cameraErrorMessage(error);
+    }
+  }
+  if (token !== cameraEnableToken || !session || session.input !== "camera") return;
+  paint(session.lastPose);
+}
+
+async function retryTracker() {
+  if (!session || session.input !== "camera" || !liveRefs.video) return;
+  const token = ++cameraEnableToken;
+  session.cameraState = "loading";
+  session.cameraError = "";
+  poseStatus = { ...poseStatus, trackerLoading: true, trackerError: "" };
+  paint(session.lastPose);
+  try {
+    if (poseStatus.streamActive) await pose.retryTracker();
+    else await pose.startCamera(liveRefs.video, state.settings.cameraFacing || "environment");
+    if (token !== cameraEnableToken || !session || session.input !== "camera") return;
+    session.cameraState = poseStatus.trackerReady ? "live" : "loading";
+    session.cameraError = "";
+    if (poseStatus.trackerReady) startVoiceListen();
+  } catch (error) {
+    if (token !== cameraEnableToken || !session || session.input !== "camera") return;
+    const status = pose.getStatus();
+    session.cameraState = status.streamActive ? "tracker-failed" : "blocked";
     session.cameraError = cameraErrorMessage(error);
   }
+  if (token !== cameraEnableToken || !session || session.input !== "camera") return;
   paint(session.lastPose);
 }
 
@@ -844,10 +899,17 @@ async function start(kind, forceDemo) {
   view = "live";
   render();
   pose.setOptions({ pattern: current().pattern, exerciseId: current().id, form: "good", out: false, hand: false, speed: 0.9, frozen: false, pin: null, calibration: null, calm: true });
-  startVoiceListen();
-  if (session.input === "demo") pose.startDemo();
-  else await enableCamera();
-  booting = false;
+  try {
+    if (session.input === "demo") {
+      pose.startDemo();
+      startVoiceListen();
+    } else {
+      // Keep Web Speech off until the camera tracker is ready so iOS mic capture cannot stall WASM.
+      await enableCamera();
+    }
+  } finally {
+    booting = false;
+  }
 }
 
 function audioModeLabel(mode = state.settings.audioMode) {
@@ -1364,7 +1426,7 @@ function renderLive() {
     corner: el("div", { class: "corner-live" }, [el("span", { class: "dot" }), el("span", { class: "corner-label", text: "Live" })]),
   };
   liveRefs.pauseTitle = liveRefs.pauseVeil.querySelector("h2");
-  liveRefs.exit.addEventListener("click", () => leaveLive());
+  bindTap(liveRefs.exit, () => leaveLive());
   liveRefs.audio.addEventListener("click", () => {
     audio.unlock();
     const order = ["full", "short", "chimes"];
@@ -1379,7 +1441,12 @@ function renderLive() {
     audio.unlock();
     if (!session) return;
     session.pausedManual = !session.pausedManual;
-    if (session.pausedManual) audio.cue("pause");
+    if (session.pausedManual) {
+      audio.cue("pause");
+      stopVoiceListen();
+    } else {
+      startVoiceListen();
+    }
     paint(session.lastPose);
   });
   liveRefs.points.addEventListener("click", () => {
@@ -1412,15 +1479,17 @@ function renderLive() {
       el("div", { class: "veil-actions" }, [tap, skip]),
     ]),
   );
-  const allowBtn = el("button", { class: "start-btn allow-btn", type: "button", onClick: () => { audio.unlock(); enableCamera(); } }, "Allow Camera");
-  const demoLink = el("button", { class: "text-btn demo-link", type: "button", onClick: () => { audio.unlock(); enterDemoMode(); } }, "Try Demo Mode");
+  const allowBtn = bindTap(el("button", { class: "start-btn allow-btn", type: "button" }, "Allow Camera"), () => { audio.unlock(); enableCamera(); });
+  const retryBtn = bindTap(el("button", { class: "start-btn retry-btn is-hidden", type: "button" }, "Retry Tracker"), () => { audio.unlock(); retryTracker(); });
+  const demoLink = bindTap(el("button", { class: "text-btn demo-link", type: "button" }, "Try Demo Mode"), () => { audio.unlock(); enterDemoMode(); });
   liveRefs.allowBtn = allowBtn;
+  liveRefs.retryBtn = retryBtn;
   liveRefs.demoLink = demoLink;
   liveRefs.cameraVeil.append(
     el("div", { class: "veil-card camera-card" }, [
       liveRefs.cameraTitle,
       liveRefs.cameraCopy,
-      el("div", { class: "veil-actions" }, [allowBtn, demoLink]),
+      el("div", { class: "veil-actions" }, [allowBtn, retryBtn, demoLink]),
     ]),
   );
   liveRefs.practice.append(
@@ -1491,11 +1560,15 @@ function renderLive() {
 
 function enterDemoMode() {
   if (!session) return;
-  pose.stop();
+  cameraEnableToken += 1;
+  booting = false;
+  pose.cancelTrackerLoad();
   session.input = "demo";
   session.cameraState = "demo";
   session.cameraError = "";
   session.wasLocked = false;
+  poseStatus = { ...poseStatus, usingDemo: true, trackerLoading: false, trackerError: "", streamActive: false };
+  if (liveRefs.cameraVeil) liveRefs.cameraVeil.classList.add("is-hidden");
   if (session.phase === "calibrate") {
     session.phase = "gate";
     session.calib = { step: "ready", frames: [], holdSince: null, baseline: null, progress: 1 };
@@ -1503,6 +1576,8 @@ function enterDemoMode() {
   pose.startDemo();
   session.phase = "gate";
   session.promptedFor = "gate";
+  startVoiceListen();
+  paint(session.lastPose);
 }
 
 function setPracticeForm(mode) {
@@ -1599,15 +1674,22 @@ function paint(poseFrame) {
   liveRefs.stage.classList.toggle("is-idle", !stageOn);
   liveRefs.stage.classList.toggle("is-lock-pulse", !!session.lockPulse);
 
-  const cameraBlocked = !demo && (session.cameraState === "prompt" || session.cameraState === "starting" || session.cameraState === "blocked" || session.cameraState === "loading" || !poseStatus.streamActive);
+  const trackerBusy = !demo && (session.cameraState === "loading" || poseStatus.trackerLoading);
+  const trackerFailed = !demo && !trackerBusy && (session.cameraState === "tracker-failed" || !!poseStatus.trackerError);
+  const cameraBlocked = !demo && (session.cameraState === "prompt" || session.cameraState === "starting" || session.cameraState === "blocked" || trackerBusy || trackerFailed || !poseStatus.streamActive);
   const showCameraCard = cameraBlocked && session.cameraState !== "live";
   liveRefs.cameraVeil.classList.toggle("is-hidden", !showCameraCard);
+  if (liveRefs.allowBtn) liveRefs.allowBtn.classList.toggle("is-hidden", trackerBusy || trackerFailed);
+  if (liveRefs.retryBtn) liveRefs.retryBtn.classList.toggle("is-hidden", !trackerFailed);
   if (session.cameraState === "starting") {
     liveRefs.cameraTitle.textContent = "Enable Camera to Track Your Form";
     liveRefs.cameraCopy.textContent = "Waiting for camera permission…";
-  } else if (session.cameraState === "loading" || poseStatus.trackerLoading) {
+  } else if (trackerBusy) {
     liveRefs.cameraTitle.textContent = "Loading body tracker…";
     liveRefs.cameraCopy.textContent = "The camera is on. The body tracker is loading on this phone.";
+  } else if (trackerFailed) {
+    liveRefs.cameraTitle.textContent = "Body tracker unavailable";
+    liveRefs.cameraCopy.textContent = session.cameraError || poseStatus.trackerError || "Body tracker could not start on this phone.";
   } else if (session.cameraState === "blocked") {
     liveRefs.cameraTitle.textContent = "Enable Camera to Track Your Form";
     liveRefs.cameraCopy.textContent = session.cameraError || "Camera blocked — enable Camera for Safari in iPhone Settings → Safari → Camera";
@@ -2401,23 +2483,58 @@ function speechEngine() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
-function stopVoiceListen() {
+function voiceCommandsEnabled() {
+  return true;
+}
+
+function workoutActivelyRunning() {
+  if (!session || view !== "live") return false;
+  if (session.pausedManual) return false;
+  if (session.input === "demo") return true;
+  return session.input === "camera" && session.cameraState === "live" && poseStatus.trackerReady && poseStatus.streamActive;
+}
+
+function canListenForVoice() {
+  return !document.hidden && voiceCommandsEnabled() && workoutActivelyRunning() && !trackerStillStarting();
+}
+
+function haltSpeechRecognition() {
   voiceWanted = false;
   voiceListening = false;
   clearTimeout(voiceRestartTimer);
   voiceRestartTimer = 0;
-  if (voiceRec) {
+  const rec = voiceRec;
+  voiceRec = null;
+  if (rec) {
+    rec.onend = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onaudiostart = null;
+    rec.onsoundstart = null;
+    rec.onspeechstart = null;
+    rec.onspeechend = null;
+    rec.onnomatch = null;
     try {
-      voiceRec.onend = null;
-      voiceRec.onresult = null;
-      voiceRec.onerror = null;
-      voiceRec.stop();
+      if (typeof rec.abort === "function") rec.abort();
+    } catch {
+      /* WebKit may already have torn the session down. */
+    }
+    try {
+      rec.stop();
     } catch {
       /* Recognition may already be idle. */
     }
   }
-  voiceRec = null;
   if (liveRefs.voiceHint) liveRefs.voiceHint.classList.add("is-hidden");
+}
+
+function stopVoiceListen() {
+  haltSpeechRecognition();
+}
+
+function releaseCapture() {
+  haltSpeechRecognition();
+  pose.stop();
 }
 
 function handleVoiceCommand(raw) {
@@ -2430,9 +2547,14 @@ function handleVoiceCommand(raw) {
   if (/\bhelp\b/.test(said)) speakHelp();
 }
 
+function trackerStillStarting() {
+  return !!(session && session.input === "camera" && (session.cameraState === "starting" || session.cameraState === "loading" || poseStatus.trackerLoading));
+}
+
 function startVoiceListen() {
   const Engine = speechEngine();
   if (!Engine) return;
+  if (!canListenForVoice()) return;
   voiceWanted = true;
   if (voiceRec) return;
   try {
@@ -2441,7 +2563,7 @@ function startVoiceListen() {
     rec.interimResults = false;
     rec.lang = "en-US";
     rec.onresult = (event) => {
-      if (!voiceWanted || !session || audio.speaking) return;
+      if (!voiceWanted || !canListenForVoice() || audio.speaking) return;
       const last = event.results && event.results[event.results.length - 1];
       const text = last && last[0] && last[0].transcript;
       if (text) handleVoiceCommand(text);
@@ -2451,10 +2573,10 @@ function startVoiceListen() {
     };
     rec.onend = () => {
       voiceListening = false;
-      if (!voiceWanted || !session || view !== "live") return;
+      if (!voiceWanted || !canListenForVoice()) return;
       clearTimeout(voiceRestartTimer);
       voiceRestartTimer = setTimeout(() => {
-        if (!voiceWanted || !session || view !== "live") return;
+        if (!voiceWanted || !canListenForVoice() || voiceRec !== rec) return;
         if (audio.speaking) {
           startVoiceListen();
           return;
@@ -2479,7 +2601,14 @@ function startVoiceListen() {
 }
 
 function syncVoiceListen() {
-  if (!voiceWanted || !session || view !== "live") return;
+  if (!canListenForVoice()) {
+    if (voiceRec || voiceWanted || voiceListening) haltSpeechRecognition();
+    return;
+  }
+  if (!voiceWanted) {
+    startVoiceListen();
+    return;
+  }
   if (audio.speaking) {
     if (voiceRec && voiceListening) {
       try {
@@ -2767,8 +2896,19 @@ window.addEventListener("orientationchange", () => {
   if (view === "home" || view === "summary") render();
 });
 document.addEventListener("visibilitychange", () => {
-  if (wakeWanted && document.visibilityState === "visible") holdScreenAwake();
-  if (document.visibilityState === "visible") refreshServiceWorker();
+  if (document.hidden) {
+    haltSpeechRecognition();
+    return;
+  }
+  if (wakeWanted) holdScreenAwake();
+  refreshServiceWorker();
+  if (canListenForVoice()) startVoiceListen();
+});
+window.addEventListener("pagehide", () => {
+  releaseCapture();
+});
+window.addEventListener("beforeunload", () => {
+  releaseCapture();
 });
 document.addEventListener("pointerdown", () => {
   lockLandscape();
@@ -2906,6 +3046,8 @@ window.__kb = {
       audioSpeaking: !!audio.speaking,
       audioSrc: audio.player ? String(audio.player.src || "") : "",
       voiceListening: !!voiceListening,
+      voiceWanted: !!voiceWanted,
+      voiceActive: !!voiceRec,
       panelSkeleton: !!(liveRefs.panelCanvas && !liveRefs.panelCanvas.classList.contains("is-hidden")),
       panelSkeletonReady: !!(panelSkeleton && panelSkeleton.ready),
       howtoSteps: document.querySelectorAll(".howto-step").length,

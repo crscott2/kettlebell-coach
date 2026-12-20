@@ -686,6 +686,11 @@ body[data-view="home"] .shell {
   filter: none;
   pointer-events: none;
 }
+.stage-inner > .cam,
+.stage-inner > .cam-draw,
+.stage-inner > .skel-draw {
+  pointer-events: none;
+}
 .cam.is-rear { transform: none; }
 .cam.is-off { opacity: 0; }
 .cam-draw, .skel-draw { pointer-events: none; z-index: 2; }
@@ -1595,14 +1600,23 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
 }
 .camera-veil {
   position: absolute;
-  z-index: 5;
+  z-index: 8;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
   background: rgba(5, 8, 12, 0.42);
+  pointer-events: auto;
 }
-.allow-btn { min-width: 180px; height: 48px; }
+.camera-veil .camera-card,
+.camera-veil .veil-actions,
+.camera-veil button {
+  pointer-events: auto;
+  touch-action: manipulation;
+  position: relative;
+  z-index: 9;
+}
+.allow-btn, .retry-btn { min-width: 180px; height: 48px; }
 .demo-link { color: var(--muted); }
 .live-grid.is-expanded .stage { border-radius: 24px; }
 body[data-view="live"] .shell { height: 100%; }
@@ -1668,6 +1682,7 @@ body[data-view="live"] .shell { height: 100%; }
   position: fixed;
   inset: 0;
   z-index: 70;
+  pointer-events: none;
   align-items: center;
   justify-content: center;
   padding:
@@ -1678,7 +1693,7 @@ body[data-view="live"] .shell { height: 100%; }
   background: #1A1C1E;
   color: #f3f6f8;
 }
-.rotate-overlay.is-on { display: flex; }
+.rotate-overlay.is-on { display: flex; pointer-events: auto; }
 .rotate-card {
   width: min(360px, 100%);
   display: flex;
