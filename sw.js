@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v16. App version v1.3.11. */
-const CACHE = "kb-coach-v16";
+/* KB Coach service worker. Cache name kb-coach-v17. App version v1.4.0. */
+const CACHE = "kb-coach-v17";
 const ASSETS = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const ASSETS = [
   "./js/main.js",
   "./js/engine.js",
   "./js/demo-anatomy.js",
+  "./js/demo-stage.js",
   "./js/program.js",
   "./js/audio.js",
   "./js/pose.js",
@@ -26,6 +27,25 @@ const ASSETS = [
   "./assets/data/motion-curves.json",
   "./assets/skeleton-swing.jpg",
   "./assets/skeleton-lockout.jpg",
+  "./assets/demos/deadlift-1.webp",
+  "./assets/demos/deadlift-2.webp",
+  "./assets/demos/squat-1.webp",
+  "./assets/demos/squat-2.webp",
+  "./assets/demos/row-1.webp",
+  "./assets/demos/row-2.webp",
+  "./assets/demos/swing-1.webp",
+  "./assets/demos/swing-2.webp",
+  "./assets/demos/march-1.webp",
+  "./assets/demos/march-2.webp",
+  "./assets/demos/gorilla-1.webp",
+  "./assets/demos/gorilla-2.webp",
+  "./assets/demos/halo-1.webp",
+  "./assets/demos/halo-2.webp",
+  "./assets/demos/plank-1.webp",
+  "./assets/demos/plank-2.webp",
+  "./assets/demos/warmup-1.webp",
+  "./assets/demos/warmup-2.webp",
+  "./assets/demos/warmup-3.webp",
   "./favicon.ico",
   "./assets/favicon.ico",
   "./assets/favicon-32.png",
