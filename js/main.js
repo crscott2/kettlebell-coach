@@ -293,8 +293,7 @@ function leaveLive() {
   cameraEnableToken += 1;
   booting = false;
   audio.stopSpeech();
-  stopVoiceListen();
-  pose.stop();
+  releaseCapture();
   stopGuideAnim();
   stopPanelAnim();
   guideOpen = false;
@@ -1442,7 +1441,12 @@ function renderLive() {
     audio.unlock();
     if (!session) return;
     session.pausedManual = !session.pausedManual;
-    if (session.pausedManual) audio.cue("pause");
+    if (session.pausedManual) {
+      audio.cue("pause");
+      stopVoiceListen();
+    } else {
+      startVoiceListen();
+    }
     paint(session.lastPose);
   });
   liveRefs.points.addEventListener("click", () => {
@@ -2479,23 +2483,58 @@ function speechEngine() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
-function stopVoiceListen() {
+function voiceCommandsEnabled() {
+  return true;
+}
+
+function workoutActivelyRunning() {
+  if (!session || view !== "live") return false;
+  if (session.pausedManual) return false;
+  if (session.input === "demo") return true;
+  return session.input === "camera" && session.cameraState === "live" && poseStatus.trackerReady && poseStatus.streamActive;
+}
+
+function canListenForVoice() {
+  return !document.hidden && voiceCommandsEnabled() && workoutActivelyRunning() && !trackerStillStarting();
+}
+
+function haltSpeechRecognition() {
   voiceWanted = false;
   voiceListening = false;
   clearTimeout(voiceRestartTimer);
   voiceRestartTimer = 0;
-  if (voiceRec) {
+  const rec = voiceRec;
+  voiceRec = null;
+  if (rec) {
+    rec.onend = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onaudiostart = null;
+    rec.onsoundstart = null;
+    rec.onspeechstart = null;
+    rec.onspeechend = null;
+    rec.onnomatch = null;
     try {
-      voiceRec.onend = null;
-      voiceRec.onresult = null;
-      voiceRec.onerror = null;
-      voiceRec.stop();
+      if (typeof rec.abort === "function") rec.abort();
+    } catch {
+      /* WebKit may already have torn the session down. */
+    }
+    try {
+      rec.stop();
     } catch {
       /* Recognition may already be idle. */
     }
   }
-  voiceRec = null;
   if (liveRefs.voiceHint) liveRefs.voiceHint.classList.add("is-hidden");
+}
+
+function stopVoiceListen() {
+  haltSpeechRecognition();
+}
+
+function releaseCapture() {
+  haltSpeechRecognition();
+  pose.stop();
 }
 
 function handleVoiceCommand(raw) {
@@ -2515,7 +2554,7 @@ function trackerStillStarting() {
 function startVoiceListen() {
   const Engine = speechEngine();
   if (!Engine) return;
-  if (trackerStillStarting()) return;
+  if (!canListenForVoice()) return;
   voiceWanted = true;
   if (voiceRec) return;
   try {
@@ -2524,7 +2563,7 @@ function startVoiceListen() {
     rec.interimResults = false;
     rec.lang = "en-US";
     rec.onresult = (event) => {
-      if (!voiceWanted || !session || audio.speaking) return;
+      if (!voiceWanted || !canListenForVoice() || audio.speaking) return;
       const last = event.results && event.results[event.results.length - 1];
       const text = last && last[0] && last[0].transcript;
       if (text) handleVoiceCommand(text);
@@ -2534,10 +2573,10 @@ function startVoiceListen() {
     };
     rec.onend = () => {
       voiceListening = false;
-      if (!voiceWanted || !session || view !== "live") return;
+      if (!voiceWanted || !canListenForVoice()) return;
       clearTimeout(voiceRestartTimer);
       voiceRestartTimer = setTimeout(() => {
-        if (!voiceWanted || !session || view !== "live") return;
+        if (!voiceWanted || !canListenForVoice() || voiceRec !== rec) return;
         if (audio.speaking) {
           startVoiceListen();
           return;
@@ -2562,8 +2601,14 @@ function startVoiceListen() {
 }
 
 function syncVoiceListen() {
-  if (trackerStillStarting()) return;
-  if (!voiceWanted || !session || view !== "live") return;
+  if (!canListenForVoice()) {
+    if (voiceRec || voiceWanted || voiceListening) haltSpeechRecognition();
+    return;
+  }
+  if (!voiceWanted) {
+    startVoiceListen();
+    return;
+  }
   if (audio.speaking) {
     if (voiceRec && voiceListening) {
       try {
@@ -2851,8 +2896,19 @@ window.addEventListener("orientationchange", () => {
   if (view === "home" || view === "summary") render();
 });
 document.addEventListener("visibilitychange", () => {
-  if (wakeWanted && document.visibilityState === "visible") holdScreenAwake();
-  if (document.visibilityState === "visible") refreshServiceWorker();
+  if (document.hidden) {
+    haltSpeechRecognition();
+    return;
+  }
+  if (wakeWanted) holdScreenAwake();
+  refreshServiceWorker();
+  if (canListenForVoice()) startVoiceListen();
+});
+window.addEventListener("pagehide", () => {
+  releaseCapture();
+});
+window.addEventListener("beforeunload", () => {
+  releaseCapture();
 });
 document.addEventListener("pointerdown", () => {
   lockLandscape();
@@ -2990,6 +3046,8 @@ window.__kb = {
       audioSpeaking: !!audio.speaking,
       audioSrc: audio.player ? String(audio.player.src || "") : "",
       voiceListening: !!voiceListening,
+      voiceWanted: !!voiceWanted,
+      voiceActive: !!voiceRec,
       panelSkeleton: !!(liveRefs.panelCanvas && !liveRefs.panelCanvas.classList.contains("is-hidden")),
       panelSkeletonReady: !!(panelSkeleton && panelSkeleton.ready),
       howtoSteps: document.querySelectorAll(".howto-step").length,
