@@ -39,7 +39,7 @@ import {
 import { DAYS, WARMUP, WARMUP_TUTORIAL, TUTORIAL_CLIPS, dayPlan, expressPlan, warmupPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, warmupMoveAt } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
-import { createDemoStage, demoStepTitle, preloadDemoFrames, showDemoStep, visibleDemoImage, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
+import { createDemoStage, demoStepTitle, preloadDemoFrames, showDemoStep, showLiveFrame, livePlayback, liveLoop, visibleDemoImage, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
@@ -1390,13 +1390,14 @@ function renderLive() {
   video.setAttribute("playsinline", "");
   video.setAttribute("webkit-playsinline", "");
   const canvas = el("canvas", { class: "cam-draw" });
-  liveDemo = createDemoStage({ label: "Practice demo" });
+  liveDemo = createDemoStage({ flipbook: true, label: "Practice demo" });
   liveDemo.root.classList.add("is-hidden");
-  const checkRows = [0, 1, 2].map(() => el("div", { class: "check" }, [
-    el("span", { class: "mark empty" }),
-    el("span", { class: "check-label" }),
+  const checkRows = [0, 1, 2].map(() => el("div", { class: "cam-check" }, [
+    el("i", { class: "cam-check-dot" }),
+    el("span", { class: "cam-check-label" }),
   ]));
-  panelDemo = createDemoStage({ compact: true, label: "Exercise demo" });
+  const checkHud = el("div", { class: "cam-check-hud", "aria-label": "Form checks" }, checkRows);
+  panelDemo = createDemoStage({ compact: true, flipbook: true, label: "Exercise demo" });
   const panelCanvas = panelDemo.root;
   panelCanvas.classList.add("panel-skel");
   liveRefs = {
@@ -1458,6 +1459,7 @@ function renderLive() {
     panelCanvas,
     liveDemo,
     checkRows,
+    checkHud,
     upLine: el("p", { class: "up-line", text: "Next: Goblet Squat · 3×8" }),
     practice: el("div", { class: "practice-pop is-hidden" }),
     corner: el("div", { class: "corner-live" }, [el("span", { class: "dot" }), el("span", { class: "corner-label", text: "Live" })]),
@@ -1555,6 +1557,7 @@ function renderLive() {
     liveRefs.cameraVeil,
     liveRefs.pauseVeil,
     liveRefs.practice,
+    checkHud,
   ]);
   const stage = liveRefs.stage;
   stage.append(stageInner);
@@ -1568,7 +1571,6 @@ function renderLive() {
         ]),
         el("div", { class: "panel-skel-wrap" }, [panelCanvas]),
         liveRefs.stance = stancePill(),
-        el("div", { class: "check-block" }, checkRows),
         liveRefs.upLine,
       ]),
     ]),
@@ -1712,7 +1714,7 @@ function paint(poseFrame) {
   pose.setOptions({
     view: coachingCameraAngle(),
     warmup: warmupActive,
-    warmupMove: warmupActive ? currentWarmupMove(session.phase === "warmup" ? 0 : guideAnimStep).id : undefined,
+    warmupMove: warmupActive ? currentWarmupMove(session.phase === "warmup" ? 0 : (guideOpen ? guideAnimStep : panelAnimStep)).id : undefined,
   });
 
   const inFrame = !poseFrame || poseFrame.inFrame !== false;
@@ -1812,6 +1814,8 @@ function paint(poseFrame) {
 
   const overlay = showCameraCard || showVeil || framePaused || manual;
   liveRefs.stage.classList.toggle("has-overlay", overlay);
+  liveRefs.stage.classList.toggle("has-check-hud", true);
+  if (liveRefs.checkHud) liveRefs.checkHud.classList.toggle("is-hidden", !!showCameraCard);
   const expanded = stageExpanded();
   liveRefs.grid.classList.toggle("is-expanded", expanded);
   liveRefs.guideToggle.classList.toggle("is-on", guideOpen);
@@ -1829,10 +1833,8 @@ function paint(poseFrame) {
   checks.forEach((check, index) => {
     const row = liveRefs.checkRows[index];
     const status = warmup ? (pill.id === "locked" || demo ? "pass" : "pending") : ((session.checks && session.checks[check.id]) || "pending");
-    row.querySelector(".check-label").textContent = checkLabel(check, status);
-    const icon = row.querySelector(".mark");
-    icon.className = `mark${status === "pass" ? "" : status === "fail" ? " bad" : " empty"}`;
-    icon.textContent = status === "pass" ? "✓" : status === "fail" ? "×" : "";
+    row.querySelector(".cam-check-label").textContent = checkLabel(check, status);
+    row.className = `cam-check is-${status === "pass" ? "pass" : status === "fail" ? "fail" : "pending"}`;
     const dot = liveRefs.formDots.children[index];
     if (dot) {
       dot.className = status === "pass" ? "is-pass" : status === "fail" ? "is-fail" : "";
@@ -1930,9 +1932,9 @@ function currentDemoId() {
 
 function paintDemoViews(step, { animate = true, panelStep = panelAnimStep } = {}) {
   const exerciseId = currentDemoId();
-  if (panelDemo) showDemoStep(panelDemo, exerciseId, panelStep, { animate });
+  if (panelDemo) showLiveFrame(panelDemo, exerciseId, panelStep, { animate });
   if (guideDemo && guideOpen) showDemoStep(guideDemo, exerciseId, step, { animate });
-  if (liveDemo && session && session.input === "demo") showDemoStep(liveDemo, exerciseId, panelStep, { animate });
+  if (liveDemo && session && session.input === "demo") showLiveFrame(liveDemo, exerciseId, panelStep, { animate });
 }
 
 function poseIsMoving(poseFrame) {
@@ -1999,7 +2001,7 @@ function drawDemoSkeleton() {
   if (liveRefs.video) liveRefs.video.classList.add("is-off");
   if (liveDemo && liveDemo.root) {
     liveDemo.root.classList.remove("is-hidden");
-    showDemoStep(liveDemo, currentDemoId(), guideAnimStep, { animate: true });
+    showLiveFrame(liveDemo, currentDemoId(), panelAnimStep, { animate: true });
   }
 }
 
@@ -2253,7 +2255,7 @@ function stopPanelAnim() {
 
 function paintPanelFigure() {
   if (!panelDemo) return;
-  showDemoStep(panelDemo, currentDemoId(), guideAnimStep, { animate: true });
+  showLiveFrame(panelDemo, currentDemoId(), panelAnimStep, { animate: true });
 }
 
 function startPanelAnim() {
@@ -2263,11 +2265,10 @@ function startPanelAnim() {
       panelRaf = 0;
       return;
     }
-    const play = guidePlayback(now, SIDE_GUIDE_HOLD_MS);
-    const step = play.step;
-    panelAnimStep = step;
-    if (!guideOpen) guideAnimStep = step;
-    paintDemoViews(guideOpen ? guideAnimStep : step, { animate: true, panelStep: step });
+    const play = livePlayback(now, currentDemoId());
+    panelAnimStep = play.index;
+    if (!guideOpen && currentDemoId() === "warmup") guideAnimStep = play.index;
+    paintDemoViews(guideOpen ? guideAnimStep : play.index, { animate: true, panelStep: play.index });
     if (liveRefs.stance) {
       const stanceAngle = coachingCameraAngle();
       liveRefs.stance.textContent = currentStanceCopy();
@@ -3013,7 +3014,7 @@ window.__kb = {
       exitText: (document.querySelector(".exit-btn") || {}).textContent || "",
       guideOpen: !!guideOpen,
       guideHoldMs: GUIDE_HOLD_MS,
-      sideGuideHoldMs: SIDE_GUIDE_HOLD_MS,
+      sideGuideHoldMs: liveLoop(currentDemoId()).holdMs,
       guideStep: (document.querySelector(".guide-step") || {}).textContent || "",
       guideSeenFor: session && session.guideSeenFor,
       panelStep: panelAnimStep,
