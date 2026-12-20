@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.4.0";
-export const CACHE_NAME = "kb-coach-v17";
+export const VERSION = "1.4.1";
+export const CACHE_NAME = "kb-coach-v18";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -308,12 +308,38 @@ export function remainingReps(display, target) {
   return Math.max(0, target - display);
 }
 
-export function bannerCopy({ fault, phase, remaining, timed, secondsLeft }) {
+export const TEMPO_BOUNDS = {
+  deadlift: { tooFastBelow: 1300, tooSlowAbove: 5500 },
+  squat: { tooFastBelow: 1300, tooSlowAbove: 5500 },
+  row: { tooFastBelow: 1100, tooSlowAbove: 5500 },
+  gorilla: { tooFastBelow: 1100, tooSlowAbove: 5500 },
+  halo: { tooFastBelow: 1100, tooSlowAbove: 5500 },
+  march: { tooFastBelow: 900, tooSlowAbove: null },
+  plank: { tooFastBelow: 1100, tooSlowAbove: null },
+  swing: { tooFastBelow: 850, tooSlowAbove: 2200 },
+};
+
+export function tempoExerciseId(pattern, exerciseId) {
+  if (exerciseId && TEMPO_BOUNDS[exerciseId]) return exerciseId;
+  return PATTERN_EXERCISE[pattern] || "deadlift";
+}
+
+export function classifyTempo(repMs, exerciseId) {
+  const bounds = TEMPO_BOUNDS[exerciseId] || TEMPO_BOUNDS.deadlift;
+  if (!Number.isFinite(repMs) || repMs <= 0) return null;
+  if (bounds.tooFastBelow != null && repMs < bounds.tooFastBelow) return "too_fast";
+  if (bounds.tooSlowAbove != null && repMs > bounds.tooSlowAbove) return "too_slow";
+  return "good";
+}
+
+export function bannerCopy({ fault, phase, remaining, timed, secondsLeft, tempo, exerciseId }) {
   if (fault === "spine") return "Reset posture — flatten back before next rep";
   if (fault === "depth") return "Get the depth — hips back before you stand";
   if (fault === "knees") return "Line the knees up before the next rep";
   if (fault === "level") return "Level the shoulders — stay tall";
   if (fault === "lockout") return "Finish tall before the next rep";
+  if (tempo === "too_fast") return exerciseId === "swing" ? "Let the bell float — don't rush" : "Slow it down — control the rep";
+  if (tempo === "too_slow") return exerciseId === "swing" ? "Snap the hips faster" : "Keep a steady pace";
   if (timed) {
     const s = Math.max(0, Math.ceil((secondsLeft || 0) / 1000));
     if (phase === "final") return `LOCKED IN — ${s}s LEFT, FINISH STRONG!`;
@@ -398,6 +424,7 @@ export function assessForm(pose, pattern, ctx = {}) {
 }
 
 export function createRepCounter(pattern, exerciseId) {
+  const tempoId = tempoExerciseId(pattern, exerciseId);
   let phase = "top";
   let reps = 0;
   let cleanReps = 0;
@@ -414,6 +441,10 @@ export function createRepCounter(pattern, exerciseId) {
   let lockedAt = 0;
   let wristPeak = 0;
   let swingEligible = false;
+  let repStartMs = null;
+  let lastRepMs = null;
+  let tempo = null;
+  let tempoCue = false;
 
   function snapshot(extra) {
     return {
@@ -423,6 +454,9 @@ export function createRepCounter(pattern, exerciseId) {
       bestStreak,
       phase,
       reachedDepth,
+      tempo,
+      lastRepMs,
+      tempoCue,
       ...extra,
     };
   }
@@ -438,12 +472,41 @@ export function createRepCounter(pattern, exerciseId) {
     }
   }
 
+  function clockNow(now) {
+    if (Number.isFinite(now)) return now;
+    if (typeof performance !== "undefined" && typeof performance.now === "function") return performance.now();
+    return Date.now();
+  }
+
+  function markRepStart(now) {
+    if (repStartMs == null) repStartMs = now;
+  }
+
+  function clearRepClock() {
+    repStartMs = null;
+  }
+
+  function finishTempo(now, hadSafetyFault) {
+    tempoCue = false;
+    if (repStartMs != null && Number.isFinite(now)) {
+      lastRepMs = Math.max(0, now - repStartMs);
+      tempo = classifyTempo(lastRepMs, tempoId);
+      tempoCue = !hadSafetyFault && (tempo === "too_fast" || tempo === "too_slow");
+    }
+    repStartMs = null;
+  }
+
   function update(pose, now) {
+    const t = clockNow(now);
     const faults = assessForm(pose, pattern, { phase, reachedDepth, exerciseId });
     if (faults.primary) dirty = true;
     let counted = false;
     let clean = false;
-    if (!pose.inFrame) return snapshot({ counted, clean, faults });
+    tempoCue = false;
+    if (!pose.inFrame) {
+      clearRepClock();
+      return snapshot({ counted, clean, faults });
+    }
 
     if (pattern === "halo") {
       const ang = pose.haloAngle || 0;
@@ -451,15 +514,18 @@ export function createRepCounter(pattern, exerciseId) {
       const d = Math.atan2(Math.sin(ang - haloPrev), Math.cos(ang - haloPrev));
       haloAccum += d;
       haloPrev = ang;
+      if (Math.abs(d) > 0.02 || Math.abs(haloAccum) > 0.08) markRepStart(t);
       const haloTune = thresholdBag(pattern, exerciseId);
       const haloNeed = haloTune.haloAccumRadToCount ?? 5.2;
       const haloWrist = haloTune.wristHeightMin ?? 0.6;
-      if (Math.abs(haloAccum) > haloNeed && now - lastCountAt >= 500 && pose.wristHeight > haloWrist) {
-        clean = !dirty && faults.spine !== "fail";
+      if (Math.abs(haloAccum) > haloNeed && t - lastCountAt >= 500 && pose.wristHeight > haloWrist) {
+        const hadSafetyFault = dirty || faults.spine === "fail";
+        clean = !hadSafetyFault;
         note(clean);
         counted = true;
-        lastCountAt = now;
+        lastCountAt = t;
         haloAccum = 0;
+        finishTempo(t, hadSafetyFault);
         dirty = false;
       }
       return snapshot({ counted, clean, faults });
@@ -470,13 +536,18 @@ export function createRepCounter(pattern, exerciseId) {
       const liftBelow = tuned.kneeLiftDetectBelow ?? 150;
       const downAbove = tuned.kneeDownCountAbove ?? 165;
       const lifted = Number.isFinite(pose.kneeAngleLift) ? pose.kneeAngleLift : pose.kneeAngle;
-      if (!kneeLift && lifted < liftBelow) kneeLift = true;
-      if (kneeLift && lifted > downAbove && now - lastCountAt >= 350) {
+      if (!kneeLift && lifted < liftBelow) {
+        kneeLift = true;
+        markRepStart(t);
+      }
+      if (kneeLift && lifted > downAbove && t - lastCountAt >= 350) {
+        const hadSafetyFault = dirty || faults.spine === "fail" || faults.level === "fail";
         kneeLift = false;
-        clean = !dirty && faults.spine !== "fail" && faults.level !== "fail";
+        clean = !hadSafetyFault;
         note(clean);
         counted = true;
-        lastCountAt = now;
+        lastCountAt = t;
+        finishTempo(t, hadSafetyFault);
         dirty = false;
       }
       return snapshot({ counted, clean, faults });
@@ -487,13 +558,18 @@ export function createRepCounter(pattern, exerciseId) {
       const pullBelow = tuned.pullDetectElbowBelow ?? 145;
       const resetAbove = tuned.resetCountElbowAbove ?? 165;
       const elbow = Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : pose.elbowAngle;
-      if (elbow < pullBelow) crossArmed = true;
-      if (crossArmed && elbow > resetAbove && now - lastCountAt >= 450) {
+      if (elbow < pullBelow) {
+        crossArmed = true;
+        markRepStart(t);
+      }
+      if (crossArmed && elbow > resetAbove && t - lastCountAt >= 450) {
+        const hadSafetyFault = dirty || faults.spine === "fail";
         crossArmed = false;
-        clean = !dirty && faults.spine !== "fail";
+        clean = !hadSafetyFault;
         note(clean);
         counted = true;
-        lastCountAt = now;
+        lastCountAt = t;
+        finishTempo(t, hadSafetyFault);
         dirty = false;
       }
       return snapshot({ counted, clean, faults });
@@ -509,49 +585,59 @@ export function createRepCounter(pattern, exerciseId) {
         ? (baseline && Number.isFinite(baseline.kneeAngle) ? Math.min(tuned.lockCutKneeAngle ?? 158, baseline.kneeAngle - 8) : (tuned.lockCutKneeAngle ?? 158))
         : (baseline && Number.isFinite(baseline.hipAngle) ? Math.min(tuned.lockCutHipAngle ?? 158, baseline.hipAngle - 8) : (tuned.lockCutHipAngle ?? 158));
 
-    if (phase === "top" && angle < depth + 30) phase = "down";
+    if (phase === "top" && angle < depth + 30) {
+      phase = "down";
+      markRepStart(t);
+    }
     if ((phase === "down" || phase === "top") && angle <= depth) {
       phase = "bottom";
       reachedDepth = true;
+      markRepStart(t);
     }
     if (phase === "bottom" && angle > depth + 12) phase = "up";
     if (phase === "up" && angle >= lock) {
       if (pattern === "swing") {
         if (!swingLocked) {
           swingLocked = true;
-          lockedAt = now;
+          lockedAt = t;
           wristPeak = Number(pose.wristHeight) || 0;
           swingEligible = !dirty && reachedDepth;
         }
-      } else if (now - lastCountAt >= 450) {
+      } else if (t - lastCountAt >= 450) {
+        const hadSafetyFault = dirty || !reachedDepth;
         clean = !dirty && reachedDepth;
         note(clean);
         counted = true;
-        lastCountAt = now;
+        lastCountAt = t;
         phase = "top";
+        finishTempo(t, hadSafetyFault);
         dirty = false;
         reachedDepth = false;
       } else {
         phase = "top";
         dirty = false;
         reachedDepth = false;
+        clearRepClock();
       }
     } else if ((phase === "down" || phase === "up") && angle >= lock && !reachedDepth) {
       phase = "top";
       dirty = false;
+      clearRepClock();
     }
     if (pattern === "swing" && swingLocked) {
       wristPeak = Math.max(wristPeak, Number(pose.wristHeight) || 0);
       if (faults.primary) swingEligible = false;
       const wristMin = thresholdBag(pattern, exerciseId).swingCleanWristHeightMin ?? 0.45;
       const floated = wristPeak >= wristMin;
-      const settled = angle < lock - 12 || now - lockedAt >= 900;
-      if ((floated || settled) && now - lastCountAt >= 450) {
+      const settled = angle < lock - 12 || t - lockedAt >= 900;
+      if ((floated || settled) && t - lastCountAt >= 450) {
+        const hadSafetyFault = dirty || !swingEligible;
         clean = swingEligible && floated && !dirty;
         note(clean);
         counted = true;
-        lastCountAt = now;
+        lastCountAt = t;
         phase = "top";
+        finishTempo(t, hadSafetyFault);
         dirty = false;
         reachedDepth = false;
         swingLocked = false;
@@ -565,6 +651,12 @@ export function createRepCounter(pattern, exerciseId) {
     if (partial.phase) phase = partial.phase;
     if (partial.reachedDepth != null) reachedDepth = partial.reachedDepth;
     dirty = false;
+    clearRepClock();
+  }
+
+  function hold() {
+    clearRepClock();
+    haloPrev = null;
   }
 
   function reset() {
@@ -584,9 +676,13 @@ export function createRepCounter(pattern, exerciseId) {
     lockedAt = 0;
     wristPeak = 0;
     swingEligible = false;
+    lastRepMs = null;
+    tempo = null;
+    tempoCue = false;
+    clearRepClock();
   }
 
-  return { update, prime, reset, snapshot: () => snapshot({ counted: false, clean: false, faults: null }) };
+  return { update, prime, reset, hold, snapshot: () => snapshot({ counted: false, clean: false, faults: null, tempoCue: false }) };
 }
 
 function wrapAngle(angle) {

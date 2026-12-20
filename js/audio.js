@@ -11,7 +11,110 @@
 import { createBagStore } from "./engine.js";
 
 const BAG_KEY = "kb-coach-audio-bags-v1";
-const SHORT_OK = new Set(["rep_counts", "form_corrections", "prompts", "rest_finish", "warmup", "milestones"]);
+const SHORT_OK = new Set(["rep_counts", "form_corrections", "prompts", "rest_finish", "warmup", "milestones", "tempo"]);
+
+const TEMPO_FALLBACK = {
+  too_fast: {
+    swing: "Let the bell float — don't rush.",
+    default: "Slow it down — control the rep.",
+  },
+  too_slow: {
+    swing: "Snap the hips faster.",
+    default: "Keep a steady pace.",
+  },
+};
+
+export function clipFitsExercise(item, exerciseId) {
+  if (!item) return false;
+  const id = String(item.id || "");
+  if (!exerciseId) return true;
+  if (id.includes("plank") && exerciseId !== "plank") return false;
+  if (id.includes("carry") && exerciseId !== "march") return false;
+  if (id.includes("knee-03") && exerciseId !== "swing") return false;
+  if (id.includes("lock-03") && exerciseId !== "swing") return false;
+  return true;
+}
+
+function faultNeedles(fault, exerciseId) {
+  if (fault === "spine") {
+    if (exerciseId === "plank") return ["plank", "spine", "brace", "reset"];
+    if (exerciseId === "row" || exerciseId === "gorilla") return ["spine-02", "spine", "brace", "reset"];
+    return ["spine", "brace", "reset"];
+  }
+  if (fault === "depth") {
+    if (exerciseId === "plank") return ["plank"];
+    if (exerciseId === "squat") return ["hinge-02", "knee-01", "knee-02"];
+    if (exerciseId === "row" || exerciseId === "gorilla") return ["spine-02", "hinge"];
+    if (exerciseId === "halo") return ["brace", "spine-04"];
+    if (exerciseId === "march") return ["carry"];
+    return ["hinge"];
+  }
+  if (fault === "knees") {
+    if (exerciseId === "swing") return ["knee-03", "knee-01", "knee"];
+    if (exerciseId === "squat") return ["knee-02", "knee-01", "knee"];
+    return ["knee-01", "knee-02", "knee"];
+  }
+  if (fault === "lockout") {
+    if (exerciseId === "swing") return ["lock-03", "lock", "reset-02"];
+    return ["lock-01", "lock-02", "lock", "reset-02"];
+  }
+  if (fault === "level") {
+    if (exerciseId === "plank") return ["plank"];
+    if (exerciseId === "march") return ["carry"];
+    if (exerciseId === "halo") return ["brace-02", "spine-04", "carry"];
+    return ["carry", "brace-02"];
+  }
+  return [];
+}
+
+export function faultClipFilter(fault, exerciseId) {
+  const needles = faultNeedles(fault, exerciseId);
+  return (item) => {
+    if (!clipFitsExercise(item, exerciseId)) return false;
+    if (!needles.length) return true;
+    return needles.some((needle) => String(item.id || "").includes(needle));
+  };
+}
+
+export function faultClipIds(items, fault, exerciseId) {
+  return (items || []).filter(faultClipFilter(fault, exerciseId)).map((item) => item.id);
+}
+
+function tempoNeedles(tempo, exerciseId) {
+  if (tempo === "too_fast") {
+    if (exerciseId === "swing") return ["lock-03", "banter-04", "enc-warm-03", "rep-10b"];
+    if (exerciseId === "halo") return ["warm-05", "enc-warm-03", "banter-04"];
+    if (exerciseId === "plank") return ["plank-02", "enc-warm-03", "enc-locked-03"];
+    if (exerciseId === "march") return ["enc-locked-03", "carry-01", "enc-warm-03"];
+    return ["enc-warm-03", "banter-04", "form-brace-01", "enc-groove-05"];
+  }
+  if (tempo === "too_slow") {
+    if (exerciseId === "swing") return ["enc-warm-04", "enc-locked-01", "lock-03", "rep-08b"];
+    return ["enc-groove-03", "enc-locked-03", "enc-warm-04"];
+  }
+  return [];
+}
+
+export function tempoClipFilter(tempo, exerciseId) {
+  const needles = tempoNeedles(tempo, exerciseId);
+  return (item) => {
+    if (!clipFitsExercise(item, exerciseId)) return false;
+    const hay = `${item.id || ""} ${item.text || ""}`.toLowerCase();
+    if (needles.some((needle) => hay.includes(String(needle).toLowerCase()))) return true;
+    if (tempo === "too_fast") return /slow|unhurried|rushed|smooth is fast|brace before|don't add drama|slow circle/.test(hay);
+    if (tempo === "too_slow") return /add speed|trust the hips|float the bell|hips through|tempo's honest|steady/.test(hay);
+    return false;
+  };
+}
+
+export function tempoClipIds(items, tempo, exerciseId) {
+  return (items || []).filter(tempoClipFilter(tempo, exerciseId)).map((item) => item.id);
+}
+
+export function tempoFallbackText(tempo, exerciseId) {
+  const bag = TEMPO_FALLBACK[tempo] || TEMPO_FALLBACK.too_fast;
+  return (exerciseId === "swing" ? bag.swing : bag.default) || bag.default;
+}
 
 const NUMBER_WORDS = {
   1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight",
@@ -57,6 +160,7 @@ export class AudioEngine {
     this.speaking = false;
     this.player = null;
     this.faultAt = {};
+    this.tempoAt = 0;
     this.voice = null;
     this.unlocked = false;
     this.playToken = 0;
@@ -287,6 +391,19 @@ export class AudioEngine {
     return filtered.length ? filtered : [];
   }
 
+  allItems() {
+    if (!this.manifest || !this.manifest.categories) return [];
+    return Object.values(this.manifest.categories).flat().filter(Boolean);
+  }
+
+  nextAnyClip(filter, poolKey) {
+    const items = this.allItems().filter(filter || (() => true));
+    if (!items.length) return null;
+    const clip = this.bags.next(poolKey || "any", items);
+    saveBags(this.bags.snapshot());
+    return clip;
+  }
+
   nextClip(category, filter, poolKey) {
     const items = this.poolItems(category, filter);
     if (!items.length) return null;
@@ -406,22 +523,34 @@ export class AudioEngine {
     }
     if (event === "fault") {
       const now = performance.now();
-      const key = detail.fault || "form";
+      const key = `${detail.fault || "form"}:${detail.exerciseId || "any"}`;
       if (now - (this.faultAt[key] || 0) < 5000) return;
       this.faultAt[key] = now;
       this.chime("fault");
       if (!this.allowed("form_corrections")) return;
       const fault = detail.fault;
-      const filter = (item) => {
-        if (fault === "spine") return item.id.includes("spine") || item.id.includes("brace") || item.id.includes("reset");
-        if (fault === "depth") return item.id.includes("hinge") || item.id.includes("plank");
-        if (fault === "knees") return item.id.includes("knee");
-        if (fault === "lockout") return item.id.includes("lock");
-        if (fault === "level") return item.id.includes("carry") || item.id.includes("plank");
-        return true;
-      };
-      const clip = this.nextClip("form_corrections", filter, `form_corrections:${fault || "any"}`);
-      this.playClip(clip || this.nextClip("form_corrections", null, "form_corrections"), { preempt: true });
+      const exerciseId = detail.exerciseId;
+      const filter = faultClipFilter(fault, exerciseId);
+      const clip = this.nextClip("form_corrections", filter, `form_corrections:${fault || "any"}:${exerciseId || "any"}`);
+      if (clip) this.playClip(clip, { preempt: true });
+      else {
+        const scoped = this.nextClip("form_corrections", (item) => clipFitsExercise(item, exerciseId), `form_corrections:scoped:${exerciseId || "any"}`);
+        if (scoped) this.playClip(scoped, { preempt: true });
+      }
+      return;
+    }
+    if (event === "tempo") {
+      const now = performance.now();
+      if (now - this.tempoAt < 7000) return;
+      if (this.speaking) return;
+      this.tempoAt = now;
+      this.chime("prompt");
+      if (this.mode === "chimes") return;
+      const tempo = detail.tempo;
+      const exerciseId = detail.exerciseId;
+      const clip = this.nextAnyClip(tempoClipFilter(tempo, exerciseId), `tempo:${tempo || "any"}:${exerciseId || "any"}`);
+      if (clip) this.playClip(clip);
+      else this.speakText(tempoFallbackText(tempo, exerciseId));
       return;
     }
     if (event === "phase") {

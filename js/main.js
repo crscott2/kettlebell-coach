@@ -850,6 +850,7 @@ async function start(kind, forceDemo) {
     badFrames: 0,
     goodFrames: 3,
     primary: null,
+    tempoCue: null,
     checks: null,
     momentum: "warm",
     promptedFor: "",
@@ -930,6 +931,7 @@ function beginSet() {
   session.primary = null;
   session.momentum = "warm";
   session.counter.reset();
+  session.tempoCue = null;
   pose.setOptions({ pattern: exercise.pattern, exerciseId: exercise.id, form: session.formMode, frozen: session.frozen });
 }
 
@@ -1000,6 +1002,12 @@ function onCounted(result) {
   session.bestStreak = Math.max(session.bestStreak, session.liveStreak);
   const shown = Math.min(exercise.reps, displayRep(result));
   audio.cue("rep", { rep: shown });
+  if (result.tempoCue && (result.tempo === "too_fast" || result.tempo === "too_slow") && !session.primary) {
+    session.tempoCue = result.tempo;
+    audio.cue("tempo", { tempo: result.tempo, exerciseId: exercise.id });
+  } else if (result.tempo === "good") {
+    session.tempoCue = null;
+  }
   const phase = momentumPhase(shown, exercise.reps);
   if (phase.id !== session.momentum) {
     session.momentum = phase.id;
@@ -1238,7 +1246,7 @@ function syncForm(poseFrame) {
   if (session.badFrames >= 3) session.tone = "bad";
   if (session.goodFrames >= 3) session.tone = "good";
   session.primary = session.tone === "bad" ? assessed.primary || session.primary : null;
-  if (session.tone === "bad" && session.badFrames === 3) audio.cue("fault", { fault: session.primary });
+  if (session.tone === "bad" && session.badFrames === 3) audio.cue("fault", { fault: session.primary, exerciseId: exercise.id });
 }
 
 function onFrame(poseFrame, now) {
@@ -1276,6 +1284,7 @@ function onFrame(poseFrame, now) {
       session.hand = { since: null, fired: false, progress: 0, coolUntil: session.hand && session.hand.coolUntil };
     }
     const paused = session.pausedManual || session.frame.paused || session.guideOpen || guideOpen;
+    if (paused && session.counter && typeof session.counter.hold === "function") session.counter.hold();
     if (!paused) {
       session.elapsed += dt;
       if (session.phase === "warmup") {
@@ -1299,6 +1308,13 @@ function onFrame(poseFrame, now) {
         session.samples += 1;
         if (!session.primary) session.goodSamples += 1;
         if (current().timed) {
+          const timedResult = session.counter.update({ ...poseFrame, calibration: session.calib && session.calib.baseline }, now);
+          if (timedResult.counted && timedResult.tempoCue && (timedResult.tempo === "too_fast" || timedResult.tempo === "too_slow") && !session.primary) {
+            session.tempoCue = timedResult.tempo;
+            audio.cue("tempo", { tempo: timedResult.tempo, exerciseId: current().id });
+          } else if (timedResult.tempo === "good") {
+            session.tempoCue = null;
+          }
           session.workLeft -= dt;
           if (session.workLeft <= 0) {
             const units = Math.max(1, Math.round(current().seconds / 5));
@@ -1428,6 +1444,7 @@ function renderLive() {
     if (!session) return;
     session.pausedManual = !session.pausedManual;
     if (session.pausedManual) {
+      if (session.counter && typeof session.counter.hold === "function") session.counter.hold();
       audio.cue("pause");
       stopVoiceListen();
     } else {
@@ -1636,8 +1653,13 @@ function paint(poseFrame) {
   }
 
   const fault = working ? session.primary : null;
+  const tempo = working && !fault ? (session.tempoCue || ((snap.tempo === "too_fast" || snap.tempo === "too_slow") ? snap.tempo : null)) : null;
   const cue = working
-    ? (fault ? exercise.cues[fault] || exercise.cues.spine : exercise.cues.good)
+    ? (fault
+      ? exercise.cues[fault] || exercise.cues.spine
+      : tempo
+        ? bannerCopy({ tempo, exerciseId: exercise.id })
+        : exercise.cues.good)
     : (session.phase === "warmup" ? (inFramePreview(poseFrame) ? "Head to knees in view — easy pace" : "Keep head to knees in frame") : exercise.cues.good);
   liveRefs.pill.querySelector(".pill-text").textContent = cue;
   const mark = liveRefs.pill.querySelector(".mark");
