@@ -23,6 +23,13 @@ import {
   createCalibration,
   updateCalibration,
   finishCalibration,
+  createCalibMemory,
+  needsAngleCalibration,
+  rememberAngleCalibration,
+  calibrationPillSpec,
+  calibrationStanceLine,
+  calibrationMovePrompt,
+  calibrationSuccessCopy,
   completeLowerBody,
   framingParts,
   bodyCoverage,
@@ -347,20 +354,22 @@ const filled = completeLowerBody(kneesOnly);
 check("synthesized ankles sit below knees", filled[27].synthesized === true && filled[27].y > kneesOnly[25].y && filled[28].y > kneesOnly[26].y);
 const kneesPose = poseFromLandmarks(kneesOnly);
 check("body lock without ankles", kneesPose.bodyLocked === true && kneesPose.inFrame === true && kneesPose.landmarks[27].synthesized === true);
-const calib = updateCalibration(createCalibration(), { inFrame: false, landmarks: null }, 0);
-check("calib waits for frame", calib.step === "frame");
+const calib = updateCalibration(createCalibration(), { inFrame: false, landmarks: null, cameraAngle: "side" }, 0);
+check("calib waits for frame", calib.step === "lock" && calib.pills.head === "wait");
 const tallPose = {
   inFrame: true,
+  cameraAngle: "side",
+  workingSide: "left",
   spineAngle: 172,
   spineAngleMidline: 172,
   hipAngle: 170,
   kneeAngle: 168,
   torsoFromHorizontal: 86,
-  landmarks: Array.from({ length: 33 }, (_, i) => ({ x: 0.5, y: i === 0 ? 0.12 : i >= 27 ? 0.92 : 0.5, visibility: 0.95 })),
+  landmarks: Array.from({ length: 33 }, (_, i) => ({ x: 0.5, y: i === 0 ? 0.12 : i >= 27 ? 0.92 : i >= 25 ? 0.72 : i >= 23 ? 0.52 : i >= 11 ? 0.32 : 0.16, visibility: 0.95 })),
 };
-let calibHold = createCalibration();
-for (let t = 0; t <= 1600; t += 50) calibHold = updateCalibration(calibHold, tallPose, t);
-check("calib finishes", !!calibHold.baseline && calibHold.baseline.samples >= 25);
+let calibHold = createCalibration("side");
+for (let t = 0; t <= 4200; t += 50) calibHold = updateCalibration(calibHold, tallPose, t);
+check("calib finishes", calibHold.step === "ready" && !!calibHold.baseline && calibHold.baseline.samples >= 8);
 check("calib median", finishCalibration(calibHold.frames).height > 0.5);
 
 let frame = { paused: false, awaySince: null, backSince: null };
@@ -472,13 +481,13 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.5.2" && CACHE_NAME === "kb-coach-v22" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
+check("version", VERSION === "1.5.3" && CACHE_NAME === "kb-coach-v23" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
 const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
 check("standalone landscape", manifestJson.display === "standalone" && manifestJson.orientation === "landscape" && String(manifestJson.background_color).toLowerCase() === "#1a1c1e" && String(manifestJson.theme_color).toLowerCase() === "#1a1c1e");
-check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.5.2") && html.includes("assets/favicon-32.png?v=1.5.2") && html.includes("assets/favicon-64.png?v=1.5.2") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
+check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.5.3") && html.includes("assets/favicon-32.png?v=1.5.3") && html.includes("assets/favicon-64.png?v=1.5.3") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
 check("ios headers", html.includes('apple-mobile-web-app-capable" content="yes"') && html.includes('apple-mobile-web-app-status-bar-style" content="black-translucent"') && html.includes("viewport-fit=cover"));
 check("tv bleed", css.includes("#090B0F") && css.includes("100dvh") && css.includes("100vw") && css.includes("safe-area-inset-top") && css.includes("overflow: hidden"));
 check("overlay hud", css.includes(".stage.has-overlay") && css.includes("white-space: nowrap") && css.includes("backdrop-filter: blur(14px)") && css.includes(".cue-banner {\n  display: none;"));
@@ -498,7 +507,7 @@ check("mirror live video default", freshState().settings.mirrorLiveVideo === tru
 check("close framing copy", mainJs.includes("4–6 ft") && mainJs.includes("head to knees") && !mainJs.includes("Head, hips, and ankles all need to be visible."));
 check("no silent demo", !mainJs.includes('session.input = "demo";\n    showToast') && mainJs.includes("Try Demo Mode") && mainJs.includes("Enable Camera to Track Your Form") && mainJs.includes("Retry Tracker") && mainJs.includes("cancelTrackerLoad"));
 check("honest status", mainJs.includes("Camera live · Step into view") && mainJs.includes("Body locked") && mainJs.includes("Loading tracker…") && mainJs.includes("Demo mode") && mainJs.includes("Body locked — raise a hand to start"));
-check("hands free", mainJs.includes("Raise a hand to continue") && mainJs.includes("Skip calibration") && mainJs.includes("Calibrated!"));
+check("hands free", mainJs.includes("Raise a hand to continue") && mainJs.includes("Skip calibration") && mainJs.includes("Start now") && mainJs.includes("calibrationSuccessCopy"));
 check("live do now", mainJs.includes("DO NOW") && css.includes(".do-now") && css.includes(".hand-ring") && css.includes("#10b981"));
 check("warmup blocks", EXERCISES.swing.doNow.includes("Hike bell") && EXERCISES.squat.doNow.includes("Hold bell at chest"));
 check("expand stage", css.includes(".panel-skel") && mainJs.includes("panel-skel") && mainJs.includes("form-dots") && mainJs.includes("startPanelAnim"));
@@ -604,6 +613,78 @@ deadliftCounter.update(hingePoseLive, 900);
 const countedHinge = deadliftCounter.update(standPose, 1600);
 deadliftCounter.update(standPose, 2200);
 check("side hinge counts rep", countedHinge.counted === true && deadliftCounter.snapshot().reps === 1 && standPose.inFrame === true && hingePoseLive.inFrame === true);
+
+function runCalib(angle, poseAt, untilMs, stepMs = 40) {
+  let state = createCalibration(angle);
+  for (let t = 0; t <= untilMs; t += stepMs) state = updateCalibration(state, poseAt(t), t);
+  return state;
+}
+
+const sideStandCalib = poseFromLandmarks(sideDeadliftLandmarks({ hinged: false }), null, { cameraAngle: "side", handPrompt: false });
+const sideHingeCalib = poseFromLandmarks(sideDeadliftLandmarks({ hinged: true }), null, { cameraAngle: "side", handPrompt: false });
+let sideLock = createCalibration("side");
+for (let t = 0; t <= 400; t += 40) sideLock = updateCalibration(sideLock, sideStandCalib, t);
+check("side pills seek then lock", sideLock.pills.head === "seek" || sideLock.pills.head === "lock");
+for (let t = 440; t <= 900; t += 40) sideLock = updateCalibration(sideLock, sideStandCalib, t);
+check("side pills lock", sideLock.pills.head === "lock" && sideLock.pills.shoulder === "lock" && sideLock.pills.hip === "lock" && sideLock.pills.knee === "lock");
+check("side still locking before move", sideLock.step === "lock" || sideLock.step === "move");
+for (let t = 940; t <= 1700; t += 40) sideLock = updateCalibration(sideLock, sideStandCalib, t);
+check("side enters hinge check", sideLock.step === "move");
+check("side stance copy", calibrationStanceLine("side") === "Stand sideways — Head to knees in frame" && calibrationMovePrompt("side").includes("hip hinge") && calibrationPillSpec("side").map((item) => item.label).join("|") === "Head|Shoulder|Hip|Knee");
+let sideHinge = sideLock;
+sideHinge = updateCalibration(sideHinge, sideHingeCalib, 1760);
+sideHinge = updateCalibration(sideHinge, sideHingeCalib, 1840);
+check("side hinge fills progress", sideHinge.dipped === true && sideHinge.progress > 0.5);
+sideHinge = updateCalibration(sideHinge, sideStandCalib, 1920);
+sideHinge = updateCalibration(sideHinge, sideStandCalib, 2000);
+check("side hinge check completion", sideHinge.step === "ready" && sideHinge.successCopy === "Side tracking locked in!");
+const sideHold = runCalib("side", () => sideStandCalib, 4600);
+check("side tall hold completes", sideHold.step === "ready");
+
+function frontStandLandmarks({ kneeLift = false, handUp = false } = {}) {
+  const lm = blankLandmarks(0.08);
+  setLm(lm, 0, 0.50, 0.16, 0.95);
+  setLm(lm, 7, 0.46, 0.18, 0.92);
+  setLm(lm, 8, 0.54, 0.18, 0.92);
+  setLm(lm, 11, 0.40, 0.30, 0.95);
+  setLm(lm, 12, 0.60, 0.30, 0.95);
+  setLm(lm, 13, 0.36, 0.44, 0.92);
+  setLm(lm, 14, 0.64, 0.44, 0.92);
+  setLm(lm, 15, 0.34, handUp ? 0.18 : 0.56, 0.92);
+  setLm(lm, 16, 0.66, 0.56, 0.92);
+  setLm(lm, 23, 0.44, 0.54, 0.95);
+  setLm(lm, 24, 0.56, 0.54, 0.95);
+  setLm(lm, 25, 0.44, kneeLift ? 0.58 : 0.74, 0.95);
+  setLm(lm, 26, 0.56, 0.74, 0.95);
+  setLm(lm, 27, 0.44, kneeLift ? 0.70 : 0.92, 0.9);
+  setLm(lm, 28, 0.56, 0.92, 0.9);
+  return lm;
+}
+const frontStand = poseFromLandmarks(frontStandLandmarks(), null, { cameraAngle: "front", handPrompt: false });
+const frontKnee = poseFromLandmarks(frontStandLandmarks({ kneeLift: true }), null, { cameraAngle: "front", handPrompt: false });
+const frontHand = poseFromLandmarks(frontStandLandmarks({ handUp: true }), null, { cameraAngle: "front", handPrompt: false });
+let frontLock = createCalibration("front");
+for (let t = 0; t <= 900; t += 40) frontLock = updateCalibration(frontLock, frontStand, t);
+check("front pills lock", frontLock.pills.head === "lock" && frontLock.pills.shoulders === "lock" && frontLock.pills.hips === "lock" && frontLock.pills.knees === "lock");
+for (let t = 940; t <= 1700; t += 40) frontLock = updateCalibration(frontLock, frontStand, t);
+check("front enters move check", frontLock.step === "move");
+check("front stance copy", calibrationStanceLine("front") === "Face camera head-on — Full torso & knees in frame" && calibrationMovePrompt("front").includes("Lift one knee") && calibrationPillSpec("front").map((item) => item.label).join("|") === "Head|Both Shoulders|Both Hips|Both Knees");
+let frontMove = frontLock;
+for (let t = 1740; t <= 2300; t += 40) frontMove = updateCalibration(frontMove, frontKnee, t);
+check("front knee check completion", frontMove.step === "ready" && frontMove.successCopy === "Front tracking locked in!");
+let frontHandMove = frontLock;
+for (let t = 1740; t <= 2300; t += 40) frontHandMove = updateCalibration(frontHandMove, frontHand, t);
+check("front hand check completion", frontHandMove.step === "ready");
+check("front hold copy", calibrationSuccessCopy("front") === "Front tracking locked in!");
+
+let memory = createCalibMemory();
+check("side needs calib first", needsAngleCalibration(memory, "side") && needsAngleCalibration(memory, "front"));
+memory = rememberAngleCalibration(memory, "side");
+check("side remembered front still needed", !needsAngleCalibration(memory, "side") && needsAngleCalibration(memory, "front"));
+memory = rememberAngleCalibration(memory, "front");
+check("both angles remembered", !needsAngleCalibration(memory, "side") && !needsAngleCalibration(memory, "front"));
+check("angle switch recalibrates", needsAngleCalibration(rememberAngleCalibration(createCalibMemory(), "side"), "front") === true);
+check("calib hud markup", mainJs.includes("calib-hud") && mainJs.includes("Start now") && mainJs.includes("paintCalibHud") && mainJs.includes("needsAngleCalibration") && css.includes("rgba(15, 18, 22, 0.72)") && css.includes(".calib-bracket") && css.includes(".calib-hud") && overlayJs.includes("calibrating") && overlayJs.includes("lockJoints"));
 
 const cleanSpine = { inFrame: true, hipAngle: 105, spineAngle: 172, spineAngleMidline: 172, kneeAngle: 164, torsoFromHorizontal: 48, kneeCave: 0, kneeForward: 0.05, shoulderLevel: 0.01, jointVis: { spine: 0.92, knees: 0.9, hip: 0.9, elbow: 0.9, level: 0.9 } };
 const noisyJump = { ...cleanSpine, kneeAngle: 72, kneeCave: 0.2, jointVis: { spine: 0.92, knees: 0.18, hip: 0.9, elbow: 0.9, level: 0.9 } };

@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.5.2";
-export const CACHE_NAME = "kb-coach-v22";
+export const VERSION = "1.5.3";
+export const CACHE_NAME = "kb-coach-v23";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -1197,14 +1197,171 @@ export function handHold(prev, pose, now, holdMs = 750, cooldownMs = 1500) {
   };
 }
 
-export function createCalibration() {
+export const CALIB_LOCK_MS = 420;
+export const CALIB_ALL_LOCK_MS = 700;
+export const CALIB_MOVE_HOLD_MS = 2500;
+export const CALIB_DIP_DEG = 18;
+export const CALIB_SUCCESS_MS = 700;
+
+export function calibrationAngleKey(angle) {
+  return angle === "front" ? "front" : "side";
+}
+
+export function createCalibMemory() {
+  return { side: false, front: false };
+}
+
+export function needsAngleCalibration(memory, angle) {
+  return !(memory && memory[calibrationAngleKey(angle)]);
+}
+
+export function rememberAngleCalibration(memory, angle) {
+  const next = { side: !!(memory && memory.side), front: !!(memory && memory.front) };
+  next[calibrationAngleKey(angle)] = true;
+  return next;
+}
+
+export function calibrationPillSpec(angle) {
+  if (angle === "front") {
+    return [
+      { id: "head", label: "Head" },
+      { id: "shoulders", label: "Both Shoulders" },
+      { id: "hips", label: "Both Hips" },
+      { id: "knees", label: "Both Knees" },
+    ];
+  }
+  return [
+    { id: "head", label: "Head" },
+    { id: "shoulder", label: "Shoulder" },
+    { id: "hip", label: "Hip" },
+    { id: "knee", label: "Knee" },
+  ];
+}
+
+export function calibrationStanceLine(angle) {
+  return angle === "front"
+    ? "Face camera head-on — Full torso & knees in frame"
+    : "Stand sideways — Head to knees in frame";
+}
+
+export function calibrationMovePrompt(angle) {
+  return angle === "front"
+    ? "Lift one knee or raise a hand to test tracking"
+    : "Give one small hip hinge or knee bend to test tracking";
+}
+
+export function calibrationSuccessCopy(angle) {
+  return angle === "front" ? "Front tracking locked in!" : "Side tracking locked in!";
+}
+
+function emptyCalibPills(angle) {
+  const pills = {};
+  for (const spec of calibrationPillSpec(angle)) pills[spec.id] = "wait";
+  return pills;
+}
+
+function emptyCalibLockSince(angle) {
+  const lockSince = {};
+  for (const spec of calibrationPillSpec(angle)) lockSince[spec.id] = null;
+  return lockSince;
+}
+
+export function createCalibration(cameraAngle = "side") {
+  const angle = calibrationAngleKey(cameraAngle);
   return {
-    step: "frame",
+    step: "lock",
+    angle,
     frames: [],
     holdSince: null,
     baseline: null,
     progress: 0,
+    pills: emptyCalibPills(angle),
+    lockSince: emptyCalibLockSince(angle),
+    allLockedAt: null,
+    moveStartedAt: null,
+    moveHoldSince: null,
+    actionSince: null,
+    dipped: false,
+    uprightHip: null,
+    uprightKnee: null,
+    justLocked: [],
+    shoulderLevel: 0,
+    successCopy: "",
   };
+}
+
+function landmarkOn(landmarks, index, min = 0.38) {
+  return landmarkScore(landmarks && landmarks[index]) > min;
+}
+
+export function calibrationVisibility(pose, angle = "side") {
+  const landmarks = pose && pose.landmarks;
+  const key = calibrationAngleKey(angle || (pose && pose.cameraAngle));
+  const side = pose && pose.workingSide === "right" ? "right" : "left";
+  if (!landmarks) {
+    return key === "front"
+      ? { head: false, shoulders: false, hips: false, knees: false }
+      : { head: false, shoulder: false, hip: false, knee: false };
+  }
+  const head = landmarkOn(landmarks, 0, 0.35) || landmarkOn(landmarks, 7, 0.35) || landmarkOn(landmarks, 8, 0.35);
+  if (key === "front") {
+    return {
+      head,
+      shoulders: landmarkOn(landmarks, 11) && landmarkOn(landmarks, 12),
+      hips: landmarkOn(landmarks, 23) && landmarkOn(landmarks, 24),
+      knees: landmarkOn(landmarks, 25) && landmarkOn(landmarks, 26),
+    };
+  }
+  return {
+    head,
+    shoulder: landmarkOn(landmarks, side === "left" ? 11 : 12),
+    hip: landmarkOn(landmarks, side === "left" ? 23 : 24),
+    knee: landmarkOn(landmarks, side === "left" ? 25 : 26),
+  };
+}
+
+function wristAboveShoulder(pose) {
+  const landmarks = pose && pose.landmarks;
+  if (!landmarks) return !!(pose && pose.handRaised);
+  const raised = (wrist, shoulder) => (
+    landmarkOn(landmarks, wrist, 0.35)
+    && landmarkOn(landmarks, shoulder, 0.35)
+    && landmarks[wrist].y < landmarks[shoulder].y - 0.04
+  );
+  return raised(15, 11) || raised(16, 12) || !!(pose && pose.handRaised);
+}
+
+function kneeLifted(pose) {
+  const landmarks = pose && pose.landmarks;
+  if (landmarks && landmarkOn(landmarks, 25, 0.35) && landmarkOn(landmarks, 26, 0.35)) {
+    if (Math.abs(landmarks[25].y - landmarks[26].y) >= 0.055) return true;
+  }
+  const lift = pose && Number.isFinite(pose.kneeAngleLift) ? pose.kneeAngleLift : (pose && pose.kneeAngle);
+  const upright = pose && Number.isFinite(pose.kneeAngle) ? pose.kneeAngle : 170;
+  return Number.isFinite(lift) && upright - lift >= CALIB_DIP_DEG;
+}
+
+function updateCalibPills(state, visible, now) {
+  const pills = { ...state.pills };
+  const lockSince = { ...state.lockSince };
+  const justLocked = [];
+  for (const key of Object.keys(pills)) {
+    if (visible[key]) {
+      if (lockSince[key] == null) lockSince[key] = now;
+      if (now - lockSince[key] >= CALIB_LOCK_MS) {
+        if (pills[key] !== "lock") justLocked.push(key);
+        pills[key] = "lock";
+      } else {
+        pills[key] = "seek";
+      }
+    } else {
+      lockSince[key] = null;
+      pills[key] = "wait";
+    }
+  }
+  const lockedCount = Object.values(pills).filter((value) => value === "lock").length;
+  const allLocked = lockedCount === Object.keys(pills).length && lockedCount > 0;
+  return { pills, lockSince, justLocked, allLocked, lockedCount };
 }
 
 function landmarkVisible(landmark, min = 0.4) {
@@ -1303,29 +1460,129 @@ export function standingTall(pose, baseline) {
   return spine >= spineMin && hip >= 150 && knee >= 150 && (pose.torsoFromHorizontal || 0) >= 68;
 }
 
-export function updateCalibration(calib, pose, now, holdMs = 1500, targetFrames = 28) {
-  const state = calib || createCalibration();
-  if (state.baseline) {
-    return { ...state, step: "ready", progress: 1 };
+function finishCalibState(state, frames) {
+  const baseline = frames.length >= 8 ? finishCalibration(frames) : (state.baseline || null);
+  return {
+    ...state,
+    step: "ready",
+    frames,
+    baseline,
+    progress: 1,
+    justLocked: [],
+    successCopy: calibrationSuccessCopy(state.angle),
+  };
+}
+
+function lostLockState(next, lockedCount, pillCount) {
+  return {
+    ...next,
+    step: "lock",
+    allLockedAt: null,
+    moveStartedAt: null,
+    moveHoldSince: null,
+    actionSince: null,
+    dipped: false,
+    progress: (lockedCount / Math.max(1, pillCount)) * 0.72,
+  };
+}
+
+export function updateCalibration(calib, pose, now) {
+  const poseAngle = calibrationAngleKey(pose && pose.cameraAngle);
+  const state = calib && calib.angle ? calib : createCalibration(poseAngle);
+  if (state.step === "ready") {
+    return { ...state, progress: 1, justLocked: [], successCopy: state.successCopy || calibrationSuccessCopy(state.angle) };
   }
-  const cameraAngle = pose && pose.cameraAngle === "front" ? "front" : "side";
-  const parts = (pose && pose.framing) || framingParts(pose && pose.landmarks, cameraAngle);
-  if (!pose || !parts.full) {
-    return { ...state, step: "frame", frames: [], holdSince: null, progress: 0 };
+  if (state.angle !== poseAngle) {
+    return updateCalibration(createCalibration(poseAngle), pose, now);
   }
-  if (!standingTall(pose)) {
-    return { ...state, step: "hold", frames: state.frames.length && state.holdSince ? state.frames : [], holdSince: null, progress: 0 };
-  }
-  const sample = sampleCalibrationFrame(pose);
+
+  const visible = calibrationVisibility(pose, state.angle);
+  const pillUpdate = updateCalibPills(state, visible, now);
+  const sample = pose && pose.inFrame ? sampleCalibrationFrame({ ...pose, cameraAngle: state.angle }) : null;
   const frames = sample ? state.frames.concat(sample).slice(-36) : state.frames;
-  const holdSince = state.holdSince == null ? now : state.holdSince;
-  const elapsed = now - holdSince;
-  const progress = Math.max(0, Math.min(1, Math.min(elapsed / holdMs, frames.length / targetFrames)));
-  if (elapsed >= holdMs && frames.length >= Math.min(25, targetFrames)) {
-    const baseline = finishCalibration(frames);
-    if (baseline) return { step: "ready", frames, holdSince, baseline, progress: 1 };
+  const shoulderLevel = pose && Number.isFinite(pose.shoulderLevel) ? pose.shoulderLevel : 0;
+  const pillCount = Object.keys(pillUpdate.pills).length;
+  const next = {
+    ...state,
+    frames,
+    pills: pillUpdate.pills,
+    lockSince: pillUpdate.lockSince,
+    justLocked: pillUpdate.justLocked,
+    shoulderLevel,
+    successCopy: "",
+  };
+
+  if (state.step !== "move") {
+    if (!pillUpdate.allLocked) return lostLockState(next, pillUpdate.lockedCount, pillCount);
+    const allLockedAt = state.allLockedAt == null ? now : state.allLockedAt;
+    const held = now - allLockedAt;
+    if (held < CALIB_ALL_LOCK_MS) {
+      return {
+        ...next,
+        step: "lock",
+        allLockedAt,
+        progress: 0.72 + 0.18 * Math.max(0, Math.min(1, held / CALIB_ALL_LOCK_MS)),
+      };
+    }
+    return {
+      ...next,
+      step: "move",
+      allLockedAt,
+      moveStartedAt: now,
+      moveHoldSince: standingTall(pose) ? now : null,
+      actionSince: null,
+      dipped: false,
+      uprightHip: pose && Number.isFinite(pose.hipAngle) ? pose.hipAngle : 170,
+      uprightKnee: pose && Number.isFinite(pose.kneeAngle) ? pose.kneeAngle : 168,
+      progress: 0.08,
+    };
   }
-  return { ...state, step: "hold", frames, holdSince, progress };
+
+  if (!pillUpdate.allLocked) return lostLockState(next, pillUpdate.lockedCount, pillCount);
+
+  const hip = pose && Number.isFinite(pose.hipAngle) ? pose.hipAngle : 180;
+  const knee = pose && Number.isFinite(pose.kneeAngle) ? pose.kneeAngle : 180;
+  const uprightHip = Number.isFinite(state.uprightHip) ? state.uprightHip : 170;
+  const uprightKnee = Number.isFinite(state.uprightKnee) ? state.uprightKnee : 168;
+  const dip = Math.max(uprightHip - hip, uprightKnee - knee);
+  const handUp = wristAboveShoulder(pose);
+  const tall = standingTall(pose);
+  const action = state.angle === "front" ? (kneeLifted(pose) || handUp) : (dip >= CALIB_DIP_DEG || handUp);
+  let dipped = !!state.dipped || action;
+  let actionSince = state.actionSince;
+  let moveProgress = 0;
+
+  if (state.angle === "side") {
+    if (!dipped) moveProgress = Math.max(0, Math.min(0.55, (Math.max(0, dip) / CALIB_DIP_DEG) * 0.55));
+    else if (handUp) moveProgress = 1;
+    else {
+      const recovered = tall || (hip >= uprightHip - 8 && knee >= uprightKnee - 8);
+      moveProgress = recovered ? 1 : 0.55 + 0.35 * Math.max(0, Math.min(1, 1 - Math.max(0, dip) / CALIB_DIP_DEG));
+    }
+  } else if (action) {
+    actionSince = actionSince == null ? now : actionSince;
+    dipped = true;
+    moveProgress = Math.max(0.28, Math.min(1, (now - actionSince) / 420));
+  } else if (dipped) {
+    moveProgress = Math.max(0.72, state.progress || 0);
+    if (moveProgress >= 0.72 && (state.progress || 0) >= 0.72) moveProgress = 1;
+  }
+
+  const moveHoldSince = tall ? (state.moveHoldSince == null ? now : state.moveHoldSince) : null;
+  const holdProgress = moveHoldSince == null ? 0 : Math.max(0, Math.min(1, (now - moveHoldSince) / CALIB_MOVE_HOLD_MS));
+  const progress = Math.max(moveProgress, holdProgress);
+  const moved = {
+    ...next,
+    step: "move",
+    dipped,
+    actionSince,
+    moveHoldSince,
+    uprightHip,
+    uprightKnee,
+    progress: Math.max(0, Math.min(1, progress)),
+  };
+  if (progress >= 1) return finishCalibState(moved, frames);
+  return moved;
 }
 
 export function frameAwayMs(phase, repPhase) {
