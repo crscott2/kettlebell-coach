@@ -39,7 +39,7 @@ import {
 import { DAYS, WARMUP, WARMUP_TUTORIAL, TUTORIAL_CLIPS, dayPlan, expressPlan, warmupPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, warmupMoveAt } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
-import { createSkeletonView } from "./skeleton.js";
+import { createDemoStage, demoStepTitle, preloadDemoFrames, showDemoStep, visibleDemoImage } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
@@ -82,9 +82,9 @@ let modalOpen = false;
 let liveRefs = {};
 let frameRefs = {};
 let guideRefs = {};
-let liveSkeleton = null;
-let guideSkeleton = null;
-let panelSkeleton = null;
+let liveDemo = null;
+let guideDemo = null;
+let panelDemo = null;
 let lastOverlay = null;
 let guideOpen = false;
 let guideRaf = 0;
@@ -99,12 +99,9 @@ let cameraEnableToken = 0;
 let lockPulseTimer = 0;
 let swRefreshing = false;
 let portraitDismissed = false;
-let guideViewAngle = null;
 let guideAnimStep = 0;
 let cameraSetupOpen = false;
-const GUIDE_STEP_MS = 2200;
-const GUIDE_HOLD_MS = 1100;
-const GUIDE_REP_MS = (GUIDE_STEP_MS + GUIDE_HOLD_MS) * 3;
+const GUIDE_HOLD_MS = 1700;
 const PORTRAIT_DISMISS_KEY = "kb-portrait-ok";
 audio.setMode(state.settings.audioMode);
 
@@ -300,18 +297,9 @@ function leaveLive() {
   stopPanelAnim();
   guideOpen = false;
   modalOpen = false;
-  if (liveSkeleton) {
-    liveSkeleton.dispose();
-    liveSkeleton = null;
-  }
-  if (guideSkeleton) {
-    guideSkeleton.dispose();
-    guideSkeleton = null;
-  }
-  if (panelSkeleton) {
-    panelSkeleton.dispose();
-    panelSkeleton = null;
-  }
+  liveDemo = null;
+  guideDemo = null;
+  panelDemo = null;
   session = null;
   view = "home";
   releaseScreenAwake();
@@ -455,19 +443,12 @@ function weekChip() {
 
 function render() {
   applyChrome();
-  if (view !== "live" && liveSkeleton) {
-    liveSkeleton.dispose();
-    liveSkeleton = null;
-  }
-  if (view !== "live" && panelSkeleton) {
+  if (view !== "live") {
     stopPanelAnim();
-    panelSkeleton.dispose();
-    panelSkeleton = null;
+    liveDemo = null;
+    panelDemo = null;
   }
-  if (guideSkeleton) {
-    guideSkeleton.dispose();
-    guideSkeleton = null;
-  }
+  if (!guideOpen) guideDemo = null;
   if (view === "home") root.replaceChildren(renderHome());
   else if (view === "live") root.replaceChildren(renderLive());
   else if (view === "framing") root.replaceChildren(renderFraming());
@@ -594,7 +575,7 @@ function renderCameraSetup() {
 
 function cameraArt() {
   return el("div", { class: "cam-visual" }, [
-    el("img", { class: "cam-skel", alt: "", src: "assets/skeleton-lockout.jpg" }),
+    el("img", { class: "cam-skel", alt: "", src: "assets/demos/deadlift-2.webp" }),
     el("svg", { class: "cam-svg", viewBox: "0 0 640 280", "aria-hidden": "true" }, [
       el("defs", {}, [
         el("linearGradient", { id: "fov", x1: "0", y1: "0", x2: "1", y2: "0" }, [
@@ -1358,16 +1339,18 @@ function renderLive() {
   video.setAttribute("playsinline", "");
   video.setAttribute("webkit-playsinline", "");
   const canvas = el("canvas", { class: "cam-draw" });
-  const skeletonCanvas = el("canvas", { class: "skel-draw is-hidden" });
+  liveDemo = createDemoStage({ label: "Practice demo" });
+  liveDemo.root.classList.add("is-hidden");
   const checkRows = [0, 1, 2].map(() => el("div", { class: "check" }, [
     el("span", { class: "mark empty" }),
     el("span", { class: "check-label" }),
   ]));
-  const panelCanvas = el("canvas", { class: "panel-skel", "aria-label": "Exercise demo" });
+  panelDemo = createDemoStage({ compact: true, label: "Exercise demo" });
+  const panelCanvas = panelDemo.root;
+  panelCanvas.classList.add("panel-skel");
   liveRefs = {
     video,
     canvas,
-    skeletonCanvas,
     stage: el("div", { class: "stage is-idle" }),
     title: el("h1", { class: "live-title", text: "Warm-up" }),
     status: el("div", { class: "status-pill", "data-status": "off" }, [
@@ -1422,6 +1405,7 @@ function renderLive() {
     ]),
     pauseTitle: null,
     panelCanvas,
+    liveDemo,
     checkRows,
     upLine: el("p", { class: "up-line", text: "Next: Goblet Squat · 3×8" }),
     practice: el("div", { class: "practice-pop is-hidden" }),
@@ -1508,7 +1492,7 @@ function renderLive() {
     el("div", { class: "floor" }),
     video,
     canvas,
-    skeletonCanvas,
+    liveDemo.root,
     liveRefs.camBadge,
     liveRefs.corner,
     liveRefs.formDots,
@@ -1666,8 +1650,12 @@ function paint(poseFrame) {
     liveRefs.stance.dataset.angle = angle;
     liveRefs.stance.className = `stance-pill is-${angle}`;
   }
-  const viewOpts = demoViewOptions();
-  pose.setOptions({ view: viewOpts.view, warmupMove: viewOpts.warmupMove, warmup: viewOpts.warmup });
+  const warmupActive = !!(session.warmupOnly || session.phase === "warmup" || session.phase === "gate" || session.phase === "calibrate");
+  pose.setOptions({
+    view: coachingCameraAngle(),
+    warmup: warmupActive,
+    warmupMove: warmupActive ? currentWarmupMove(session.phase === "warmup" ? 0 : guideAnimStep).id : undefined,
+  });
 
   const inFrame = !poseFrame || poseFrame.inFrame !== false;
   const stageOn = (working || session.phase === "warmup") && inFrame && (demo || pill.id === "locked");
@@ -1877,42 +1865,16 @@ function clock(ms) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function skeletonGrip(exerciseId, warmup) {
-  if (warmup) return "open";
-  if (exerciseId === "row" || exerciseId === "march" || exerciseId === "plank") {
-    const side = session && session.block % 2 === 1 ? "R" : "L";
-    return side;
-  }
-  if (exerciseId === "deadlift" || exerciseId === "swing" || exerciseId === "squat" || exerciseId === "gorilla" || exerciseId === "halo") return "both";
-  return "open";
+function currentDemoId() {
+  if (!session || session.warmupOnly || session.phase === "warmup") return "warmup";
+  return current().id;
 }
 
-function canvasSize(canvas) {
-  const rect = canvas.getBoundingClientRect();
-  return { rect, width: Math.max(1, rect.width), height: Math.max(1, rect.height) };
-}
-
-function landmarksInBox(landmarks, box, width, height, mirror) {
-  if (!landmarks) return null;
-  return landmarks.map((landmark) => {
-    if (!landmark) return landmark;
-    const nx = mirror ? 1 - landmark.x : landmark.x;
-    return {
-      ...landmark,
-      x: (box.x + nx * box.w) / width,
-      y: (box.y + landmark.y * box.h) / height,
-    };
-  });
-}
-
-function ensureLiveSkeleton() {
-  const canvas = liveRefs.skeletonCanvas;
-  if (!canvas) return null;
-  if (!liveSkeleton || liveSkeleton.canvas !== canvas) {
-    if (liveSkeleton) liveSkeleton.dispose();
-    liveSkeleton = createSkeletonView(canvas);
-  }
-  return liveSkeleton;
+function paintDemoViews(step, { animate = true } = {}) {
+  const exerciseId = currentDemoId();
+  if (panelDemo) showDemoStep(panelDemo, exerciseId, step, { animate });
+  if (guideDemo && guideOpen) showDemoStep(guideDemo, exerciseId, step, { animate });
+  if (liveDemo && session && session.input === "demo") showDemoStep(liveDemo, exerciseId, step, { animate });
 }
 
 function poseIsMoving(poseFrame) {
@@ -1956,11 +1918,7 @@ function drawLiveOverlay(poseFrame) {
   if (!canvas) return;
   const showPoints = state.settings.showPoints !== false;
   canvas.classList.toggle("is-hidden", !showPoints);
-  if (liveRefs.skeletonCanvas) liveRefs.skeletonCanvas.classList.add("is-hidden");
-  if (liveSkeleton) {
-    liveSkeleton.dispose();
-    liveSkeleton = null;
-  }
+  if (liveDemo && liveDemo.root) liveDemo.root.classList.add("is-hidden");
   const tone = overlayTone(poseFrame);
   lastOverlay = drawPoseOverlay(canvas, {
     video: liveRefs.video,
@@ -1974,50 +1932,26 @@ function drawLiveOverlay(poseFrame) {
   });
 }
 
-function drawDemoSkeleton(poseFrame) {
-  const canvas = liveRefs.skeletonCanvas;
-  if (!canvas) return;
+function drawDemoSkeleton() {
   if (liveRefs.canvas) {
     liveRefs.canvas.classList.add("is-hidden");
     const ctx = liveRefs.canvas.getContext("2d");
     if (ctx) ctx.clearRect(0, 0, liveRefs.canvas.width, liveRefs.canvas.height);
   }
-  canvas.classList.remove("is-hidden");
-  const view3d = ensureLiveSkeleton();
-  if (!view3d) return;
-  const { width, height } = canvasSize(canvas);
-  const tone = session.tone === "bad" ? "bad" : "good";
-  const fault = session.tone === "bad" ? session.primary : null;
-  const warmupMove = session.phase === "warmup" || session.warmupOnly;
-  const exerciseId = warmupMove
-    ? (WARMUP[session.warmupIndex] && WARMUP[session.warmupIndex].id === "shoulders" ? "halo" : "deadlift")
-    : current().id;
-  const grip = skeletonGrip(exerciseId, warmupMove);
-  const plantFeet = exerciseId !== "plank";
-  if (poseFrame && poseFrame.demoJoints && poseFrame.demoJoints.length) {
-    const viewAngle = previewViewAngle();
-    view3d.render({
-      poseFrame,
-      tone,
-      fault,
-      exerciseId,
-      grip,
-      plantFeet,
-      warmup: warmupMove,
-      mode: "demo",
-      viewAngle,
-      mirror: false,
-      box: { x: 0, y: 0, w: width, h: height },
-    });
-    return;
+  if (liveRefs.video) liveRefs.video.classList.add("is-off");
+  if (liveDemo && liveDemo.root) {
+    liveDemo.root.classList.remove("is-hidden");
+    showDemoStep(liveDemo, currentDemoId(), guideAnimStep, { animate: true });
   }
-  view3d.render({ poseFrame: null, tone, fault, exerciseId, mode: "demo" });
 }
 
 function drawLiveStage(poseFrame) {
   if (!session) return;
-  if (session.input === "demo") drawDemoSkeleton(poseFrame);
-  else drawLiveOverlay(poseFrame);
+  if (session.input === "demo") drawDemoSkeleton();
+  else {
+    if (liveRefs.video) liveRefs.video.classList.remove("is-off");
+    drawLiveOverlay(poseFrame);
+  }
 }
 
 function renderSummary() {
@@ -2152,21 +2086,14 @@ function currentWarmupMove(step = guideAnimStep) {
   return warmupMoveAt(WARMUP.findIndex((item) => item.id === (move && move.warmupMove))) || warmupMoveAt(0);
 }
 
-function coachingCameraAngle(step = guideAnimStep) {
+function coachingCameraAngle() {
   if (!session) return "side";
-  if (session.warmupOnly || session.phase === "warmup" || session.phase === "gate" || session.phase === "calibrate") {
-    return currentWarmupMove(step).cameraAngle || "side";
-  }
+  if (session.warmupOnly || session.phase === "warmup") return "side";
   return cameraAngleForExercise(current());
 }
 
-function previewViewAngle(step = guideAnimStep) {
-  if (guideOpen && guideViewAngle) return guideViewAngle;
-  return coachingCameraAngle(step);
-}
-
-function currentStanceCopy(step = guideAnimStep) {
-  return cameraStanceCopy(coachingCameraAngle(step));
+function currentStanceCopy() {
+  return cameraStanceCopy(coachingCameraAngle());
 }
 
 function framingHint(spec) {
@@ -2176,18 +2103,8 @@ function framingHint(spec) {
   return "4–6 ft · head to knees";
 }
 
-function demoViewOptions(step = guideAnimStep) {
-  const warmupActive = !!(session && (session.warmupOnly || session.phase === "warmup" || session.phase === "gate" || session.phase === "calibrate"));
-  const move = warmupActive ? currentWarmupMove(session && session.phase === "warmup" ? 0 : step) : null;
-  return {
-    view: previewViewAngle(step),
-    warmup: warmupActive,
-    warmupMove: move ? move.id : undefined,
-  };
-}
-
-function stancePill(step = guideAnimStep) {
-  const angle = coachingCameraAngle(step);
+function stancePill() {
+  const angle = coachingCameraAngle();
   return el("p", {
     class: `stance-pill is-${angle}`,
     "data-angle": angle,
@@ -2222,39 +2139,23 @@ function currentTutorial() {
 }
 
 function guidePlayback(t) {
-  const cycle = GUIDE_STEP_MS + GUIDE_HOLD_MS;
-  const total = cycle * 3;
+  const hold = GUIDE_HOLD_MS;
+  const total = hold * 3;
   const local = ((t % total) + total) % total;
-  const step = Math.min(2, Math.floor(local / cycle));
-  const within = local - step * cycle;
-  const holding = within >= GUIDE_STEP_MS;
-  const phase = holding ? 1 : within / GUIDE_STEP_MS;
-  return { step, phase, holding };
-}
-
-function guideDemoU(step, phase, holding, warmup) {
-  if (warmup) {
-    const peak = [0.55, 0.25, 0.5][step] ?? 0.5;
-    return holding ? peak : phase;
-  }
-  const start = step / 3;
-  const end = (step + 1) / 3;
-  return holding ? end : start + phase * (end - start);
+  const step = Math.min(2, Math.floor(local / hold));
+  return { step, phase: 1, holding: true };
 }
 
 function guideStepLabel(spec, step) {
-  const title = (spec.titles && spec.titles[step]) || `Step ${step + 1}`;
+  const title = (spec.titles && spec.titles[step]) || demoStepTitle(currentDemoId(), step) || `Step ${step + 1}`;
   return `Step ${step + 1} of 3 · ${title}`;
 }
 
 function syncGuideChrome(step) {
   const spec = currentTutorial();
-  const stanceAngle = coachingCameraAngle(step);
-  const viewAngle = previewViewAngle(step);
+  const stanceAngle = coachingCameraAngle();
   if (guideRefs.step) guideRefs.step.textContent = guideStepLabel(spec, step);
   if (guideRefs.steps) guideRefs.steps.forEach((item, index) => item.classList.toggle("is-on", index === step));
-  if (guideRefs.sideBtn) guideRefs.sideBtn.classList.toggle("is-on", viewAngle === "side");
-  if (guideRefs.frontBtn) guideRefs.frontBtn.classList.toggle("is-on", viewAngle === "front");
   if (guideRefs.stance) {
     guideRefs.stance.textContent = cameraStanceCopy(stanceAngle);
     guideRefs.stance.dataset.angle = stanceAngle;
@@ -2263,30 +2164,9 @@ function syncGuideChrome(step) {
   if (guideRefs.framing) guideRefs.framing.textContent = framingHint(spec);
 }
 
-function paintGuideFigure(poseFrame) {
-  if (!guideRefs.canvas || !poseFrame || !poseFrame.demoJoints) return;
-  if (!guideSkeleton || guideSkeleton.canvas !== guideRefs.canvas) {
-    if (guideSkeleton) guideSkeleton.dispose();
-    guideSkeleton = createSkeletonView(guideRefs.canvas);
-  }
-  const { width, height } = canvasSize(guideRefs.canvas);
-  const viewAngle = previewViewAngle();
-  const spec = currentTutorial();
-  const guideWarmup = !session || session.warmupOnly || session.phase === "warmup";
-  const guideExercise = poseFrame.exerciseId || spec.exerciseId;
-  guideSkeleton.render({
-    poseFrame,
-    tone: "good",
-    fault: null,
-    exerciseId: guideExercise,
-    grip: skeletonGrip(guideExercise, guideWarmup),
-    plantFeet: guideExercise !== "plank",
-    warmup: guideWarmup,
-    mode: "guide",
-    viewAngle,
-    mirror: false,
-    box: { x: 0, y: 0, w: width, h: height },
-  });
+function paintGuideFigure() {
+  if (!guideDemo) return;
+  showDemoStep(guideDemo, currentDemoId(), guideAnimStep, { animate: true });
 }
 
 function stopGuideAnim() {
@@ -2299,61 +2179,25 @@ function stopPanelAnim() {
   panelRaf = 0;
 }
 
-function paintPanelFigure(poseFrame) {
-  if (!liveRefs.panelCanvas || !poseFrame || !poseFrame.demoJoints) return;
-  if (!panelSkeleton || panelSkeleton.canvas !== liveRefs.panelCanvas) {
-    if (panelSkeleton) panelSkeleton.dispose();
-    panelSkeleton = createSkeletonView(liveRefs.panelCanvas);
-  }
-  const { width, height } = canvasSize(liveRefs.panelCanvas);
-  const viewAngle = previewViewAngle();
-  const spec = currentTutorial();
-  const panelWarmup = !session || session.warmupOnly || session.phase === "warmup" || session.phase === "gate" || session.phase === "calibrate";
-  const panelExercise = poseFrame.exerciseId || spec.exerciseId;
-  panelSkeleton.render({
-    poseFrame,
-    tone: "good",
-    fault: null,
-    exerciseId: panelExercise,
-    grip: skeletonGrip(panelExercise, panelWarmup),
-    plantFeet: panelExercise !== "plank",
-    warmup: panelWarmup,
-    mode: "guide",
-    viewAngle,
-    mirror: false,
-    box: { x: 0, y: 0, w: width, h: height },
-  });
+function paintPanelFigure() {
+  if (!panelDemo) return;
+  showDemoStep(panelDemo, currentDemoId(), guideAnimStep, { animate: true });
 }
 
 function startPanelAnim() {
-  if (panelRaf || view !== "live" || !liveRefs.panelCanvas) return;
+  if (panelRaf || view !== "live" || !panelDemo) return;
   const tick = (now) => {
-    if (view !== "live" || !session || !liveRefs.panelCanvas) {
+    if (view !== "live" || !session || !panelDemo) {
       panelRaf = 0;
       return;
     }
-    const spec = currentTutorial();
     const play = guidePlayback(now);
     const step = play.step;
-    guideAnimStep = step;
-    const move = spec.moves && spec.moves[step];
-    const warmupMove = !session.warmupOnly ? false : true;
-    const viewOpts = demoViewOptions(step);
-    const poseFrame = demoPose(now, {
-      pattern: move ? move.pattern : spec.pattern,
-      exerciseId: move ? move.exerciseId : spec.exerciseId,
-      form: "good",
-      calm: true,
-      warmup: warmupMove || session.phase === "warmup",
-      view: viewOpts.view,
-      warmupMove: move && move.warmupMove ? move.warmupMove : viewOpts.warmupMove,
-      demoU: guideDemoU(step, play.phase, play.holding, !!(move || warmupMove || session.phase === "warmup")),
-    });
-    poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
-    paintPanelFigure(poseFrame);
+    if (!guideOpen) guideAnimStep = step;
+    paintDemoViews(guideOpen ? guideAnimStep : step, { animate: true });
     if (liveRefs.stance) {
-      const stanceAngle = coachingCameraAngle(step);
-      liveRefs.stance.textContent = currentStanceCopy(step);
+      const stanceAngle = coachingCameraAngle();
+      liveRefs.stance.textContent = currentStanceCopy();
       liveRefs.stance.dataset.angle = stanceAngle;
       liveRefs.stance.className = `stance-pill is-${stanceAngle}`;
     }
@@ -2368,74 +2212,38 @@ function startGuideAnim() {
   const tick = (now) => {
     if (!guideOpen || !guideRefs.step) return;
     const t = now - started;
-    const spec = currentTutorial();
     const play = guidePlayback(t);
     const step = play.step;
     guideAnimStep = step;
-    const move = spec.moves && spec.moves[step];
-    const warmupMove = !session || session.warmupOnly || session.phase === "warmup";
-    const viewOpts = demoViewOptions(step);
-    const poseFrame = demoPose(t, {
-      pattern: move ? move.pattern : spec.pattern,
-      exerciseId: move ? move.exerciseId : spec.exerciseId,
-      form: "good",
-      calm: true,
-      warmup: warmupMove,
-      view: viewOpts.view,
-      warmupMove: move && move.warmupMove ? move.warmupMove : viewOpts.warmupMove,
-      demoU: guideDemoU(step, play.phase, play.holding, warmupMove),
-    });
-    poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
-    paintGuideFigure(poseFrame);
+    paintDemoViews(step, { animate: true });
     syncGuideChrome(step);
     guideRaf = requestAnimationFrame(tick);
   };
   guideRaf = requestAnimationFrame(tick);
 }
 
-function setGuideViewAngle(angle) {
-  guideViewAngle = angle === "front" ? "front" : "side";
-  if (guideRefs.sideBtn) guideRefs.sideBtn.classList.toggle("is-on", guideViewAngle === "side");
-  if (guideRefs.frontBtn) guideRefs.frontBtn.classList.toggle("is-on", guideViewAngle === "front");
-  if (guideOpen) startGuideAnim();
-}
-
 function renderGuide() {
   const spec = currentTutorial();
-  const angle = previewViewAngle();
   const steps = spec.steps.map((text, index) => el("li", {}, [
     el("b", { text: String(index + 1) }),
     el("span", { text }),
   ]));
-  const canvas = el("canvas", { class: "guide-canvas" });
+  guideDemo = createDemoStage({ label: "How to do it demo" });
   const stance = stancePill();
   const framing = el("span", { class: "guide-framing", text: framingHint(spec) });
-  const sideBtn = el("button", {
-    class: `view-pill${angle === "side" ? " is-on" : ""}`,
-    type: "button",
-    onClick: () => { audio.unlock(); setGuideViewAngle("side"); },
-  }, "Side view");
-  const frontBtn = el("button", {
-    class: `view-pill${angle === "front" ? " is-on" : ""}`,
-    type: "button",
-    onClick: () => { audio.unlock(); setGuideViewAngle("front"); },
-  }, "Front view");
   const stepsList = el("ol", { class: "guide-steps" }, steps);
   guideRefs = {
-    canvas,
+    demo: guideDemo,
     step: el("div", { class: "guide-step", text: guideStepLabel(spec, 0) }),
     steps,
     stepsList,
     stance,
     framing,
-    sideBtn,
-    frontBtn,
   };
   const sheet = el("div", { class: "card guide-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Full Guide" }, [
     el("div", { class: "guide-demo" }, [
-      canvas,
+      guideDemo.root,
       guideRefs.step,
-      el("div", { class: "view-toggle", role: "group", "aria-label": "Demo view" }, [sideBtn, frontBtn]),
     ]),
     el("div", { class: "guide-copy" }, [
       el("div", { class: "guide-copy-head" }, [
@@ -2455,14 +2263,13 @@ function renderGuide() {
     class: "guide-modal",
     onClick: (event) => { if (event.target === scrim) closeGuide(); },
   }, [sheet]);
-  queueMicrotask(() => startGuideAnim());
+  startGuideAnim();
   return scrim;
 }
 
 function openGuide(options = {}) {
   if (!session || view !== "live") return;
   guideOpen = true;
-  guideViewAngle = null;
   guideAnimStep = 0;
   session.guideOpen = true;
   session.guideContinue = !!options.startAfter;
@@ -2483,10 +2290,7 @@ function closeGuide() {
     session.guideContinue = false;
   }
   stopGuideAnim();
-  if (guideSkeleton) {
-    guideSkeleton.dispose();
-    guideSkeleton = null;
-  }
+  guideDemo = null;
   const existing = root.querySelector(".guide-modal");
   if (existing) existing.remove();
   guideRefs = {};
@@ -3005,26 +2809,13 @@ window.__kb = {
   skipWarmup() {
     if (session) beginReady();
   },
-  pinGuide(t = 2700) {
+  pinGuide(t = 0) {
     if (!guideOpen) openGuide();
     stopGuideAnim();
-    const spec = currentTutorial();
     const play = guidePlayback(t);
     const step = play.step;
-    const move = spec.moves && spec.moves[step];
-    const warmupMove = !session || session.warmupOnly || session.phase === "warmup";
-    const poseFrame = demoPose(t, {
-      pattern: move ? move.pattern : spec.pattern,
-      exerciseId: move ? move.exerciseId : spec.exerciseId,
-      form: "good",
-      calm: true,
-      warmup: warmupMove,
-      view: previewViewAngle(step),
-      warmupMove: move && move.warmupMove,
-      demoU: guideDemoU(step, play.phase, play.holding, warmupMove),
-    });
-    poseFrame.exerciseId = move ? move.exerciseId : spec.exerciseId;
-    for (let i = 0; i < 10; i += 1) paintGuideFigure(poseFrame);
+    guideAnimStep = step;
+    paintDemoViews(step, { animate: false });
     syncGuideChrome(step);
   },
   skipCalibration() {
@@ -3102,8 +2893,8 @@ window.__kb = {
       wake: document.body.dataset.wake || "off",
       layout: document.body.dataset.layout || "",
       stage: (document.querySelector(".stage") || {}).className || "",
-      skeletonReady: !!(liveSkeleton && liveSkeleton.ready),
-      guideSkeletonReady: !!(guideSkeleton && guideSkeleton.ready),
+      skeletonReady: !!(visibleDemoImage(liveDemo) && visibleDemoImage(liveDemo).naturalWidth === 640),
+      guideSkeletonReady: !!(visibleDemoImage(guideDemo) && visibleDemoImage(guideDemo).naturalWidth === 640),
       liveVideo: !!(liveRefs.video && !liveRefs.video.classList.contains("is-hidden") && poseStatus.streamActive),
       videoOpacity: liveRefs.video ? getComputedStyle(liveRefs.video).opacity : "",
       overlayPoints: lastOverlay && lastOverlay.points ? lastOverlay.points.length : 0,
@@ -3116,7 +2907,7 @@ window.__kb = {
       voiceCommands: voiceCommandsEnabled(),
       micDefaultOffMigrated: state.settings.micDefaultOffMigrated === true,
       panelSkeleton: !!(liveRefs.panelCanvas && !liveRefs.panelCanvas.classList.contains("is-hidden")),
-      panelSkeletonReady: !!(panelSkeleton && panelSkeleton.ready),
+      panelSkeletonReady: !!(visibleDemoImage(panelDemo) && visibleDemoImage(panelDemo).naturalWidth === 640),
       howtoSteps: document.querySelectorAll(".howto-step").length,
       exitText: (document.querySelector(".exit-btn") || {}).textContent || "",
       guideOpen: !!guideOpen,
@@ -3170,6 +2961,7 @@ async function boot() {
   mountRotateOverlay();
   lockLandscape();
   applyChrome();
+  preloadDemoFrames();
   await Promise.all([audio.load(), loadMotion()]);
   renderAndBars();
   syncRotateOverlay();

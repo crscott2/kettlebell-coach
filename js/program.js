@@ -31,7 +31,7 @@ export const EXERCISES = {
     },
     tutorial: {
       camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
-      titles: ["Set & Hinge", "Drive & Lockout", "Stand & Reset"],
+      titles: ["Setup & Hinge", "Drive & Lockout", "Hinge Back Down"],
       steps: [
         "Setup: Bell between your feet. Soft knees, then push your hips back until you can grab the handle with a flat back.",
         "Move: Push the floor away and stand up. Keep the bell close to your legs the whole way.",
@@ -74,7 +74,7 @@ export const EXERCISES = {
     },
     tutorial: {
       camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
-      titles: ["Set Stance", "Sit Down", "Drive Tall"],
+      titles: ["Chest Rack", "Deep Squat", "Stand Tall"],
       steps: [
         "Setup: Hold the bell at your chest. Feet about shoulder-width, toes slightly out.",
         "Move: Sit down between your heels. Knees track over your toes and your chest stays tall.",
@@ -117,7 +117,7 @@ export const EXERCISES = {
     },
     tutorial: {
       camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
-      titles: ["Hinge & Hang", "Pull to Hip", "Lower Long"],
+      titles: ["Hinge & Hang", "Pull to Hip", "Lower Slow"],
       steps: [
         "Setup: Hinge with a flat back. Rest your free hand on a bench or thigh. Let the bell hang long.",
         "Move: Pull the bell to your hip. Keep that arm close to your side.",
@@ -156,7 +156,7 @@ export const EXERCISES = {
     },
     tutorial: {
       camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
-      titles: ["Hike the Bell", "Snap & Float", "Stand Tall"],
+      titles: ["Hike Back", "Hip Snap & Float", "Catch & Hinge"],
       steps: [
         "Setup: Hike the bell back between your legs like a football snap. Soft knees, flat back, chest proud.",
         "Move: Snap your hips forward hard. Let the bell float up to about chest height — your arms are just ropes.",
@@ -199,7 +199,7 @@ export const EXERCISES = {
     },
     tutorial: {
       camera: "Face camera head-on. 4–6 ft away, head to knees in frame.",
-      titles: ["Suitcase Stand", "March Tall", "Stay Level"],
+      titles: ["Tall Brace", "Drive Knee", "Switch Sides"],
       steps: [
         "Setup: Hold the bell at your side like a suitcase. Stand tall with ribs down.",
         "Move: March in place with short steps. Keep both shoulders level.",
@@ -242,7 +242,7 @@ export const EXERCISES = {
     },
     tutorial: {
       camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
-      titles: ["Hinge Over Bells", "Row to Hip", "Switch Sides"],
+      titles: ["Wide Hinge", "Row to Ribcage", "Set & Switch"],
       steps: [
         "Setup: Two bells on the floor. Push your hips back, keep a flat back, and let both arms hang.",
         "Move: Row one bell to your hip while the other bell stays on the floor.",
@@ -285,7 +285,7 @@ export const EXERCISES = {
     },
     tutorial: {
       camera: "Face camera head-on. 4–6 ft away, head to knees in frame.",
-      titles: ["Tall Setup", "Circle the Bell", "Finish Tall"],
+      titles: ["Chest Rack", "Orbit Head", "Return to Chest"],
       steps: [
         "Setup: Hold the bell upside down at your chest. Stand tall with ribs down.",
         "Move: Circle the bell slowly around your head, keeping it close to your skull.",
@@ -328,7 +328,7 @@ export const EXERCISES = {
     },
     tutorial: {
       camera: "Stand sideways to camera. Fit the whole plank in frame.",
-      titles: ["Long Plank", "Pull Through", "Quiet Hips"],
+      titles: ["High Plank", "Pull Across", "Brace Flat"],
       steps: [
         "Setup: High plank, hands under shoulders, body in one long line from head to heels.",
         "Move: Reach under and pull the bell through to the other side.",
@@ -528,7 +528,7 @@ export function nextAdjustment(modifiers, choice) {
 }
 
 export function figureSrc(kind) {
-  return kind === "lock" ? "assets/skeleton-lockout.jpg" : "assets/skeleton-swing.jpg";
+  return kind === "lock" ? "assets/demos/deadlift-2.webp" : "assets/demos/swing-2.webp";
 }
 
 export function warmupMoveAt(index) {
