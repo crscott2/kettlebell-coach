@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.6.2";
-export const CACHE_NAME = "kb-coach-v26";
+export const VERSION = "1.7.0";
+export const CACHE_NAME = "kb-coach-v27";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -109,6 +109,7 @@ export function freshState(now = new Date()) {
       voiceCommands: false,
       micDefaultOffMigrated: true,
       autoSync: true,
+      menuExerciseLaunch: false,
     },
     modifiers: { repDelta: 0, timeDelta: 0, restDelta: 0 },
     logs: [],
@@ -143,6 +144,7 @@ export function normalizeState(raw) {
   settings.mirrorLiveVideo = settings.mirrorLiveVideo !== false;
   // Existing installs never stored this flag. Keep auto-sync on unless the user turns it off.
   settings.autoSync = settings.autoSync !== false;
+  settings.menuExerciseLaunch = settings.menuExerciseLaunch === true;
   // Saved installs from v1.3.6–v1.3.9 never stored this flag. Force mic commands
   // off once, then honor an explicit opt-in on later loads.
   if (rawSettings.micDefaultOffMigrated === true) {
@@ -456,8 +458,13 @@ export function assessForm(pose, pattern, ctx = {}) {
   const spineCut = baseline && Number.isFinite(baseline.spineAngle)
     ? Math.min(tuned.spineFailBelow ?? (midlineSpine ? 140 : 150), baseline.spineAngle - 16)
     : (tuned.spineFailBelow ?? (midlineSpine ? 140 : 150));
+  const headDropped = Number.isFinite(pose.headAlign)
+    && pose.headAlign < (tuned.headAlignFailBelow ?? 132)
+    && (pose.torsoFromHorizontal || 0) >= 62
+    && Number.isFinite(pose.neckOffset)
+    && pose.neckOffset > 0.42;
   const checks = {
-    spine: spineValue < spineCut ? "fail" : "pass",
+    spine: spineValue < spineCut || headDropped ? "fail" : "pass",
     depth: "pending",
     lockout: "pending",
     knees: "pass",
@@ -497,11 +504,18 @@ export function assessForm(pose, pattern, ctx = {}) {
   const kneeFloor = tuned.kneeAngleMinAllowed ?? (pattern === "hinge" ? 118 : 124);
   const kneeForwardCut = tuned.kneeForwardFailAbove ?? 0.48;
   const kneeCaveCut = 0.095;
-  const kneeCave = Number(pose.kneeCave) || 0;
+  const ankleCave = Number(pose.kneeCave) || 0;
+  const heelCave = Number.isFinite(pose.footCave) ? pose.footCave : ankleCave;
+  // Planted heels/toes confirm stance. Small ankle jitter alone must not invent a cave.
+  const kneeCave = pose.footPlanted ? Math.min(ankleCave, heelCave) : ankleCave;
   const kneeBad =
     (pattern === "squat" && (pose.kneeForward > kneeForwardCut || kneeCave > kneeCaveCut)) ||
     ((pattern === "swing" || pattern === "hinge") && (kneeCave > kneeCaveCut || pose.kneeAngle < kneeFloor));
   if (kneeBad) checks.knees = "fail";
+
+  if (pattern === "row" && checks.depth === "pass" && Number.isFinite(pose.wristHeight) && pose.wristHeight > 0.62 && Number.isFinite(pose.wristAlign) && pose.wristAlign > 0.05) {
+    checks.depth = "fail";
+  }
 
   if (pattern === "march" || pattern === "halo" || pattern === "plank" || pattern === "row") {
     checks.knees = "pass";
@@ -1181,8 +1195,48 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
   const face = nose.x >= (lShoulder.x + rShoulder.x) / 2 ? 1 : -1;
   const shin = Math.hypot(knee.x - ankle.x, knee.y - ankle.y) || 1;
   const workingAnkleReady = side === "left" ? leftAnkleReady : rightAnkleReady;
-  const kneeForward = workingAnkleReady ? ((knee.x - ankle.x) * face) / shin : 0.05;
+  const lHeel = g(29);
+  const rHeel = g(30);
+  const lToe = g(31);
+  const rToe = g(32);
+  const heelReady = (point) => !!(point && !point.synthesized && vis(point) >= 0.5);
+  const leftFoot = heelReady(lHeel) ? lHeel : lAnkle;
+  const rightFoot = heelReady(rHeel) ? rHeel : rAnkle;
+  const leftFootReady = leftAnkleReady && (heelReady(lHeel) || vis(lToe) >= 0.45);
+  const rightFootReady = rightAnkleReady && (heelReady(rHeel) || vis(rToe) >= 0.45);
+  const leftFootGap = leftFootReady ? Math.abs(leftFoot.x - centerX) - Math.abs(lKnee.x - centerX) : 0;
+  const rightFootGap = rightFootReady ? Math.abs(rightFoot.x - centerX) - Math.abs(rKnee.x - centerX) : 0;
+  const footCave = cameraAngle === "side"
+    ? (side === "left" ? leftFootGap : rightFootGap)
+    : Math.max(leftFootGap, rightFootGap);
+  const workingFoot = side === "left" ? leftFoot : rightFoot;
+  const workingToe = side === "left" ? lToe : rToe;
+  const workingHeel = side === "left" ? lHeel : rHeel;
+  const footLen = Math.hypot((workingToe.x || workingFoot.x) - workingFoot.x, (workingToe.y || workingFoot.y) - workingFoot.y) || shin;
+  const kneeForward = workingAnkleReady ? ((knee.x - workingFoot.x) * face) / shin : 0.05;
+  const heelToeReady = heelReady(workingHeel) && vis(workingToe) >= 0.45 && !workingToe.synthesized;
+  const footPlant = heelToeReady
+    ? clamp(1 - Math.abs(workingToe.y - workingHeel.y) / Math.max(0.035, footLen), 0, 1)
+    : 0.5;
+  const footPlanted = !!(heelToeReady && footPlant >= 0.42 && workingAnkleReady);
   const shoulderLevel = Math.abs(lShoulder.y - rShoulder.y);
+  const shoulderMid = midPoint(lShoulder, rShoulder);
+  const hipMid = midPoint(lHip, rHip);
+  const earMid = midPoint(g(7), g(8));
+  const headPoint = vis(nose) > 0.35 ? nose : earMid;
+  const neckLen = Math.hypot(headPoint.x - shoulderMid.x, headPoint.y - shoulderMid.y) || 0.12;
+  const neckOffset = cameraAngle === "front"
+    ? Math.abs(headPoint.x - shoulderMid.x) / neckLen
+    : Math.abs(headPoint.x - shoulder.x) / neckLen;
+  const headAlign = jointAngle(headPoint, shoulderMid, hipMid);
+  const index = side === "left" ? g(19) : g(20);
+  const thumb = side === "left" ? g(21) : g(22);
+  const handSpan = vis(index) >= 0.4 && vis(thumb) >= 0.4
+    ? Math.hypot(index.x - thumb.x, index.y - thumb.y)
+    : Math.hypot(wrist.x - elbow.x, wrist.y - elbow.y) * 0.28;
+  const wristAlign = vis(index) >= 0.4
+    ? Math.abs((index.x - wrist.x) * (elbow.y - wrist.y) - (index.y - wrist.y) * (elbow.x - wrist.x))
+    : 0;
   const wristHeight = clamp((hip.y - wrist.y) / (Math.abs(shoulder.y - hip.y) || 0.2), 0, 1.4);
   const otherWrist = side === "left" ? g(16) : g(15);
   const otherShoulder = side === "left" ? rShoulder : lShoulder;
@@ -1241,6 +1295,13 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
     cameraAngle,
     workingSide: side,
     jointVis,
+    headAlign: Number.isFinite(headAlign) ? headAlign : 170,
+    neckOffset,
+    footCave,
+    footPlant,
+    footPlanted,
+    handSpan,
+    wristAlign,
   };
 }
 
@@ -1328,8 +1389,16 @@ export function calibrationPillSpec(angle) {
 
 export function calibrationStanceLine(angle) {
   return angle === "front"
-    ? "Face camera head-on — Full torso & knees in frame"
-    : "Stand sideways — Head to knees in frame";
+    ? "FRONT — Face the camera. Stand facing the camera, head-on, with your full torso and knees in frame."
+    : "SIDE — Stand sideways to the camera. Turn so the camera sees your profile, with head to knees in frame.";
+}
+
+export function calibrationWaitCopy() {
+  return "Raise a hand to begin";
+}
+
+export function calibrationAngleTitle(angle) {
+  return angle === "front" ? "Front / facing the camera" : "Side / sideways to the camera";
 }
 
 export function calibrationMovePrompt(angle) {
@@ -1579,6 +1648,9 @@ export function updateCalibration(calib, pose, now) {
   const state = calib && calib.angle ? calib : createCalibration(poseAngle);
   if (state.step === "ready") {
     return { ...state, progress: 1, justLocked: [], successCopy: state.successCopy || calibrationSuccessCopy(state.angle) };
+  }
+  if (state.step === "stance") {
+    return { ...state, progress: 0, justLocked: [], successCopy: "" };
   }
   if (state.angle !== poseAngle) {
     return updateCalibration(createCalibration(poseAngle), pose, now);

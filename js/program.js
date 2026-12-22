@@ -363,9 +363,9 @@ export const WARMUP = [
     id: "hinges",
     name: "Hip Hinges",
     cue: "Push hips straight back, soft knees, stand tall",
-    seconds: 40,
+    seconds: 30,
     image: "hinge",
-    block: "1/3 · Hip Hinges",
+    block: "1/4 · Hip Hinges",
     cameraAngle: "side",
     pattern: "hinge",
     exerciseId: "deadlift",
@@ -374,9 +374,9 @@ export const WARMUP = [
     id: "shoulders",
     name: "Arm Circles",
     cue: "Big slow shoulder circles forward, then back",
-    seconds: 40,
+    seconds: 30,
     image: "lock",
-    block: "2/3 · Arm Circles",
+    block: "2/4 · Arm Circles",
     cameraAngle: "front",
     pattern: "halo",
     exerciseId: "halo",
@@ -385,12 +385,23 @@ export const WARMUP = [
     id: "sweeps",
     name: "Hamstring Sweeps",
     cue: "Long flat back, sweep hands down your legs and stand tall",
-    seconds: 40,
+    seconds: 30,
     image: "hinge",
-    block: "3/3 · Hamstring Sweeps",
+    block: "3/4 · Hamstring Sweeps",
     cameraAngle: "front",
     pattern: "hinge",
     exerciseId: "deadlift",
+  },
+  {
+    id: "pry",
+    name: "Deep Squat Pry",
+    cue: "Sit deep, chest tall, gently pry the knees out. Heels stay down.",
+    seconds: 30,
+    image: "lock",
+    block: "4/4 · Deep Squat Pry",
+    cameraAngle: "front",
+    pattern: "squat",
+    exerciseId: "squat",
   },
 ];
 
@@ -491,6 +502,17 @@ export function dayPlan(dayId, modifiers) {
     name: day.name,
     express: false,
     exercises: day.ids.map((id) => resolveExercise(EXERCISES[id], modifiers)),
+  };
+}
+
+export function singleExercisePlan(exerciseId, modifiers) {
+  const base = EXERCISES[exerciseId] || EXERCISES.deadlift;
+  return {
+    id: `single-${base.id}`,
+    name: base.name,
+    express: false,
+    single: true,
+    exercises: [resolveExercise(base, modifiers)],
   };
 }
 

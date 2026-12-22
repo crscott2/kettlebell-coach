@@ -33,6 +33,8 @@ import {
   rememberAngleCalibration,
   calibrationPillSpec,
   calibrationStanceLine,
+  calibrationWaitCopy,
+  calibrationAngleTitle,
   calibrationMovePrompt,
   calibrationSuccessCopy,
   completeLowerBody,
@@ -52,7 +54,7 @@ import {
   VERSION,
   CACHE_NAME,
 } from "../js/engine.js";
-import { dayPlan, expressPlan, formatDose, EXERCISES, WARMUP_TUTORIAL } from "../js/program.js";
+import { dayPlan, expressPlan, formatDose, EXERCISES, WARMUP, WARMUP_TUTORIAL, singleExercisePlan } from "../js/program.js";
 import { buildManifest, validateCatalog } from "./ara-catalog.mjs";
 import { clipFitsExercise, faultClipFilter, faultClipIds, tempoClipFilter, tempoClipIds, tempoFallbackText, clipsAvoidingRecent, createRecentClipRing, clipMentionsFeet, FAULT_COOLDOWN_MS, TEMPO_COOLDOWN_MS } from "../js/audio.js";
 import { demoSequence } from "../js/demo-stage.js";
@@ -497,13 +499,13 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.6.2" && CACHE_NAME === "kb-coach-v26" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v25"') && !sw.includes('"kb-coach-v24"') && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
+check("version", VERSION === "1.7.0" && CACHE_NAME === "kb-coach-v27" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v26"') && !sw.includes('"kb-coach-v25"') && !sw.includes('"kb-coach-v24"') && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
 const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
 check("standalone landscape", manifestJson.display === "standalone" && manifestJson.orientation === "landscape" && String(manifestJson.background_color).toLowerCase() === "#1a1c1e" && String(manifestJson.theme_color).toLowerCase() === "#1a1c1e");
-check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.6.2") && html.includes("assets/favicon-32.png?v=1.6.2") && html.includes("assets/favicon-64.png?v=1.6.2") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
+check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.7.0") && html.includes("assets/favicon-32.png?v=1.7.0") && html.includes("assets/favicon-64.png?v=1.7.0") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
 check("sync now ui", mainJs.includes("Sync Now") && mainJs.includes("syncWorkouts") && mainJs.includes("No local workouts to sync yet.") && mainJs.includes("Already up to date.") && mainJs.includes("Saved on this device. Sync failed:"));
 const autoSyncFresh = freshState();
 const autoSyncLegacy = normalizeState({ version: 1, settings: { audioMode: "full" } });
@@ -514,7 +516,7 @@ check("ios headers", html.includes('apple-mobile-web-app-capable" content="yes"'
 check("tv bleed", css.includes("#090B0F") && css.includes("100dvh") && css.includes("100vw") && css.includes("safe-area-inset-top") && css.includes("overflow: hidden"));
 check("overlay hud", css.includes(".stage.has-overlay") && css.includes("white-space: nowrap") && css.includes("backdrop-filter: blur(14px)") && css.includes(".cue-banner {\n  display: none;"));
 check("tutorials", ["deadlift", "squat", "row", "swing", "march", "gorilla", "halo", "plank"].every((id) => EXERCISES[id].tutorial && EXERCISES[id].tutorial.steps.length === 4 && EXERCISES[id].tutorial.titles && EXERCISES[id].tutorial.titles.length === 4 && EXERCISES[id].tutorial.watch && EXERCISES[id].howto && EXERCISES[id].howto.length === 4) && EXERCISES.deadlift.tutorial.titles.join("|") === "Setup & Hinge|Brace & Mid-Pull|Drive & Lockout|Hinge Back Down" && EXERCISES.squat.tutorial.titles.join("|") === "Chest Rack|Hips Back Halfway|Deep Squat|Stand Tall" && EXERCISES.march.tutorial.titles.join("|") === "Hold the Suitcase|Lift Left Knee|Set It Down Soft|Lift Right Knee" && WARMUP_TUTORIAL.steps.length === 4 && WARMUP_TUTORIAL.titles.join("|") === "Hip Hinges|Arm Circles|Hamstring Sweeps|Deep Squat Pry" && mainJs.includes("How to do it") && mainJs.includes("Full Guide") && mainJs.includes("Got it") && mainJs.includes("GUIDE_HOLD_MS") && mainJs.includes("SIDE_GUIDE_HOLD_MS") && mainJs.includes("maybeAutoOpenGuide") && mainJs.includes("Step ${step + 1} of ${DEMO_STEP_COUNT}") && mainJs.includes("guide-title-row") && css.includes(".guide-title-row") && css.includes(".guide-step") && css.includes(".guide-progress") && css.includes(".demo-arrows") && !mainJs.includes("view-toggle") && !mainJs.includes("Front view") && !mainJs.includes("guide-camera"));
-check("warmup separate", mainJs.includes("Warm-Up") && mainJs.includes("start(\"warmup\"") && mainJs.includes("presentHowTo") && mainJs.includes("warmupOnly") && mainJs.includes("if (session.warmupOnly) beginWarmup()") && mainJs.includes('return "warmup"') && WARMUP_TUTORIAL.titles.join("|") === "Hip Hinges|Arm Circles|Hamstring Sweeps|Deep Squat Pry");
+check("warmup separate", mainJs.includes("Warm-Up") && mainJs.includes("start(\"warmup\"") && mainJs.includes("presentHowTo") && mainJs.includes("warmupOnly") && mainJs.includes("if (session.warmupOnly) beginWarmup()") && mainJs.includes('return "warmup"') && WARMUP_TUTORIAL.titles.join("|") === "Hip Hinges|Arm Circles|Hamstring Sweeps|Deep Squat Pry" && WARMUP.map((move) => move.name).join("|") === "Hip Hinges|Arm Circles|Hamstring Sweeps|Deep Squat Pry" && mainJs.includes("${WARMUP[session.warmupIndex].name} · ${session.warmupIndex + 1}/${WARMUP.length}") && mainJs.includes("beginWarmupMove") && mainJs.includes("warmupGate"));
 check("wake lock", mainJs.includes("navigator.wakeLock") && mainJs.includes("keep-awake.mp4") && mainJs.includes("Full-Screen TV"));
 check("sw assets", [...sw.matchAll(/"\.\/[^"]+"/g)].every((match) => {
   const rel = match[0].slice(3, -1);
@@ -529,7 +531,7 @@ check("mirror live video default", freshState().settings.mirrorLiveVideo === tru
 check("close framing copy", mainJs.includes("4–6 ft") && mainJs.includes("head to knees") && !mainJs.includes("Head, hips, and ankles all need to be visible."));
 check("no silent demo", !mainJs.includes('session.input = "demo";\n    showToast') && mainJs.includes("Try Demo Mode") && mainJs.includes("Enable Camera to Track Your Form") && mainJs.includes("Retry Tracker") && mainJs.includes("cancelTrackerLoad"));
 check("honest status", mainJs.includes("Camera live · Step into view") && mainJs.includes("Body locked") && mainJs.includes("Loading tracker…") && mainJs.includes("Demo mode") && mainJs.includes("Body locked — raise a hand to start"));
-check("hands free", mainJs.includes("Raise a hand to continue") && mainJs.includes("Skip calibration") && mainJs.includes("Start now") && mainJs.includes("calibrationSuccessCopy"));
+check("hands free", mainJs.includes("Raise a hand to continue") && mainJs.includes("Raise hand to continue") && mainJs.includes("calibrationWaitCopy") && mainJs.includes("calibrationSuccessCopy") && !mainJs.includes("Skip calibration") && !mainJs.includes("Start now") && css.includes(".rest-clock") && css.includes(".veil.is-rest"));
 check("live do now", mainJs.includes("DO NOW") && css.includes(".do-now") && css.includes(".hand-ring") && css.includes("#10b981"));
 check("warmup blocks", EXERCISES.swing.doNow.includes("Hike bell") && EXERCISES.squat.doNow.includes("Hold bell at chest"));
 check("expand stage", css.includes(".panel-skel") && mainJs.includes("panel-skel") && mainJs.includes("form-dots") && mainJs.includes("startPanelAnim"));
@@ -543,10 +545,10 @@ check("world landmarks", poseJs.includes("worldLandmarks") && mainJs.includes("c
 check("planted feet and grip", skeletonJs.includes("flattenPlantedFeet") && skeletonJs.includes("poseHands") && skeletonJs.includes("anchorFeetToFloor") && skeletonJs.includes("thumb_01_"));
 const demoAnatomyJs = fs.readFileSync(path.join(root, "js/demo-anatomy.js"), "utf8");
 check("front view faces camera", skeletonJs.includes("placeDemoCamera") && skeletonJs.includes("camera.position.set(12, 0, 0)") && skeletonJs.includes("buildDemoTargets") && demoAnatomyJs.includes("The figure faces +Z") && demoAnatomyJs.includes("circlesJoints") && demoAnatomyJs.includes("hingeWarmupJoints") && !demoAnatomyJs.includes("packFront") && !mainJs.includes("landmarksFromDemoJoints(projected"));
-check("stance independent of preview", mainJs.includes("coachingCameraAngle") && mainJs.includes("cameraAngleForExercise") && mainJs.includes("4–6 ft · head to knees") && !mainJs.includes("cameraStanceCopy(guideViewAngle)") && !mainJs.includes("guideRefs.camera") && mainJs.includes('session.warmupOnly || session.phase === "warmup") return "side"'));
+check("stance independent of preview", mainJs.includes("coachingCameraAngle") && mainJs.includes("cameraAngleForExercise") && mainJs.includes("4–6 ft · head to knees") && !mainJs.includes("cameraStanceCopy(guideViewAngle)") && !mainJs.includes("guideRefs.camera") && mainJs.includes('session.warmupOnly || session.phase === "warmup" || session.warmupGate'));
 const overlayJs = fs.readFileSync(path.join(root, "js/overlay.js"), "utf8");
 const audioJs = fs.readFileSync(path.join(root, "js/audio.js"), "utf8");
-check("live overlay", overlayJs.includes("videoFitBox") && overlayJs.includes("#FF2E3B") && overlayJs.includes("#D5DDE6") && overlayJs.includes("cover") && mainJs.includes("drawPoseOverlay") && mainJs.includes("drawLiveOverlay") && mainJs.includes("overlayTone") && css.includes("object-fit: cover") && css.includes("opacity: 1"));
+check("live overlay", overlayJs.includes("videoFitBox") && overlayJs.includes("#FF2E3B") && overlayJs.includes("#D5DDE6") && overlayJs.includes("cover") && overlayJs.includes("29, 30, 31, 32") && overlayJs.includes("19, 20, 21, 22") && overlayJs.includes("radius = (index === 0 ? 2.7") && mainJs.includes("drawPoseOverlay") && mainJs.includes("drawLiveOverlay") && mainJs.includes("overlayTone") && css.includes("object-fit: cover") && css.includes("opacity: 1"));
 const demoStageSrc = fs.readFileSync(path.join(root, "js/demo-stage.js"), "utf8");
 check("demo skeleton only", mainJs.includes("drawDemoSkeleton") && mainJs.includes("createDemoStage") && mainJs.includes("How to do it") && demoStageSrc.includes("#FFD600") && css.includes("drop-shadow(0 0 7px rgba(255, 214, 0, 0.9))") && css.includes("-webkit-touch-callout: none"));
 check("topbar hit targets", css.includes("z-index: 60") && css.includes("min-height: 36px") && mainJs.includes("leaveLive") && mainJs.includes("Points") && mainJs.includes("Exit workout"));
@@ -582,6 +584,11 @@ check("camera stance", programJs.includes("Stand sideways to camera") && program
 const demoStageJs = fs.readFileSync(path.join(root, "js/demo-stage.js"), "utf8");
 check("keyframe demos", ["deadlift-1.webp", "deadlift-a.webp", "deadlift-mid.webp", "deadlift-b.webp", "deadlift-2.webp", "squat-1.webp", "squat-mid.webp", "squat-b.webp", "squat-2.webp", "row-1.webp", "row-mid.webp", "row-b.webp", "row-2.webp", "swing-1.webp", "swing-a.webp", "swing-mid.webp", "swing-2.webp", "march-1.webp", "march-a.webp", "march-2.webp", "march-b.webp", "march-mid.webp", "gorilla-1.webp", "gorilla-mid.webp", "gorilla-b.webp", "gorilla-2.webp", "halo-1.webp", "halo-mid.webp", "halo-2.webp", "halo-b.webp", "plank-1.webp", "plank-a.webp", "plank-mid.webp", "plank-2.webp", "warmup-1.webp", "warmup-2.webp", "warmup-3.webp", "warmup-4.webp"].every((file) => fs.existsSync(path.join(root, "assets/demos", file)) && sw.includes(`./assets/demos/${file}`)) && fs.readdirSync(path.join(root, "assets/demos")).filter((file) => file.endsWith(".webp")).length === 38 && demoStageJs.includes("DEMO_HOLD_MS = 1700") && demoStageJs.includes("GUIDE_HOLD_MS = 4000") && demoStageJs.includes("DEMO_STEP_COUNT = 4") && demoStageJs.includes("LIVE_LOOPS") && demoStageJs.includes("holdMs: 300") && demoStageJs.includes("holdMs: 265") && demoStageJs.includes("#FFD600") && demoStageJs.includes("#22C55E") && demoStageJs.includes("warmup-4.webp") && demoStageJs.includes("deadlift-mid.webp") && demoStageJs.includes("deadlift-a.webp") && mainJs.includes("assets/demos/deadlift-2.webp") && mainJs.includes("showLiveFrame") && mainJs.includes("cam-check-hud") && css.includes(".cam-check-hud") && css.includes("rgba(15, 18, 22, 0.72)") && css.includes("backdrop-filter: blur(8px)") && css.includes("aspect-ratio: 1 / 1"));
 check("start yellow", css.includes(".start-btn") && css.includes("background: #FFD900") && css.includes("color: #1A1C1E") && mainJs.includes('svgIcon("M8 5l12 7-12 7z", "#1A1C1E")'));
+check("warmup above start", mainJs.indexOf('el("b", { text: "Warm-Up" })') < mainJs.indexOf('"Start Workout"') && mainJs.includes("2 min · 4 moves"));
+const menuLaunchFresh = freshState();
+const menuLaunchLegacy = normalizeState({ version: 1, settings: { audioMode: "full" } });
+const menuLaunchOn = normalizeState({ version: 1, settings: { menuExerciseLaunch: true } });
+check("menu exercise launch default off", menuLaunchFresh.settings.menuExerciseLaunch === false && menuLaunchLegacy.settings.menuExerciseLaunch === false && menuLaunchOn.settings.menuExerciseLaunch === true && mainJs.includes("Tap exercises to start") && mainJs.includes("menuExerciseLaunch") && mainJs.includes("singleExercisePlan") && singleExercisePlan("squat", {}).exercises.length === 1 && singleExercisePlan("squat", {}).exercises[0].id === "squat");
 
 function blankLandmarks(fill = 0.05) {
   return Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: fill, presence: fill }));
@@ -658,6 +665,10 @@ function runCalib(angle, poseAt, untilMs, stepMs = 40) {
 }
 
 const sideStandCalib = poseFromLandmarks(sideDeadliftLandmarks({ hinged: false }), null, { cameraAngle: "side", handPrompt: false });
+let stanceWait = createCalibration("side");
+stanceWait.step = "stance";
+stanceWait = updateCalibration(stanceWait, sideStandCalib, 800);
+check("calibration waits for hand raise", stanceWait.step === "stance" && stanceWait.progress === 0);
 const sideHingeCalib = poseFromLandmarks(sideDeadliftLandmarks({ hinged: true }), null, { cameraAngle: "side", handPrompt: false });
 let sideLock = createCalibration("side");
 for (let t = 0; t <= 400; t += 40) sideLock = updateCalibration(sideLock, sideStandCalib, t);
@@ -667,7 +678,7 @@ check("side pills lock", sideLock.pills.head === "lock" && sideLock.pills.should
 check("side still locking before move", sideLock.step === "lock" || sideLock.step === "move");
 for (let t = 940; t <= 1700; t += 40) sideLock = updateCalibration(sideLock, sideStandCalib, t);
 check("side enters hinge check", sideLock.step === "move");
-check("side stance copy", calibrationStanceLine("side") === "Stand sideways — Head to knees in frame" && calibrationMovePrompt("side").includes("hip hinge") && calibrationPillSpec("side").map((item) => item.label).join("|") === "Head|Shoulder|Hip|Knee");
+check("side stance copy", calibrationStanceLine("side").includes("SIDE") && calibrationStanceLine("side").includes("sideways") && calibrationMovePrompt("side").includes("hip hinge") && calibrationPillSpec("side").map((item) => item.label).join("|") === "Head|Shoulder|Hip|Knee");
 let sideHinge = sideLock;
 sideHinge = updateCalibration(sideHinge, sideHingeCalib, 1760);
 sideHinge = updateCalibration(sideHinge, sideHingeCalib, 1840);
@@ -705,7 +716,7 @@ for (let t = 0; t <= 900; t += 40) frontLock = updateCalibration(frontLock, fron
 check("front pills lock", frontLock.pills.head === "lock" && frontLock.pills.shoulders === "lock" && frontLock.pills.hips === "lock" && frontLock.pills.knees === "lock");
 for (let t = 940; t <= 1700; t += 40) frontLock = updateCalibration(frontLock, frontStand, t);
 check("front enters move check", frontLock.step === "move");
-check("front stance copy", calibrationStanceLine("front") === "Face camera head-on — Full torso & knees in frame" && calibrationMovePrompt("front").includes("Lift one knee") && calibrationPillSpec("front").map((item) => item.label).join("|") === "Head|Both Shoulders|Both Hips|Both Knees");
+check("front stance copy", calibrationStanceLine("front").includes("FRONT") && calibrationStanceLine("front").includes("facing the camera") && calibrationMovePrompt("front").includes("Lift one knee") && calibrationPillSpec("front").map((item) => item.label).join("|") === "Head|Both Shoulders|Both Hips|Both Knees");
 let frontMove = frontLock;
 for (let t = 1740; t <= 2300; t += 40) frontMove = updateCalibration(frontMove, frontKnee, t);
 check("front knee check completion", frontMove.step === "ready" && frontMove.successCopy === "Front tracking locked in!");
@@ -721,7 +732,7 @@ check("side remembered front still needed", !needsAngleCalibration(memory, "side
 memory = rememberAngleCalibration(memory, "front");
 check("both angles remembered", !needsAngleCalibration(memory, "side") && !needsAngleCalibration(memory, "front"));
 check("angle switch recalibrates", needsAngleCalibration(rememberAngleCalibration(createCalibMemory(), "side"), "front") === true);
-check("calib hud markup", mainJs.includes("calib-hud") && mainJs.includes("Start now") && mainJs.includes("paintCalibHud") && mainJs.includes("needsAngleCalibration") && css.includes("rgba(15, 18, 22, 0.72)") && css.includes(".calib-bracket") && css.includes(".calib-hud") && overlayJs.includes("calibrating") && overlayJs.includes("lockJoints"));
+check("calib hud markup", mainJs.includes("calib-hud") && mainJs.includes("stanceCalibration") && mainJs.includes("calibrationWaitCopy") && mainJs.includes("paintCalibHud") && mainJs.includes("needsAngleCalibration") && css.includes("rgba(15, 18, 22, 0.72)") && css.includes(".calib-bracket") && css.includes(".calib-hud") && overlayJs.includes("calibrating") && overlayJs.includes("lockJoints") && calibrationWaitCopy() === "Raise a hand to begin" && calibrationAngleTitle("front").includes("facing the camera") && calibrationAngleTitle("side").includes("sideways"));
 
 const cleanSpine = { inFrame: true, hipAngle: 105, spineAngle: 172, spineAngleMidline: 172, kneeAngle: 164, torsoFromHorizontal: 48, kneeCave: 0, kneeForward: 0.05, shoulderLevel: 0.01, jointVis: { spine: 0.92, knees: 0.9, hip: 0.9, elbow: 0.9, level: 0.9 } };
 const noisyJump = { ...cleanSpine, kneeAngle: 72, kneeCave: 0.2, jointVis: { spine: 0.92, knees: 0.18, hip: 0.9, elbow: 0.9, level: 0.9 } };
