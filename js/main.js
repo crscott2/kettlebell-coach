@@ -39,6 +39,15 @@ import {
   CALIB_SUCCESS_MS,
   createFaultTracker,
   framingParts,
+  restStanceBadge,
+  sideHudLabel,
+  repQualityTone,
+  emptyFormLog,
+  noteFormFault,
+  noteFormRep,
+  buildFormRecap,
+  bellWeightLb,
+  BELL_WEIGHTS_LB,
   parseRepo,
   parseToken,
   buildEntry,
@@ -56,7 +65,7 @@ import {
 import { DAYS, WARMUP, WARMUP_TUTORIAL, TUTORIAL_CLIPS, dayPlan, expressPlan, warmupPlan, singleExercisePlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, warmupMoveAt } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
-import { createDemoStage, demoStepTitle, preloadDemoFrames, showDemoStep, showLiveFrame, livePlayback, liveLoop, visibleDemoImage, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
+import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout, syncWorkouts } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
@@ -122,6 +131,7 @@ let cameraSetupOpen = false;
 const SIDE_GUIDE_HOLD_MS = DEMO_HOLD_MS;
 const PORTRAIT_DISMISS_KEY = "kb-portrait-ok";
 audio.setMode(state.settings.audioMode);
+audio.setRepChime(state.settings.repChime !== false);
 
 function bindTap(node, handler) {
   let last = 0;
@@ -949,6 +959,10 @@ async function start(kind, forceDemo, exerciseId) {
     lockConfirmUntil: 0,
     lockPulse: false,
     peekGuide: false,
+    lastRepQuality: null,
+    formLog: emptyFormLog(),
+    sideSwitchAt: 0,
+    demoReadyFor: "",
   };
   summary = null;
   view = "live";
@@ -1077,6 +1091,7 @@ function advanceAfterSet() {
     if (exercise.perSide && session.block % 2 === 1) {
       session.phase = "ready";
       session.promptedFor = "";
+      session.sideSwitchAt = performance.now();
       audio.cue("prompt");
       session.promptedFor = `side-${session.index}-${session.block}`;
       return;
@@ -1118,8 +1133,11 @@ function onCounted(result) {
     session.liveStreak = 0;
   }
   session.bestStreak = Math.max(session.bestStreak, session.liveStreak);
+  session.lastRepQuality = repQualityTone(result);
+  noteFormRep(session.formLog, exercise, result.clean);
   const shown = Math.min(exercise.reps, displayRep(result));
-  audio.cue("rep", { rep: shown, exerciseId: exercise.id });
+  const finishing = !exercise.timed && shown >= Math.max(1, exercise.reps - 1);
+  audio.cue("rep", { rep: shown, exerciseId: exercise.id, clean: result.clean, finishing });
   if (result.tempoCue && (result.tempo === "too_fast" || result.tempo === "too_slow") && !session.primary) {
     session.tempoCue = result.tempo;
     audio.cue("tempo", { tempo: result.tempo, exerciseId: exercise.id });
@@ -1149,6 +1167,8 @@ function completeWorkout() {
   stopVoiceListen();
   stopPanelAnim();
   const cleanPct = cleanPercent();
+  const recap = buildFormRecap({ cleanPct, formLog: session.formLog });
+  const loadLb = bellWeightLb(state.settings);
   const before = state.stats;
   const prs = collectPRs(before, {
     bestStreak: session.bestStreak,
@@ -1173,6 +1193,12 @@ function completeWorkout() {
     weeklyCount: countWeek(state.logs) + 1,
     swingsClean: session.swingsClean,
     bestStreak: session.bestStreak,
+    formScore: recap.formScore,
+    cleanestExercise: recap.cleanestExercise,
+    topFormLeak: recap.topFormLeak,
+    exerciseSummary: recap.exerciseSummary,
+    faultCounts: recap.faultCounts,
+    bellWeightLb: loadLb,
   };
   state.stats = applySessionToStats(state.stats, {
     express: !!session.express,
@@ -1489,7 +1515,10 @@ function syncForm(poseFrame, now = performance.now()) {
   session.badFrames = tracked.badFrames;
   session.tone = tracked.tone;
   session.primary = tracked.primary;
-  if (tracked.fired) audio.cue("fault", { fault: session.primary, exerciseId: exercise.id });
+  if (tracked.fired) {
+    noteFormFault(session.formLog, exercise, session.primary);
+    audio.cue("fault", { fault: session.primary, exerciseId: exercise.id });
+  }
 }
 
 function onFrame(poseFrame, now) {
@@ -1667,6 +1696,8 @@ function renderLive() {
     formDots: el("div", { class: "form-dots", "aria-label": "Form checks" }, [0, 1, 2].map(() => el("i"))),
     big: el("div", { class: "big-num", text: "0 / 10" }),
     of: el("div", { class: "big-of", text: "" }),
+    quality: el("div", { class: "rep-quality", "aria-hidden": "true" }, [el("i", { class: "rep-quality-fill" })]),
+    sidePill: el("div", { class: "side-pill is-hidden", text: "LEFT" }),
     setLabel: el("div", { class: "set-label", text: "SET 1 OF 3" }),
     setPills: el("div", { class: "set-pills", "aria-label": "Set progress" }),
     repSegs: el("div", { class: "rep-segs", "aria-label": "Rep progress" }),
@@ -1676,6 +1707,7 @@ function renderLive() {
     veilTitle: el("h2", { class: "veil-title", text: "Raise a hand to continue" }),
     veilCopy: el("p", { class: "veil-copy", text: "Stand 4–6 ft away with head to knees in frame." }),
     restClock: el("div", { class: "rest-clock is-hidden", text: "0:40" }),
+    restStance: el("div", { class: "rest-stance", text: "NEXT · SIDE VIEW" }),
     handMeter: el("div", { class: "hand-meter", "aria-hidden": "true" }, [
       el("div", { class: "hand-ring" }, [el("div", { class: "hand-ring-fill" })]),
       el("div", { class: "hand-meter-label", text: "Raise a hand to continue" }),
@@ -1776,6 +1808,7 @@ function renderLive() {
     el("div", { class: "veil-card" }, [
       liveRefs.veilTitle,
       liveRefs.restClock,
+      liveRefs.restStance,
       liveRefs.veilCopy,
       liveRefs.frameChips,
       liveRefs.handMeter,
@@ -1838,7 +1871,8 @@ function renderLive() {
     liveRefs.formDots,
     liveRefs.repDock = el("div", { class: "rep-dock" }, [
       el("div", { class: "set-track" }, [liveRefs.setLabel, liveRefs.setPills]),
-      el("div", { class: "rep-track" }, [liveRefs.holdRing, liveRefs.big, liveRefs.repSegs]),
+      el("div", { class: "rep-track" }, [liveRefs.holdRing, liveRefs.big, liveRefs.quality, liveRefs.repSegs]),
+      liveRefs.sidePill,
     ]),
     liveRefs.doNow,
     el("div", { class: "cue-stack" }, [liveRefs.pill]),
@@ -2043,6 +2077,11 @@ function paint(poseFrame) {
   liveRefs.tap.classList.toggle("is-hidden", !(demo && showVeil));
   liveRefs.frameChips.classList.add("is-hidden");
   if (liveRefs.restClock) liveRefs.restClock.classList.toggle("is-hidden", !(showVeil && resting));
+  if (liveRefs.restStance) {
+    const preview = !!(showVeil && resting && session.restLeft <= 5000);
+    liveRefs.restStance.classList.toggle("is-on", preview);
+    liveRefs.restStance.textContent = restStanceBadge(cameraAngleForExercise(exercise));
+  }
   paintHandMeter(liveRefs.handMeter, showVeil && !resting);
   paintFramingChips(poseFrame);
   paintCalibHud(poseFrame, showCalibrate && !showCameraCard);
@@ -2246,6 +2285,19 @@ function paintProgressHud(exercise, snap, working, shown, target) {
   });
   liveRefs.big.textContent = reps.label;
   if (liveRefs.of) liveRefs.of.textContent = timed ? "SEC" : "";
+  if (liveRefs.quality) {
+    const tone = working ? session.lastRepQuality : null;
+    liveRefs.quality.classList.toggle("is-good", tone === "good");
+    liveRefs.quality.classList.toggle("is-amber", tone === "amber");
+    liveRefs.quality.classList.toggle("is-hidden", !working || timed);
+  }
+  if (liveRefs.sidePill) {
+    const label = !warmup && exercise && exercise.perSide ? sideHudLabel(exercise, session.block) : "";
+    liveRefs.sidePill.textContent = label;
+    liveRefs.sidePill.classList.toggle("is-hidden", !label || !working);
+    liveRefs.sidePill.classList.toggle("is-right", label === "RIGHT");
+    liveRefs.sidePill.classList.toggle("is-flip", !!(session.sideSwitchAt && performance.now() - session.sideSwitchAt < 900));
+  }
   if (liveRefs.setLabel) liveRefs.setLabel.textContent = warmup ? `${WARMUP[session.warmupIndex].name} · ${session.warmupIndex + 1}/${WARMUP.length}` : sets.label;
   liveRefs.repDock.classList.toggle("is-timed", timed);
   if (liveRefs.holdRing) liveRefs.holdRing.style.setProperty("--p", String(Math.round((reps.ratio || 0) * 100)));
@@ -2324,11 +2376,21 @@ function currentDemoId() {
   return current().id;
 }
 
-function paintDemoViews(step, { animate = true, panelStep = panelAnimStep } = {}) {
+function paintDemoViews(step, { animate = true, panelStep = panelAnimStep, play = null, guidePhase = 1 } = {}) {
   const exerciseId = currentDemoId();
-  if (panelDemo) showLiveFrame(panelDemo, exerciseId, panelStep, { animate });
-  if (guideDemo && guideOpen) showDemoStep(guideDemo, exerciseId, step, { animate });
-  if (liveDemo && session && session.input === "demo") showLiveFrame(liveDemo, exerciseId, panelStep, { animate });
+  if (session && session.demoReadyFor !== exerciseId) {
+    session.demoReadyFor = exerciseId;
+    preloadExerciseFrames(exerciseId);
+  }
+  if (panelDemo) {
+    if (play) showLivePlayback(panelDemo, exerciseId, play, { animate });
+    else showLiveFrame(panelDemo, exerciseId, panelStep, { animate });
+  }
+  if (guideDemo && guideOpen) showDemoStep(guideDemo, exerciseId, step, { animate, phase: guidePhase });
+  if (liveDemo && session && session.input === "demo") {
+    if (play) showLivePlayback(liveDemo, exerciseId, play, { animate });
+    else showLiveFrame(liveDemo, exerciseId, panelStep, { animate });
+  }
 }
 
 function poseIsMoving(poseFrame) {
@@ -2401,7 +2463,8 @@ function drawDemoSkeleton() {
   if (liveRefs.video) liveRefs.video.classList.add("is-off");
   if (liveDemo && liveDemo.root) {
     liveDemo.root.classList.remove("is-hidden");
-    showLiveFrame(liveDemo, currentDemoId(), panelAnimStep, { animate: true });
+    const play = livePlayback(performance.now(), currentDemoId());
+    showLivePlayback(liveDemo, currentDemoId(), play, { animate: true });
   }
 }
 
@@ -2432,7 +2495,17 @@ function renderSummary() {
       el("section", { class: "card score-card" }, [
         el("p", { class: "kicker", text: "Session complete" }),
         el("h1", { class: "title", text: summary.programName || summary.program }),
-        el("div", { class: "score-num" }, [String(summary.cleanPct), el("span", { text: "% clean" })]),
+        el("div", { class: "score-num" }, [String(summary.formScore ?? summary.cleanPct), el("span", { text: "% form" })]),
+        el("div", { class: "form-recap" }, [
+          el("div", { class: "form-recap-row" }, [
+            el("span", { class: "form-recap-kicker", text: "Cleanest" }),
+            el("b", { text: summary.cleanestExercise || "No counted reps yet" }),
+          ]),
+          el("div", { class: "form-recap-row" }, [
+            el("span", { class: "form-recap-kicker", text: "Watch next" }),
+            el("b", { text: summary.topFormLeak || "Clean session — no major form leaks" }),
+          ]),
+        ]),
         el("div", { class: "stat-grid" }, [
           stat(String(summary.totalReps), "Reps"),
           stat(`${mins}m`, "Duration"),
@@ -2644,7 +2717,7 @@ function syncGuideChrome(step) {
 
 function paintGuideFigure() {
   if (!guideDemo) return;
-  showDemoStep(guideDemo, currentDemoId(), guideAnimStep, { animate: true });
+  showDemoStep(guideDemo, currentDemoId(), guideAnimStep, { animate: true, phase: 1 });
 }
 
 function stopGuideAnim() {
@@ -2659,7 +2732,8 @@ function stopPanelAnim() {
 
 function paintPanelFigure() {
   if (!panelDemo) return;
-  showLiveFrame(panelDemo, currentDemoId(), panelAnimStep, { animate: true });
+  const play = livePlayback(performance.now(), currentDemoId());
+  showLivePlayback(panelDemo, currentDemoId(), play, { animate: true });
 }
 
 function startPanelAnim() {
@@ -2673,7 +2747,7 @@ function startPanelAnim() {
     const warmupPinned = !guideOpen && (session.warmupOnly || session.phase === "warmup" || session.warmupGate);
     panelAnimStep = warmupPinned ? session.warmupIndex : play.index;
     if (!guideOpen && currentDemoId() === "warmup") guideAnimStep = warmupPinned ? session.warmupIndex : play.index;
-    paintDemoViews(guideOpen ? guideAnimStep : panelAnimStep, { animate: true, panelStep: panelAnimStep });
+    paintDemoViews(guideOpen ? guideAnimStep : panelAnimStep, { animate: true, panelStep: panelAnimStep, play: warmupPinned ? null : play });
     if (liveRefs.stance) {
       const stanceAngle = coachingCameraAngle();
       liveRefs.stance.textContent = currentStanceCopy();
@@ -2694,7 +2768,7 @@ function startGuideAnim() {
     const play = guidePlayback(t, GUIDE_HOLD_MS);
     const step = play.step;
     guideAnimStep = step;
-    paintDemoViews(step, { animate: true, panelStep: panelAnimStep });
+    paintDemoViews(step, { animate: true, panelStep: panelAnimStep, guidePhase: play.phase });
     syncGuideChrome(step);
     paintGuideProgress(play.phase);
     guideRaf = requestAnimationFrame(tick);
@@ -2991,9 +3065,9 @@ function renderSettings() {
   const repoInput = el("input", { type: "text", placeholder: "owner/repo", autocomplete: "off", value: creds.repo, spellcheck: "false" });
   const tokenInput = el("input", { type: "password", placeholder: "Fine-grained token", autocomplete: "off", spellcheck: "false" });
   tokenInput.value = creds.token;
-  const weightInput = el("input", { type: "number", min: "1", max: "150", step: "0.5", placeholder: "Optional", value: state.settings.weight ?? "" });
-  const unit = el("select", {}, [el("option", { value: "lb", text: "lb" }), el("option", { value: "kg", text: "kg" })]);
-  unit.value = state.settings.weightUnit;
+  const currentLb = bellWeightLb(state.settings);
+  const weightInput = el("input", { type: "number", min: "1", max: "150", step: "0.5", placeholder: "Custom lb", value: currentLb && !BELL_WEIGHTS_LB.includes(currentLb) ? String(currentLb) : "" });
+  const weightChoices = [null, ...BELL_WEIGHTS_LB];
   const perWeek = el("input", { type: "number", min: "1", max: "7", value: String(state.settings.sessionsPerWeek) });
   const time = el("input", { type: "time", value: state.settings.reminderTime });
   const autoSyncOn = autoSyncEnabled();
@@ -3040,6 +3114,21 @@ function renderSettings() {
           openSettings();
         },
       }, { full: "Full Coach", short: "Short Cues", chimes: "Chimes Only" }[mode]))),
+      el("button", {
+        class: `ghost-btn rep-chime-toggle${state.settings.repChime !== false ? " is-on" : ""}`,
+        type: "button",
+        "aria-pressed": state.settings.repChime !== false ? "true" : "false",
+        onClick: () => {
+          audio.unlock();
+          state.settings.repChime = state.settings.repChime === false;
+          audio.setRepChime(state.settings.repChime !== false);
+          persist();
+          showToast(state.settings.repChime !== false ? "Rep chime on." : "Rep chime off.");
+          closeSettings();
+          openSettings();
+        },
+      }, state.settings.repChime !== false ? "Rep chime: On" : "Rep chime: Off"),
+      el("p", { class: "help", text: "Soft tick on each clean rep. The last two reps of a set get a slightly higher double-chime. Music on iPhone stays in the background." }),
       el("button", {
         class: "ghost-btn test-voice",
         type: "button",
@@ -3154,18 +3243,32 @@ function renderSettings() {
       })),
     ]),
     settingsCard("Optional bell weight", [
+      el("div", { class: "weight-picks" }, weightChoices.map((lb) => el("button", {
+        class: `ghost-btn weight-pick${(lb == null && !currentLb) || lb === currentLb ? " is-on" : ""}`,
+        type: "button",
+        onClick: () => {
+          audio.unlock();
+          state.settings.weight = lb;
+          state.settings.weightUnit = "lb";
+          persist();
+          showToast(lb ? `${lb} lb saved for your log only.` : "Bell weight cleared.");
+          closeSettings();
+          openSettings();
+        },
+      }, lb == null ? "None" : `${lb} lb`))),
       el("div", { class: "row-actions" }, [
         weightInput,
-        unit,
         el("button", { class: "ghost-btn", type: "button", onClick: () => {
           const value = Number(weightInput.value);
           state.settings.weight = Number.isFinite(value) && value > 0 ? value : null;
-          state.settings.weightUnit = unit.value === "kg" ? "kg" : "lb";
+          state.settings.weightUnit = "lb";
           persist();
           showToast(state.settings.weight ? "Saved for your log only." : "Weight cleared.");
-        } }, "Save weight"),
+          closeSettings();
+          openSettings();
+        } }, "Save custom lb"),
       ]),
-      el("p", { class: "help", text: "Never shown on the workout cards. Leave blank if you don't want it stored." }),
+      el("p", { class: "help", text: "Never shown on the live workout screen. Leave None if you don't want load tracked." }),
     ]),
     settingsCard("Week rhythm", [
       el("div", { class: "row-actions" }, [
@@ -3301,6 +3404,7 @@ function pickBackup() {
         if (imported.audioBags) audio.replaceBags(imported.audioBags);
         persist();
         audio.setMode(state.settings.audioMode);
+        audio.setRepChime(state.settings.repChime !== false);
         selectedDay = suggestedDayId(state.stats.daySessions);
         closeSettings();
         view = "home";
@@ -3389,6 +3493,16 @@ window.__kb = {
     }
     beginReady();
   },
+  setRestLeft(ms) {
+    if (!session) return;
+    if (guideOpen) {
+      session.guideContinue = false;
+      closeGuide();
+    }
+    session.phase = "rest";
+    session.restLeft = Math.max(0, Number(ms) || 0);
+    paint(session.lastPose);
+  },
   finishBlock() {
     if (!session) return;
     if (guideOpen) {
@@ -3409,7 +3523,7 @@ window.__kb = {
     const play = guidePlayback(t, GUIDE_HOLD_MS);
     const step = play.step;
     guideAnimStep = step;
-    paintDemoViews(step, { animate: false });
+    paintDemoViews(step, { animate: false, guidePhase: play.phase });
     syncGuideChrome(step);
     paintGuideProgress(play.phase);
   },
@@ -3451,6 +3565,7 @@ window.__kb = {
     session.counter = createRepCounter(exercise.pattern, exercise.id);
     session.workLeft = exercise.timed ? exercise.seconds * 1000 : 0;
     session.counter.prime({ reps: options.reps ?? 8, phase: options.phase || "bottom", reachedDepth: options.phase !== "top" });
+    session.lastRepQuality = (options.reps ?? 8) > 0 ? (options.form === "bad" ? "amber" : "good") : null;
     const form = options.form || "good";
     session.formMode = form;
     session.frozen = true;
@@ -3549,6 +3664,14 @@ window.__kb = {
       overlayMirrored: !!(liveRefs.canvas && liveRefs.canvas.classList.contains("is-mirrored")),
       audioMode: state.settings.audioMode,
       audioUnlocked: !!audio.unlocked,
+      restStance: (document.querySelector(".rest-stance") || {}).textContent || "",
+      restStanceOn: !!(document.querySelector(".rest-stance") && document.querySelector(".rest-stance").classList.contains("is-on")),
+      sidePill: (document.querySelector(".side-pill") || {}).textContent || "",
+      sidePillHidden: !document.querySelector(".side-pill") || document.querySelector(".side-pill").classList.contains("is-hidden"),
+      repQuality: document.querySelector(".rep-quality") ? document.querySelector(".rep-quality").className : "",
+      formRecap: (document.querySelector(".form-recap") || {}).textContent || "",
+      bellWeightLb: bellWeightLb(state.settings),
+      repChime: state.settings.repChime !== false,
     };
   },
   holdPose() {

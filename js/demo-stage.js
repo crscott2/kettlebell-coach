@@ -117,108 +117,108 @@ export const LIVE_LOOPS = {
     holdMs: 300,
     fadeMs: LIVE_FADE_MS,
     frames: [
-      { file: "deadlift-1.webp", overlay: 0 },
-      { file: "deadlift-a.webp", overlay: 0 },
-      { file: "deadlift-mid.webp", overlay: 1 },
-      { file: "deadlift-b.webp", overlay: 1 },
-      { file: "deadlift-2.webp", overlay: 2 },
-      { file: "deadlift-b.webp", overlay: 3 },
-      { file: "deadlift-mid.webp", overlay: 3 },
-      { file: "deadlift-a.webp", overlay: 3 },
+      { file: "deadlift-1.webp", overlay: 0, holdMs: 340, phase: "hold" },
+      { file: "deadlift-a.webp", overlay: 0, holdMs: 250, phase: "eccentric" },
+      { file: "deadlift-mid.webp", overlay: 1, holdMs: 280, phase: "eccentric" },
+      { file: "deadlift-b.webp", overlay: 1, holdMs: 230, phase: "eccentric" },
+      { file: "deadlift-2.webp", overlay: 2, holdMs: 360, phase: "hold" },
+      { file: "deadlift-b.webp", overlay: 3, holdMs: 210, phase: "concentric" },
+      { file: "deadlift-mid.webp", overlay: 3, holdMs: 250, phase: "eccentric" },
+      { file: "deadlift-a.webp", overlay: 3, holdMs: 230, phase: "eccentric" },
     ],
   },
   squat: {
     holdMs: 400,
     fadeMs: LIVE_FADE_MS,
     frames: [
-      { file: "squat-1.webp", overlay: 0 },
-      { file: "squat-mid.webp", overlay: 1 },
-      { file: "squat-b.webp", overlay: 1 },
-      { file: "squat-2.webp", overlay: 2 },
-      { file: "squat-b.webp", overlay: 3 },
-      { file: "squat-mid.webp", overlay: 3 },
+      { file: "squat-1.webp", overlay: 0, holdMs: 360, phase: "hold" },
+      { file: "squat-mid.webp", overlay: 1, holdMs: 300, phase: "eccentric" },
+      { file: "squat-b.webp", overlay: 1, holdMs: 280, phase: "eccentric" },
+      { file: "squat-2.webp", overlay: 2, holdMs: 420, phase: "hold" },
+      { file: "squat-b.webp", overlay: 3, holdMs: 240, phase: "concentric" },
+      { file: "squat-mid.webp", overlay: 3, holdMs: 280, phase: "concentric" },
     ],
   },
   row: {
     holdMs: 350,
     fadeMs: LIVE_FADE_MS,
     frames: [
-      { file: "row-1.webp", overlay: 0 },
-      { file: "row-mid.webp", overlay: 1 },
-      { file: "row-b.webp", overlay: 1 },
-      { file: "row-2.webp", overlay: 2 },
-      { file: "row-b.webp", overlay: 3 },
-      { file: "row-mid.webp", overlay: 3 },
+      { file: "row-1.webp", overlay: 0, holdMs: 340, phase: "hold" },
+      { file: "row-mid.webp", overlay: 1, holdMs: 260, phase: "concentric" },
+      { file: "row-b.webp", overlay: 1, holdMs: 240, phase: "concentric" },
+      { file: "row-2.webp", overlay: 2, holdMs: 320, phase: "hold" },
+      { file: "row-b.webp", overlay: 3, holdMs: 280, phase: "eccentric" },
+      { file: "row-mid.webp", overlay: 3, holdMs: 300, phase: "eccentric" },
     ],
   },
   swing: {
     holdMs: 265,
     fadeMs: LIVE_FADE_MS,
     frames: [
-      { file: "swing-1.webp", overlay: 0 },
-      { file: "swing-a.webp", overlay: 1 },
-      { file: "swing-mid.webp", overlay: 1 },
-      { file: "swing-2.webp", overlay: 2 },
-      { file: "swing-mid.webp", overlay: 3 },
-      { file: "swing-a.webp", overlay: 3 },
+      { file: "swing-1.webp", overlay: 0, holdMs: 250, phase: "eccentric" },
+      { file: "swing-a.webp", overlay: 1, holdMs: 170, phase: "concentric" },
+      { file: "swing-mid.webp", overlay: 1, holdMs: 160, phase: "concentric" },
+      { file: "swing-2.webp", overlay: 2, holdMs: 280, phase: "hold" },
+      { file: "swing-mid.webp", overlay: 3, holdMs: 190, phase: "eccentric" },
+      { file: "swing-a.webp", overlay: 3, holdMs: 180, phase: "eccentric" },
     ],
   },
   march: {
     holdMs: 275,
     fadeMs: LIVE_FADE_MS,
     frames: [
-      { file: "march-1.webp", overlay: 0 },
-      { file: "march-a.webp", overlay: 1 },
-      { file: "march-2.webp", overlay: 1 },
-      { file: "march-a.webp", overlay: 2 },
-      { file: "march-1.webp", overlay: 2 },
-      { file: "march-b.webp", overlay: 3 },
-      { file: "march-mid.webp", overlay: 3 },
-      { file: "march-b.webp", overlay: 0 },
+      { file: "march-1.webp", overlay: 0, holdMs: 260, phase: "hold" },
+      { file: "march-a.webp", overlay: 1, holdMs: 220, phase: "concentric" },
+      { file: "march-2.webp", overlay: 1, holdMs: 280, phase: "hold" },
+      { file: "march-a.webp", overlay: 2, holdMs: 220, phase: "eccentric" },
+      { file: "march-1.webp", overlay: 2, holdMs: 240, phase: "hold" },
+      { file: "march-b.webp", overlay: 3, holdMs: 220, phase: "concentric" },
+      { file: "march-mid.webp", overlay: 3, holdMs: 280, phase: "hold" },
+      { file: "march-b.webp", overlay: 0, holdMs: 220, phase: "eccentric" },
     ],
   },
   gorilla: {
     holdMs: 350,
     fadeMs: LIVE_FADE_MS,
     frames: [
-      { file: "gorilla-1.webp", overlay: 0 },
-      { file: "gorilla-mid.webp", overlay: 1 },
-      { file: "gorilla-b.webp", overlay: 1 },
-      { file: "gorilla-2.webp", overlay: 2 },
-      { file: "gorilla-b.webp", overlay: 3 },
-      { file: "gorilla-mid.webp", overlay: 3 },
+      { file: "gorilla-1.webp", overlay: 0, holdMs: 340, phase: "hold" },
+      { file: "gorilla-mid.webp", overlay: 1, holdMs: 250, phase: "concentric" },
+      { file: "gorilla-b.webp", overlay: 1, holdMs: 230, phase: "concentric" },
+      { file: "gorilla-2.webp", overlay: 2, holdMs: 320, phase: "hold" },
+      { file: "gorilla-b.webp", overlay: 3, holdMs: 280, phase: "eccentric" },
+      { file: "gorilla-mid.webp", overlay: 3, holdMs: 300, phase: "eccentric" },
     ],
   },
   halo: {
     holdMs: 500,
     fadeMs: HALO_FADE_MS,
     frames: [
-      { file: "halo-1.webp", overlay: 0 },
-      { file: "halo-mid.webp", overlay: 1 },
-      { file: "halo-2.webp", overlay: 2 },
-      { file: "halo-b.webp", overlay: 3 },
+      { file: "halo-1.webp", overlay: 0, holdMs: 420, phase: "hold" },
+      { file: "halo-mid.webp", overlay: 1, holdMs: 460, phase: "concentric" },
+      { file: "halo-2.webp", overlay: 2, holdMs: 480, phase: "hold" },
+      { file: "halo-b.webp", overlay: 3, holdMs: 460, phase: "eccentric" },
     ],
   },
   plank: {
     holdMs: 400,
     fadeMs: LIVE_FADE_MS,
     frames: [
-      { file: "plank-1.webp", overlay: 0 },
-      { file: "plank-a.webp", overlay: 1 },
-      { file: "plank-mid.webp", overlay: 1 },
-      { file: "plank-2.webp", overlay: 2 },
-      { file: "plank-mid.webp", overlay: 3 },
-      { file: "plank-a.webp", overlay: 3 },
+      { file: "plank-1.webp", overlay: 0, holdMs: 380, phase: "hold" },
+      { file: "plank-a.webp", overlay: 1, holdMs: 280, phase: "concentric" },
+      { file: "plank-mid.webp", overlay: 1, holdMs: 300, phase: "concentric" },
+      { file: "plank-2.webp", overlay: 2, holdMs: 340, phase: "hold" },
+      { file: "plank-mid.webp", overlay: 3, holdMs: 300, phase: "eccentric" },
+      { file: "plank-a.webp", overlay: 3, holdMs: 280, phase: "eccentric" },
     ],
   },
   warmup: {
     holdMs: DEMO_HOLD_MS,
     fadeMs: FADE_MS,
     frames: [
-      { file: "warmup-1.webp", overlay: 0 },
-      { file: "warmup-2.webp", overlay: 1 },
-      { file: "warmup-3.webp", overlay: 2 },
-      { file: "warmup-4.webp", overlay: 3 },
+      { file: "warmup-1.webp", overlay: 0, holdMs: DEMO_HOLD_MS, phase: "hold" },
+      { file: "warmup-2.webp", overlay: 1, holdMs: DEMO_HOLD_MS, phase: "hold" },
+      { file: "warmup-3.webp", overlay: 2, holdMs: DEMO_HOLD_MS, phase: "hold" },
+      { file: "warmup-4.webp", overlay: 3, holdMs: DEMO_HOLD_MS, phase: "hold" },
     ],
   },
 };
@@ -249,27 +249,87 @@ export function liveFrame(exerciseId, index) {
   return loop.frames[wrapped];
 }
 
+function frameHold(loop, frame) {
+  return Math.max(80, Number(frame && frame.holdMs) || loop.holdMs || 300);
+}
+
+export function liveLoopDuration(exerciseId) {
+  const loop = liveLoop(exerciseId);
+  return loop.frames.reduce((sum, frame) => sum + frameHold(loop, frame), 0);
+}
+
 export function livePlayback(t, exerciseId) {
   const loop = liveLoop(exerciseId);
-  const hold = loop.holdMs;
-  const total = hold * loop.frames.length;
+  const frames = loop.frames;
+  const holds = frames.map((frame) => frameHold(loop, frame));
+  const total = holds.reduce((sum, hold) => sum + hold, 0) || 1;
   const local = ((t % total) + total) % total;
-  const index = Math.min(loop.frames.length - 1, Math.floor(local / hold));
-  return { index, holdMs: hold, fadeMs: loop.fadeMs, frame: loop.frames[index], phase: (local % hold) / hold };
+  let acc = 0;
+  let index = 0;
+  for (let i = 0; i < frames.length; i += 1) {
+    if (local < acc + holds[i]) {
+      index = i;
+      break;
+    }
+    acc += holds[i];
+    index = i;
+  }
+  const hold = holds[index];
+  const phase = hold ? (local - acc) / hold : 0;
+  const nextIndex = (index + 1) % frames.length;
+  const dissolveStart = frames[index].phase === "hold" ? 0.62 : 0.48;
+  const blend = phase <= dissolveStart ? 0 : Math.min(1, (phase - dissolveStart) / Math.max(0.08, 1 - dissolveStart));
+  return {
+    index,
+    nextIndex,
+    holdMs: hold,
+    fadeMs: loop.fadeMs,
+    frame: frames[index],
+    next: frames[nextIndex],
+    phase,
+    blend,
+    motion: frames[index].phase || "hold",
+  };
 }
 
 export function demoStepTitle(exerciseId, step) {
   return demoFrame(exerciseId, step).title;
 }
 
+function rememberImage(file) {
+  if (preloaded.has(file)) return preloaded.get(file);
+  const image = new Image();
+  image.decoding = "async";
+  image.src = demoSrc(file);
+  preloaded.set(file, image);
+  return image;
+}
+
 export function preloadDemoFrames() {
-  for (const file of DEMO_FILES) {
-    if (preloaded.has(file)) continue;
-    const image = new Image();
-    image.decoding = "async";
-    image.src = demoSrc(file);
-    preloaded.set(file, image);
-  }
+  for (const file of DEMO_FILES) rememberImage(file);
+}
+
+export function exerciseDemoFiles(exerciseId) {
+  const files = new Set();
+  for (const frame of liveLoop(exerciseId).frames) files.add(frame.file);
+  for (const frame of demoSequence(exerciseId)) files.add(frame.file);
+  return [...files];
+}
+
+export function preloadExerciseFrames(exerciseId) {
+  const jobs = exerciseDemoFiles(exerciseId).map((file) => {
+    const image = rememberImage(file);
+    if (image.complete && image.naturalWidth) {
+      if (typeof image.decode === "function") return image.decode().catch(() => image);
+      return Promise.resolve(image);
+    }
+    return new Promise((resolve) => {
+      const done = () => resolve(image);
+      image.addEventListener("load", done, { once: true });
+      image.addEventListener("error", done, { once: true });
+    }).then((ready) => (typeof ready.decode === "function" ? ready.decode().catch(() => ready) : ready));
+  });
+  return Promise.all(jobs);
 }
 
 function svg(tag, attrs = {}, kids = []) {
@@ -459,9 +519,27 @@ function overlayParts(exerciseId, step) {
   }
 }
 
-function paintOverlay(overlay, exerciseId, step) {
+function paintOverlay(overlay, exerciseId, step, phase = 1) {
   overlay.replaceChildren();
-  overlay.append(svg("g", { class: "demo-arrow-group" }, overlayParts(exerciseId, step)));
+  const group = svg("g", { class: "demo-arrow-group" }, overlayParts(exerciseId, step));
+  overlay.append(group);
+  animateOverlay(group, phase);
+}
+
+function animateOverlay(group, phase) {
+  const t = Math.max(0, Math.min(1, Number(phase) || 0));
+  const nodes = [...group.querySelectorAll("line, path")];
+  nodes.forEach((node, index) => {
+    const delay = Math.min(0.28, index * 0.08);
+    const local = Math.max(0, Math.min(1, (t - delay) / Math.max(0.2, 1 - delay)));
+    node.setAttribute("pathLength", "1");
+    node.setAttribute("stroke-dasharray", "1");
+    node.setAttribute("stroke-dashoffset", String(1 - local));
+    node.setAttribute("opacity", String(0.35 + local * 0.65));
+  });
+  group.querySelectorAll("polygon").forEach((node) => {
+    node.setAttribute("opacity", t > 0.72 ? "1" : String(Math.max(0, (t - 0.45) / 0.27)));
+  });
 }
 
 function setImage(img, file) {
@@ -493,7 +571,10 @@ export function createDemoStage(options = {}) {
   const root = document.createElement("div");
   root.className = `demo-stage${options.compact ? " is-compact" : ""}${options.flipbook ? " is-flipbook" : ""}`;
   root.setAttribute("aria-label", options.label || "Exercise demo");
-  if (options.flipbook) root.style.setProperty("--demo-fade", `${LIVE_FADE_MS}ms`);
+  if (options.flipbook) {
+    root.style.setProperty("--demo-fade", `${LIVE_FADE_MS}ms`);
+    root.classList.add("is-blend");
+  }
   root.append(stack);
   preloadDemoFrames();
   return {
@@ -506,7 +587,9 @@ export function createDemoStage(options = {}) {
     step: -1,
     overlayStep: -1,
     file: "",
+    nextFile: "",
     token: 0,
+    blend: 0,
   };
 }
 
@@ -514,12 +597,27 @@ function frameReady(img) {
   return !!(img && img.complete && img.naturalWidth);
 }
 
-export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = true, fadeMs } = {}) {
+function applyBlend(view, currentFile, nextFile, blend) {
+  const amount = Math.max(0, Math.min(1, Number(blend) || 0));
+  const current = view.imgA;
+  const incoming = view.imgB;
+  setImage(current, currentFile);
+  setImage(incoming, nextFile || currentFile);
+  current.classList.add("is-on");
+  incoming.classList.toggle("is-on", amount > 0.001);
+  current.style.opacity = String(1 - amount);
+  incoming.style.opacity = String(amount);
+  view.front = amount > 0.5 ? "b" : "a";
+  view.blend = amount;
+}
+
+export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = true, fadeMs, phase = 1, nextFile = "", blend = 0 } = {}) {
   if (!view || !view.root) return view;
   if (fadeMs != null) view.root.style.setProperty("--demo-fade", `${fadeMs}ms`);
-  const same = view.exerciseId === exerciseId && view.overlayStep === overlayStep && view.file === file;
+  const liveBlend = view.root.classList.contains("is-blend") || view.root.classList.contains("is-flipbook");
+  const same = view.exerciseId === exerciseId && view.overlayStep === overlayStep && view.file === file && view.nextFile === (nextFile || "") && Math.abs((view.blend || 0) - blend) < 0.01 && !liveBlend;
   if (same) {
-    paintOverlay(view.overlay, exerciseId, overlayStep);
+    paintOverlay(view.overlay, exerciseId, overlayStep, phase);
     return view;
   }
   const incoming = view.front === "a" ? view.imgB : view.imgA;
@@ -528,15 +626,21 @@ export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = t
   view.token = token;
   const apply = () => {
     if (view.token !== token) return;
-    paintOverlay(view.overlay, exerciseId, overlayStep);
-    if (!animate || !view.file || view.file === file) {
+    paintOverlay(view.overlay, exerciseId, overlayStep, phase);
+    if (liveBlend) {
+      applyBlend(view, file, nextFile || file, blend);
+    } else if (!animate || !view.file || view.file === file) {
       setImage(view.imgA, file);
       setImage(view.imgB, file);
+      view.imgA.style.opacity = "";
+      view.imgB.style.opacity = "";
       view.imgA.classList.add("is-on");
       view.imgB.classList.remove("is-on");
       view.front = "a";
     } else {
       setImage(incoming, file);
+      incoming.style.opacity = "";
+      outgoing.style.opacity = "";
       incoming.classList.add("is-on");
       outgoing.classList.remove("is-on");
       view.front = view.front === "a" ? "b" : "a";
@@ -545,21 +649,21 @@ export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = t
     view.step = overlayStep;
     view.overlayStep = overlayStep;
     view.file = file;
+    view.nextFile = nextFile || "";
     view.root.dataset.exercise = exerciseId;
     view.root.dataset.step = String(overlayStep);
     view.root.dataset.frame = file;
+    view.root.dataset.blend = String(Math.round((blend || 0) * 100));
   };
-  if (incoming.getAttribute("src") === demoSrc(file) && frameReady(incoming)) {
-    apply();
-    return view;
-  }
   const cached = preloaded.get(file);
-  if (cached && frameReady(cached) && (!animate || !view.file || view.file === file)) {
+  const nextCached = nextFile ? preloaded.get(nextFile) : null;
+  if ((cached && frameReady(cached) && (!nextFile || (nextCached && frameReady(nextCached)))) || (incoming.getAttribute("src") === demoSrc(file) && frameReady(incoming))) {
     apply();
     return view;
   }
   setImage(incoming, file);
-  if (frameReady(incoming)) apply();
+  if (nextFile) rememberImage(nextFile);
+  if (frameReady(incoming) && (!nextFile || frameReady(preloaded.get(nextFile) || incoming))) apply();
   else incoming.addEventListener("load", apply, { once: true });
   return view;
 }
@@ -572,12 +676,30 @@ export function showDemoStep(view, exerciseId, step, options = {}) {
 export function showLiveFrame(view, exerciseId, index, options = {}) {
   const loop = liveLoop(exerciseId);
   const frame = liveFrame(exerciseId, index);
+  const next = liveFrame(exerciseId, (Number(index) || 0) + 1);
   if (view && view.root) {
     view.root.classList.toggle("is-flipbook", loop.fadeMs <= HALO_FADE_MS);
+    view.root.classList.add("is-blend");
     view.root.style.setProperty("--demo-fade", `${loop.fadeMs}ms`);
     view.root.dataset.liveIndex = String(index);
   }
-  return showDemoFrame(view, exerciseId, frame.file, frame.overlay, { ...options, fadeMs: loop.fadeMs });
+  return showDemoFrame(view, exerciseId, frame.file, frame.overlay, {
+    ...options,
+    fadeMs: loop.fadeMs,
+    nextFile: options.nextFile || next.file,
+    blend: options.blend || 0,
+    phase: options.phase == null ? 1 : options.phase,
+  });
+}
+
+export function showLivePlayback(view, exerciseId, play, options = {}) {
+  if (!play) return showLiveFrame(view, exerciseId, 0, options);
+  return showLiveFrame(view, exerciseId, play.index, {
+    ...options,
+    nextFile: play.next && play.next.file,
+    blend: play.blend,
+    phase: play.phase,
+  });
 }
 
 export function visibleDemoImage(view) {

@@ -212,6 +212,7 @@ export class AudioEngine {
     this.unlocked = false;
     this.playToken = 0;
     this.seqToken = 0;
+    this.repChime = true;
     this.silentUrl = clipUrl("silent.wav");
   }
 
@@ -232,6 +233,10 @@ export class AudioEngine {
 
   setMode(mode) {
     this.mode = mode === "short" || mode === "chimes" ? mode : "full";
+  }
+
+  setRepChime(on) {
+    this.repChime = on !== false;
   }
 
   replaceBags(snapshot) {
@@ -326,7 +331,7 @@ export class AudioEngine {
     if (!AC) return null;
     if (!this.ctx) {
       try {
-        this.ctx = new AC();
+        this.ctx = new AC({ latencyHint: "interactive" });
       } catch {
         this.ctx = null;
       }
@@ -362,7 +367,14 @@ export class AudioEngine {
       tone(784, 0.16, "sine", now + 0.22, 0.04);
     } else if (kind === "prompt") tone(660, 0.08, "sine", now, 0.03);
     else if (kind === "pause") tone(440, 0.12, "sine", now, 0.03);
-    else tone(740, 0.06, "sine", now, 0.045);
+    else if (kind === "rep") {
+      if (this.repChime === false) return;
+      tone(932, 0.034, "sine", now, 0.016);
+    } else if (kind === "rep-final") {
+      if (this.repChime === false) return;
+      tone(988, 0.03, "sine", now, 0.018);
+      tone(1319, 0.046, "sine", now + 0.052, 0.016);
+    } else tone(740, 0.06, "sine", now, 0.045);
   }
 
   haltPlayback() {
@@ -569,7 +581,7 @@ export class AudioEngine {
 
   cue(event, detail = {}) {
     if (event === "rep") {
-      this.chime("rep");
+      if (detail.clean !== false) this.chime(detail.finishing ? "rep-final" : "rep");
       if (!this.allowed("rep_counts")) return;
       const rep = detail.rep;
       const exerciseId = detail.exerciseId;

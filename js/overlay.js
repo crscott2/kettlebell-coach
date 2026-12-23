@@ -3,6 +3,8 @@
  * Maps MediaPipe landmarks through the same object-fit transform as the <video>.
  */
 
+import { landmarkDrawAlpha } from "./engine.js";
+
 export const OVERLAY_JOINTS = [
   0, 7, 8,
   11, 12, 13, 14, 15, 16,
@@ -24,10 +26,10 @@ export const OVERLAY_EDGES = [
 
 const FAULT_JOINTS = {
   spine: [0, 7, 8, 11, 12, 23, 24],
-  knees: [23, 24, 25, 26, 27, 28, 29, 30, 31, 32],
-  level: [11, 12],
+  knees: [23, 24, 25, 26, 27, 28],
+  level: [0, 7, 8, 11, 12],
   depth: [23, 24, 25, 26],
-  lockout: [11, 12, 15, 16, 23, 24],
+  lockout: [11, 12, 13, 14, 15, 16],
 };
 
 const GOOD = "#10B981";
@@ -116,24 +118,38 @@ export function drawPoseOverlay(canvas, options = {}) {
     ? new Set(nearSide === "left" ? SIDE_FAR.left : SIDE_FAR.right)
     : new Set();
   const calibrating = !!options.calibrating;
-  const pulse = calibrating ? 0.55 + 0.45 * Math.sin((options.now || 0) / 180) : 0;
+  const now = options.now || 0;
+  const pulse = calibrating ? 0.55 + 0.45 * Math.sin(now / 180) : 0;
+  const faultPulse = tone === "bad" ? 0.55 + 0.45 * Math.sin(now / 130) : 0;
   const lockJoints = cameraAngle === "front"
     ? new Set([0, 11, 12, 23, 24, 25, 26])
     : new Set(nearSide === "right" ? [0, 12, 24, 26] : [0, 11, 23, 25]);
   const points = [];
+  const cleanTone = tone === "bad" ? "good" : tone;
 
   const pointAt = (index) => {
     const landmark = landmarks[index];
     if (!landmark || landmark.synthesized) return null;
-    if (vis(landmark) < minVis) return null;
-    if (farJoints.has(index) && vis(landmark) < 0.55) return null;
+    const visibility = vis(landmark);
+    const alpha = landmarkDrawAlpha(visibility, { minVis });
+    if (alpha <= 0.02) return null;
+    const far = farJoints.has(index);
     const projected = projectLandmark(landmark, box, width, height, mirror);
-    return { index, ...projected, bad: badJoints.has(index), dim: farJoints.has(index), vis: vis(landmark) };
+    const ghost = visibility < minVis || (far && visibility < 0.55);
+    return {
+      index,
+      ...projected,
+      bad: badJoints.has(index),
+      dim: far,
+      vis: visibility,
+      alpha: far ? alpha * 0.42 : alpha,
+      ghost,
+    };
   };
 
   const strokeFor = (bad) => {
-    if (bad) return { line: "rgba(255, 46, 59, 0.88)", glow: "rgba(255, 46, 59, 0.45)", width: 1.5, blur: 4 };
-    if (tone === "good") return { line: "rgba(16, 185, 129, 0.82)", glow: "rgba(16, 185, 129, 0.35)", width: 1.25, blur: 3 };
+    if (bad) return { line: "rgba(255, 46, 59, 0.92)", glow: "rgba(255, 46, 59, 0.55)", width: 1.7, blur: 5 };
+    if (cleanTone === "good") return { line: "rgba(16, 185, 129, 0.82)", glow: "rgba(16, 185, 129, 0.35)", width: 1.25, blur: 3 };
     return { line: "rgba(213, 221, 230, 0.78)", glow: "rgba(213, 221, 230, 0.18)", width: 1.15, blur: 2 };
   };
 
@@ -152,7 +168,8 @@ export function drawPoseOverlay(canvas, options = {}) {
     ctx.lineWidth = pa.dim || pb.dim ? Math.max(0.9, stroke.width - 0.25) : stroke.width;
     ctx.shadowColor = stroke.glow;
     ctx.shadowBlur = pa.dim || pb.dim ? 1 : stroke.blur;
-    ctx.globalAlpha = pa.dim || pb.dim ? 0.34 : Math.min(1, 0.55 + Math.min(pa.vis, pb.vis) * 0.45);
+    const edgeAlpha = Math.min(pa.alpha, pb.alpha);
+    ctx.globalAlpha = pa.ghost || pb.ghost ? Math.max(0.1, edgeAlpha * 0.7) : edgeAlpha;
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
@@ -190,13 +207,13 @@ export function drawPoseOverlay(canvas, options = {}) {
     if (!point) continue;
     points.push(point);
     const locked = calibrating && lockJoints.has(index) && !point.dim;
-    const radius = (index === 0 ? 2.7 : index >= 19 ? 2.05 : 2.35) + (locked ? 0.7 : 0);
-    const fill = point.bad ? BAD : locked ? "#34D399" : tone === "good" ? GOOD : NEUTRAL;
-    ctx.globalAlpha = point.dim ? 0.34 : Math.min(1, 0.62 + point.vis * 0.38);
+    const radius = (index === 0 ? 2.7 : index >= 19 ? 2.05 : 2.35) + (locked ? 0.7 : 0) + (point.bad ? 0.35 + faultPulse * 0.55 : 0);
+    const fill = point.bad ? BAD : locked ? "#34D399" : cleanTone === "good" ? GOOD : NEUTRAL;
+    ctx.globalAlpha = point.ghost ? Math.max(0.12, point.alpha) : point.alpha;
     if (point.bad) {
       ctx.beginPath();
-      ctx.arc(point.x, point.y, radius + 2.4, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(255, 46, 59, 0.18)";
+      ctx.arc(point.x, point.y, radius + 2.6 + faultPulse * 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 46, 59, ${0.16 + faultPulse * 0.16})`;
       ctx.fill();
     }
     if (locked) {
@@ -206,16 +223,18 @@ export function drawPoseOverlay(canvas, options = {}) {
       ctx.fill();
     }
     ctx.beginPath();
-    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    ctx.arc(point.x, point.y, point.ghost ? Math.max(1.1, radius - 0.7) : radius, 0, Math.PI * 2);
     ctx.fillStyle = fill;
-    ctx.shadowColor = point.bad ? "rgba(255, 46, 59, 0.7)" : (locked || tone === "good") ? "rgba(16, 185, 129, 0.55)" : "rgba(213, 221, 230, 0.28)";
-    ctx.shadowBlur = locked ? 5 : tone === "idle" && !point.bad ? 2 : 3.5;
+    ctx.shadowColor = point.bad ? "rgba(255, 46, 59, 0.7)" : (locked || cleanTone === "good") ? "rgba(16, 185, 129, 0.55)" : "rgba(213, 221, 230, 0.28)";
+    ctx.shadowBlur = point.ghost ? 0 : locked ? 5 : cleanTone === "idle" && !point.bad ? 2 : 3.5;
     ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, Math.max(0.7, radius - 1.15), 0, Math.PI * 2);
-    ctx.fillStyle = point.bad || locked || tone === "good" ? "#F4FFF9" : "#F7FAFC";
-    ctx.fill();
+    if (!point.ghost) {
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, Math.max(0.7, radius - 1.15), 0, Math.PI * 2);
+      ctx.fillStyle = point.bad || locked || cleanTone === "good" ? "#F4FFF9" : "#F7FAFC";
+      ctx.fill();
+    }
     ctx.globalAlpha = 1;
   }
 
