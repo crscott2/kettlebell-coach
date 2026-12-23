@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.7.0";
-export const CACHE_NAME = "kb-coach-v27";
+export const VERSION = "1.8.0";
+export const CACHE_NAME = "kb-coach-v28";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -110,6 +110,7 @@ export function freshState(now = new Date()) {
       micDefaultOffMigrated: true,
       autoSync: true,
       menuExerciseLaunch: false,
+      repChime: true,
     },
     modifiers: { repDelta: 0, timeDelta: 0, restDelta: 0 },
     logs: [],
@@ -145,6 +146,7 @@ export function normalizeState(raw) {
   // Existing installs never stored this flag. Keep auto-sync on unless the user turns it off.
   settings.autoSync = settings.autoSync !== false;
   settings.menuExerciseLaunch = settings.menuExerciseLaunch === true;
+  settings.repChime = settings.repChime !== false;
   // Saved installs from v1.3.6–v1.3.9 never stored this flag. Force mic commands
   // off once, then honor an explicit opt-in on later loads.
   if (rawSettings.micDefaultOffMigrated === true) {
@@ -450,6 +452,109 @@ function lowConfidence(pose, key, min = 0.45) {
   return jointConfidence(pose, key) < min;
 }
 
+export function landmarkDrawAlpha(visibility, { minVis = 0.45, ghostFloor = 0.08 } = {}) {
+  const vis = clamp(Number(visibility) || 0, 0, 1);
+  if (vis <= ghostFloor) return 0;
+  if (vis >= minVis) return Math.min(1, 0.58 + vis * 0.42);
+  const t = (vis - ghostFloor) / Math.max(0.01, minVis - ghostFloor);
+  return 0.12 + t * 0.28;
+}
+
+export const BELL_WEIGHTS_LB = [15, 20, 25, 30, 35, 40, 44, 53];
+
+export function bellWeightLb(settings) {
+  const weight = Number(settings && settings.weight);
+  if (!Number.isFinite(weight) || weight <= 0) return null;
+  const lb = settings && settings.weightUnit === "kg" ? weight * 2.2046226218 : weight;
+  return Math.round(lb * 10) / 10;
+}
+
+export const FORM_LEAK_COPY = {
+  spine: "Keep a flatter back through the hinge and pull",
+  depth: "Hit full depth before you stand or finish the rep",
+  knees: "Keep the knees tracking out over the midfoot",
+  lockout: "Finish each rep standing tall with the ribs down",
+  level: "Stay square and level — don't lean into the bell",
+};
+
+export function formLeakCopy(fault) {
+  return FORM_LEAK_COPY[fault] || "Clean up the shape before the next set";
+}
+
+export function restStanceBadge(angle) {
+  return angle === "front" ? "NEXT · FRONT VIEW" : "NEXT · SIDE VIEW";
+}
+
+export function sideHudLabel(exercise, block) {
+  if (!exercise || !exercise.perSide) return "";
+  return (Number(block) || 0) % 2 === 0 ? "LEFT" : "RIGHT";
+}
+
+export function repQualityTone(result) {
+  if (!result || !result.counted) return null;
+  if (result.clean && result.tempo !== "too_fast" && result.tempo !== "too_slow") return "good";
+  return "amber";
+}
+
+export function emptyFormLog() {
+  return {
+    faults: { spine: 0, knees: 0, depth: 0, lockout: 0, level: 0 },
+    exercises: {},
+  };
+}
+
+export function noteFormFault(log, exercise, fault) {
+  if (!log || !fault) return log;
+  if (!log.faults[fault]) log.faults[fault] = 0;
+  log.faults[fault] += 1;
+  if (exercise && exercise.id) {
+    const row = log.exercises[exercise.id] || { id: exercise.id, name: exercise.name || exercise.id, reps: 0, clean: 0, faults: { spine: 0, knees: 0, depth: 0, lockout: 0, level: 0 } };
+    if (!row.faults[fault]) row.faults[fault] = 0;
+    row.faults[fault] += 1;
+    log.exercises[exercise.id] = row;
+  }
+  return log;
+}
+
+export function noteFormRep(log, exercise, clean) {
+  if (!log || !exercise || !exercise.id) return log;
+  const row = log.exercises[exercise.id] || { id: exercise.id, name: exercise.name || exercise.id, reps: 0, clean: 0, faults: { spine: 0, knees: 0, depth: 0, lockout: 0, level: 0 } };
+  row.reps += 1;
+  if (clean) row.clean += 1;
+  log.exercises[exercise.id] = row;
+  return log;
+}
+
+export function buildFormRecap({ cleanPct = 0, formLog } = {}) {
+  const log = formLog && typeof formLog === "object" ? formLog : emptyFormLog();
+  const faults = log.faults || {};
+  const ranked = Object.entries(faults).filter(([, count]) => Number(count) > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const topFault = ranked.length ? ranked[0][0] : null;
+  const rows = Object.values(log.exercises || {}).filter((row) => row && row.reps > 0);
+  let cleanest = null;
+  for (const row of rows) {
+    const pct = row.reps ? row.clean / row.reps : 0;
+    if (!cleanest || pct > cleanest.pct || (pct === cleanest.pct && row.reps > cleanest.reps)) {
+      cleanest = { id: row.id, name: row.name, pct, reps: row.reps, clean: row.clean };
+    }
+  }
+  const exerciseSummary = rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    reps: row.reps,
+    clean: row.clean,
+    cleanPct: row.reps ? Math.round((100 * row.clean) / row.reps) : 0,
+  }));
+  return {
+    formScore: Math.max(0, Math.min(100, Math.round(Number(cleanPct) || 0))),
+    cleanestExercise: cleanest ? cleanest.name : null,
+    topFormLeak: topFault ? formLeakCopy(topFault) : "Clean session — no major form leaks",
+    topFault,
+    faultCounts: { ...faults },
+    exerciseSummary,
+  };
+}
+
 export function assessForm(pose, pattern, ctx = {}) {
   const tuned = thresholdBag(pattern, ctx.exerciseId);
   const midlineSpine = pattern === "row" || pattern === "plank";
@@ -520,9 +625,12 @@ export function assessForm(pose, pattern, ctx = {}) {
   if (pattern === "march" || pattern === "halo" || pattern === "plank" || pattern === "row") {
     checks.knees = "pass";
   }
-  if (lowConfidence(pose, "spine")) checks.spine = "pending";
-  if (lowConfidence(pose, "knees", 0.55)) checks.knees = "pending";
-  if (lowConfidence(pose, "level")) checks.level = "pending";
+  const spineWeight = clamp((jointConfidence(pose, "spine") - 0.22) / 0.5, 0, 1);
+  const kneeWeight = clamp((jointConfidence(pose, "knees") - 0.28) / 0.5, 0, 1);
+  const levelWeight = clamp((jointConfidence(pose, "level") - 0.22) / 0.5, 0, 1);
+  if (lowConfidence(pose, "spine") || spineWeight < 0.42) checks.spine = "pending";
+  if (lowConfidence(pose, "knees", 0.55) || kneeWeight < 0.48) checks.knees = "pending";
+  if (lowConfidence(pose, "level") || levelWeight < 0.42) checks.level = "pending";
   if (lowConfidence(pose, pattern === "squat" ? "knees" : pattern === "row" || pattern === "plank" ? "elbow" : "hip")) {
     if (checks.depth === "fail") checks.depth = "pending";
   }
@@ -599,6 +707,7 @@ export function createRepCounter(pattern, exerciseId) {
   let lastRepMs = null;
   let tempo = null;
   let tempoCue = false;
+  let lastClean = false;
 
   function snapshot(extra) {
     return {
@@ -611,12 +720,14 @@ export function createRepCounter(pattern, exerciseId) {
       tempo,
       lastRepMs,
       tempoCue,
+      lastClean,
       ...extra,
     };
   }
 
   function note(clean) {
     reps += 1;
+    lastClean = !!clean;
     if (clean) {
       cleanReps += 1;
       streak += 1;
@@ -833,6 +944,7 @@ export function createRepCounter(pattern, exerciseId) {
     lastRepMs = null;
     tempo = null;
     tempoCue = false;
+    lastClean = false;
     clearRepClock();
   }
 
@@ -1861,7 +1973,7 @@ export function evaluateMilestones(state, extras = {}) {
 }
 
 export function buildEntry(summary) {
-  return {
+  const entry = {
     id: summary.id,
     date: summary.date,
     program: summary.program,
@@ -1872,13 +1984,20 @@ export function buildEntry(summary) {
     prs: summary.prs || [],
     weeklyCount: summary.weeklyCount,
   };
+  if (summary.topFormLeak) entry.topFormLeak = summary.topFormLeak;
+  if (summary.cleanestExercise) entry.cleanestExercise = summary.cleanestExercise;
+  if (summary.formScore != null) entry.formScore = summary.formScore;
+  if (Array.isArray(summary.exerciseSummary) && summary.exerciseSummary.length) entry.exerciseSummary = summary.exerciseSummary;
+  if (summary.faultCounts && typeof summary.faultCounts === "object") entry.faultCounts = summary.faultCounts;
+  if (Number.isFinite(Number(summary.bellWeightLb)) && Number(summary.bellWeightLb) > 0) entry.bellWeightLb = Number(summary.bellWeightLb);
+  return entry;
 }
 
 export function formatSummary(entry) {
   const mins = Math.max(1, Math.round((entry.duration || 0) / 60));
   const prs = entry.prs && entry.prs.length ? entry.prs.join("; ") : "None";
   const difficulty = { easy: "Too easy", right: "Just right", tough: "Tough" }[entry.difficulty] || "Not set";
-  return [
+  const lines = [
     `Kettlebell Coach — ${entry.date}`,
     `Program: ${entry.program}`,
     `Duration: ${mins} min`,
@@ -1886,7 +2005,12 @@ export function formatSummary(entry) {
     `Difficulty: ${difficulty}`,
     `PRs: ${prs}`,
     `Week: ${entry.weeklyCount} session${entry.weeklyCount === 1 ? "" : "s"}`,
-  ].join("\n");
+  ];
+  if (entry.formScore != null) lines.push(`Form score: ${entry.formScore}`);
+  if (entry.cleanestExercise) lines.push(`Cleanest: ${entry.cleanestExercise}`);
+  if (entry.topFormLeak) lines.push(`Form leak: ${entry.topFormLeak}`);
+  if (entry.bellWeightLb) lines.push(`Bell: ${entry.bellWeightLb} lb`);
+  return lines.join("\n");
 }
 
 export function collectPRs(before, session) {

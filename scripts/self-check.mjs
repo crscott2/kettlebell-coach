@@ -53,11 +53,21 @@ import {
   weekKey,
   VERSION,
   CACHE_NAME,
+  restStanceBadge,
+  sideHudLabel,
+  repQualityTone,
+  emptyFormLog,
+  noteFormFault,
+  noteFormRep,
+  buildFormRecap,
+  bellWeightLb,
+  landmarkDrawAlpha,
+  BELL_WEIGHTS_LB,
 } from "../js/engine.js";
 import { dayPlan, expressPlan, formatDose, EXERCISES, WARMUP, WARMUP_TUTORIAL, singleExercisePlan } from "../js/program.js";
 import { buildManifest, validateCatalog } from "./ara-catalog.mjs";
 import { clipFitsExercise, faultClipFilter, faultClipIds, tempoClipFilter, tempoClipIds, tempoFallbackText, clipsAvoidingRecent, createRecentClipRing, clipMentionsFeet, FAULT_COOLDOWN_MS, TEMPO_COOLDOWN_MS } from "../js/audio.js";
-import { demoSequence } from "../js/demo-stage.js";
+import { demoSequence, livePlayback, liveLoop } from "../js/demo-stage.js";
 import { createLandmarkSmoother } from "../js/pose.js";
 import { syncWorkout, syncWorkouts } from "../js/sync.js";
 
@@ -499,13 +509,13 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.7.0" && CACHE_NAME === "kb-coach-v27" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v26"') && !sw.includes('"kb-coach-v25"') && !sw.includes('"kb-coach-v24"') && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
+check("version", VERSION === "1.8.0" && CACHE_NAME === "kb-coach-v28" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v27"') && !sw.includes('"kb-coach-v26"') && !sw.includes('"kb-coach-v25"') && !sw.includes('"kb-coach-v24"') && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
 const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
 check("standalone landscape", manifestJson.display === "standalone" && manifestJson.orientation === "landscape" && String(manifestJson.background_color).toLowerCase() === "#1a1c1e" && String(manifestJson.theme_color).toLowerCase() === "#1a1c1e");
-check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.7.0") && html.includes("assets/favicon-32.png?v=1.7.0") && html.includes("assets/favicon-64.png?v=1.7.0") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
+check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.8.0") && html.includes("assets/favicon-32.png?v=1.8.0") && html.includes("assets/favicon-64.png?v=1.8.0") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
 check("sync now ui", mainJs.includes("Sync Now") && mainJs.includes("syncWorkouts") && mainJs.includes("No local workouts to sync yet.") && mainJs.includes("Already up to date.") && mainJs.includes("Saved on this device. Sync failed:"));
 const autoSyncFresh = freshState();
 const autoSyncLegacy = normalizeState({ version: 1, settings: { audioMode: "full" } });
@@ -894,6 +904,28 @@ function jsonResponse(status, body) {
 }
 
 globalThis.fetch = originalFetch;
+
+check("rest stance badge", restStanceBadge("side") === "NEXT · SIDE VIEW" && restStanceBadge("front") === "NEXT · FRONT VIEW" && mainJs.includes("restStanceBadge") && mainJs.includes("session.restLeft <= 5000") && css.includes(".rest-stance"));
+check("side hud labels", sideHudLabel(EXERCISES.row, 0) === "LEFT" && sideHudLabel(EXERCISES.row, 1) === "RIGHT" && sideHudLabel(EXERCISES.deadlift, 0) === "" && EXERCISES.row.perSide && EXERCISES.march.perSide && EXERCISES.gorilla.perSide && EXERCISES.halo.perSide && EXERCISES.plank.perSide && mainJs.includes("side-pill") && css.includes(".side-pill"));
+check("rep quality tone", repQualityTone({ counted: true, clean: true, tempo: "good" }) === "good" && repQualityTone({ counted: true, clean: false, tempo: "good" }) === "amber" && repQualityTone({ counted: true, clean: true, tempo: "too_fast" }) === "amber" && mainJs.includes("rep-quality") && css.includes("#FFB020"));
+const leakLog = emptyFormLog();
+noteFormFault(leakLog, EXERCISES.deadlift, "spine");
+noteFormFault(leakLog, EXERCISES.deadlift, "spine");
+noteFormRep(leakLog, EXERCISES.deadlift, true);
+noteFormRep(leakLog, EXERCISES.squat, true);
+noteFormRep(leakLog, EXERCISES.squat, true);
+const leakRecap = buildFormRecap({ cleanPct: 82, formLog: leakLog });
+const cleanRecap = buildFormRecap({ cleanPct: 100, formLog: emptyFormLog() });
+check("form recap", leakRecap.topFormLeak.includes("flatter back") && leakRecap.cleanestExercise === "Goblet Squat" && cleanRecap.topFormLeak === "Clean session — no major form leaks" && mainJs.includes("form-recap") && mainJs.includes("Watch next"));
+const weighted = buildEntry({ ...entry, topFormLeak: leakRecap.topFormLeak, cleanestExercise: leakRecap.cleanestExercise, formScore: 82, exerciseSummary: leakRecap.exerciseSummary, faultCounts: leakRecap.faultCounts, bellWeightLb: 35 });
+check("sync recap fields", weighted.topFormLeak === leakRecap.topFormLeak && weighted.cleanestExercise === "Goblet Squat" && weighted.bellWeightLb === 35 && formatSummary(weighted).includes("Form leak:") && formatSummary(entry).includes("Clean: 90%"));
+check("bell weight setting", BELL_WEIGHTS_LB.join(",") === "15,20,25,30,35,40,44,53" && bellWeightLb({ weight: 35, weightUnit: "lb" }) === 35 && bellWeightLb({ weight: null }) == null && freshState().settings.weight == null && freshState().settings.repChime === true && mainJs.includes("Optional bell weight") && mainJs.includes("Save custom lb") && mainJs.includes("None") && mainJs.includes("bellWeightLb(state.settings)"));
+check("rep chime toggle", mainJs.includes("Rep chime: On") && audioJs.includes("rep-final") && audioJs.includes("setRepChime") && audioJs.includes("latencyHint"));
+check("occlusion fade", landmarkDrawAlpha(0.9) > 0.8 && landmarkDrawAlpha(0.2) > 0 && landmarkDrawAlpha(0.2) < 0.4 && landmarkDrawAlpha(0.02) === 0 && overlayJs.includes("landmarkDrawAlpha") && overlayJs.includes("#FF2E3B") && overlayJs.includes("faultPulse"));
+const swingPlay = livePlayback(0, "swing");
+const swingLater = livePlayback(liveLoop("swing").frames[0].holdMs + 10, "swing");
+check("smooth live playback", swingPlay.index === 0 && swingLater.index === 1 && typeof swingPlay.blend === "number" && demoStageJs.includes("preloadExerciseFrames") && demoStageJs.includes("showLivePlayback") && demoStageJs.includes("is-blend") && css.includes(".demo-stage.is-blend") && css.includes("radial-gradient(ellipse at 50% 38%") && mainJs.includes("showLivePlayback"));
+check("home recap polish", css.includes("font-variant-numeric: tabular-nums") && css.includes("--spring") && css.includes("inset 0 1px 0 rgba(255, 255, 255, 0.1)"));
 
 console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
 process.exit(failed ? 1 : 0);
