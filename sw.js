@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v28. App version v1.8.0. */
-const CACHE = "kb-coach-v28";
+/* KB Coach service worker. Cache name kb-coach-v29. App version v1.9.0. */
+const CACHE = "kb-coach-v29";
 const ASSETS = [
   "./",
   "./index.html",

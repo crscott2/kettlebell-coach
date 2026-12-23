@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.8.0";
-export const CACHE_NAME = "kb-coach-v28";
+export const VERSION = "1.9.0";
+export const CACHE_NAME = "kb-coach-v29";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -16,6 +16,15 @@ const PATTERN_EXERCISE = {
   march: "march",
   halo: "halo",
   plank: "plank",
+  pushup: "pushup",
+  curl: "hornCurl",
+  thruster: "thruster",
+  trident: "trident",
+  twist: "russianTwist",
+  legraise: "seatedLegRaise",
+  chop: "woodchop",
+  kickback: "kickback",
+  pullover: "curlPullover",
 };
 
 let motionLibrary = null;
@@ -321,11 +330,26 @@ export const TEMPO_BOUNDS = {
   deadlift: { tooFastBelow: 1300, tooSlowAbove: 5500 },
   squat: { tooFastBelow: 1300, tooSlowAbove: 5500 },
   row: { tooFastBelow: 1100, tooSlowAbove: 5500 },
+  twoHandRow: { tooFastBelow: 1100, tooSlowAbove: 5500 },
   gorilla: { tooFastBelow: 1100, tooSlowAbove: 5500 },
   halo: { tooFastBelow: 1100, tooSlowAbove: 5500 },
+  kneelingHalo: { tooFastBelow: 1100, tooSlowAbove: null },
   march: { tooFastBelow: 900, tooSlowAbove: null },
   plank: { tooFastBelow: 1100, tooSlowAbove: null },
+  plankPass: { tooFastBelow: 900, tooSlowAbove: null },
   swing: { tooFastBelow: 850, tooSlowAbove: 2200 },
+  pushup: { tooFastBelow: 900, tooSlowAbove: 5500 },
+  offsetPushup: { tooFastBelow: 800, tooSlowAbove: null },
+  hornCurl: { tooFastBelow: 800, tooSlowAbove: 5500 },
+  kneelingHornCurl: { tooFastBelow: 800, tooSlowAbove: null },
+  handToHandCurl: { tooFastBelow: 700, tooSlowAbove: null },
+  thruster: { tooFastBelow: 1100, tooSlowAbove: 5500 },
+  trident: { tooFastBelow: 800, tooSlowAbove: null },
+  russianTwist: { tooFastBelow: 700, tooSlowAbove: null },
+  seatedLegRaise: { tooFastBelow: 800, tooSlowAbove: null },
+  woodchop: { tooFastBelow: 700, tooSlowAbove: null },
+  kickback: { tooFastBelow: 700, tooSlowAbove: null },
+  curlPullover: { tooFastBelow: 900, tooSlowAbove: null },
 };
 
 export function tempoExerciseId(pattern, exerciseId) {
@@ -437,8 +461,13 @@ export function bannerCopy({ fault, phase, remaining, timed, secondsLeft, tempo,
 }
 
 export function angleFor(pattern, pose) {
-  if (pattern === "squat") return pose.kneeAngle;
-  if (pattern === "row" || pattern === "plank") return pose.elbowAngle;
+  if (pattern === "squat" || pattern === "thruster") return pose.kneeAngle;
+  if (pattern === "row" || pattern === "plank" || pattern === "pushup" || pattern === "curl" || pattern === "kickback" || pattern === "pullover" || pattern === "trident") {
+    return Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : pose.elbowAngle;
+  }
+  if (pattern === "twist") return pose.twistAngle || 0;
+  if (pattern === "chop") return pose.wristHeight || 0;
+  if (pattern === "legraise") return pose.hipAngle;
   return pose.hipAngle;
 }
 
@@ -557,7 +586,7 @@ export function buildFormRecap({ cleanPct = 0, formLog } = {}) {
 
 export function assessForm(pose, pattern, ctx = {}) {
   const tuned = thresholdBag(pattern, ctx.exerciseId);
-  const midlineSpine = pattern === "row" || pattern === "plank";
+  const midlineSpine = pattern === "row" || pattern === "plank" || pattern === "pushup";
   const baseline = ctx.calibration || pose.calibration || null;
   const spineValue = midlineSpine && Number.isFinite(pose.spineAngleMidline) ? pose.spineAngleMidline : pose.spineAngle;
   const spineCut = baseline && Number.isFinite(baseline.spineAngle)
@@ -578,20 +607,34 @@ export function assessForm(pose, pattern, ctx = {}) {
   const angle = pattern === "row" || pattern === "plank"
     ? (Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : pose.elbowAngle)
     : angleFor(pattern, pose);
-  const depthCut = pattern === "squat"
+  const depthCut = pattern === "squat" || pattern === "thruster"
     ? (tuned.depthCutKneeAngle ?? 110)
     : pattern === "row"
       ? (tuned.depthCutElbowAngle ?? 95)
       : pattern === "plank"
         ? (tuned.pullDetectElbowBelow ?? 145)
-        : (tuned.depthCutHipAngle ?? 120);
-  const lockCut = pattern === "squat"
+        : pattern === "pushup"
+          ? 110
+          : pattern === "curl" || pattern === "pullover"
+            ? 80
+            : pattern === "kickback"
+              ? 150
+              : pattern === "trident"
+                ? 150
+                : pattern === "legraise"
+                  ? 120
+                  : (tuned.depthCutHipAngle ?? 120);
+  const lockCut = pattern === "squat" || pattern === "thruster"
     ? (baseline && Number.isFinite(baseline.kneeAngle) ? Math.min(tuned.lockCutKneeAngle ?? 158, baseline.kneeAngle - 8) : (tuned.lockCutKneeAngle ?? 158))
     : pattern === "row"
       ? (tuned.lockCutElbowAngle ?? 150)
       : pattern === "plank"
         ? (tuned.resetCountElbowAbove ?? 165)
-        : (baseline && Number.isFinite(baseline.hipAngle) ? Math.min(tuned.lockCutHipAngle ?? 158, baseline.hipAngle - 8) : (tuned.lockCutHipAngle ?? 158));
+        : pattern === "pushup" || pattern === "curl" || pattern === "pullover" || pattern === "kickback" || pattern === "trident"
+          ? 150
+          : pattern === "legraise"
+            ? 150
+            : (baseline && Number.isFinite(baseline.hipAngle) ? Math.min(tuned.lockCutHipAngle ?? 158, baseline.hipAngle - 8) : (tuned.lockCutHipAngle ?? 158));
 
   if (pattern === "march" || pattern === "halo") {
     const tall = tuned.torsoFromHorizontalMin ?? 75;
@@ -622,8 +665,30 @@ export function assessForm(pose, pattern, ctx = {}) {
     checks.depth = "fail";
   }
 
-  if (pattern === "march" || pattern === "halo" || pattern === "plank" || pattern === "row") {
+  if (pattern === "march" || pattern === "halo" || pattern === "plank" || pattern === "row" || pattern === "pushup" || pattern === "curl" || pattern === "kickback" || pattern === "pullover" || pattern === "trident" || pattern === "twist" || pattern === "chop" || pattern === "legraise") {
     checks.knees = "pass";
+  }
+
+  if (pattern === "pushup" || pattern === "plank") {
+    if ((pose.torsoFromHorizontal || 0) > 38) checks.spine = "fail";
+  }
+  if (pattern === "curl" || pattern === "pullover" || pattern === "trident") {
+    if ((pose.torsoFromHorizontal || 0) < 62) checks.spine = "fail";
+  }
+  if (pattern === "thruster" && ctx.phase === "up" && Number.isFinite(pose.wristHeight) && pose.wristHeight > 0.95 && (pose.spineAngle || 180) < 150) {
+    checks.spine = "fail";
+  }
+  if (pattern === "kickback" && (pose.hipAngle || 180) > 145) {
+    checks.depth = ctx.reachedDepth ? checks.depth : "pending";
+  }
+  if (pattern === "twist") {
+    checks.depth = Math.abs(pose.twistAngle || 0) > 0.08 ? "pass" : "pending";
+    checks.lockout = Math.abs(pose.twistAngle || 0) < 0.04 ? "pass" : "pending";
+    checks.level = Math.abs(pose.twistAngle || 0) > 0.28 ? "fail" : "pass";
+  }
+  if (pattern === "chop") {
+    checks.depth = (pose.wristHeight || 0) < 0.35 ? "pass" : "pending";
+    checks.lockout = (pose.wristHeight || 0) > 0.7 ? "pass" : "pending";
   }
   const spineWeight = clamp((jointConfidence(pose, "spine") - 0.22) / 0.5, 0, 1);
   const kneeWeight = clamp((jointConfidence(pose, "knees") - 0.28) / 0.5, 0, 1);
@@ -840,15 +905,107 @@ export function createRepCounter(pattern, exerciseId) {
       return snapshot({ counted, clean, faults });
     }
 
-    const angle = pattern === "row" && Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : angleFor(pattern, pose);
+    if (pattern === "kickback" || pattern === "trident") {
+      const elbow = Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : pose.elbowAngle;
+      if (elbow < 110) {
+        crossArmed = true;
+        markRepStart(t);
+      }
+      if (crossArmed && elbow > 150 && t - lastCountAt >= 400) {
+        const hadSafetyFault = dirty || faults.spine === "fail";
+        crossArmed = false;
+        clean = !hadSafetyFault;
+        note(clean);
+        counted = true;
+        lastCountAt = t;
+        finishTempo(t, hadSafetyFault);
+        dirty = false;
+      }
+      return snapshot({ counted, clean, faults });
+    }
+
+    if (pattern === "twist") {
+      const twist = Number(pose.twistAngle) || 0;
+      if (Math.abs(twist) > 0.08) {
+        crossArmed = true;
+        markRepStart(t);
+      }
+      if (crossArmed && Math.abs(twist) < 0.035 && t - lastCountAt >= 350) {
+        const hadSafetyFault = dirty || faults.spine === "fail" || faults.level === "fail";
+        crossArmed = false;
+        clean = !hadSafetyFault;
+        note(clean);
+        counted = true;
+        lastCountAt = t;
+        finishTempo(t, hadSafetyFault);
+        dirty = false;
+      }
+      return snapshot({ counted, clean, faults });
+    }
+
+    if (pattern === "chop") {
+      const height = Number(pose.wristHeight) || 0;
+      if (height > 0.7) {
+        crossArmed = true;
+        markRepStart(t);
+      }
+      if (crossArmed && height < 0.35 && t - lastCountAt >= 400) {
+        const hadSafetyFault = dirty || faults.spine === "fail";
+        crossArmed = false;
+        clean = !hadSafetyFault;
+        note(clean);
+        counted = true;
+        lastCountAt = t;
+        finishTempo(t, hadSafetyFault);
+        dirty = false;
+      }
+      return snapshot({ counted, clean, faults });
+    }
+
+    if (pattern === "thruster") {
+      const knee = pose.kneeAngle;
+      if (phase === "top" && knee < 140) {
+        phase = "down";
+        markRepStart(t);
+      }
+      if ((phase === "down" || phase === "top") && knee <= 110) {
+        phase = "bottom";
+        reachedDepth = true;
+        markRepStart(t);
+      }
+      if (phase === "bottom" && knee > 122) phase = "up";
+      if (phase === "up" && knee >= 158 && (pose.wristHeight || 0) >= 0.85 && t - lastCountAt >= 450) {
+        const hadSafetyFault = dirty || !reachedDepth || faults.spine === "fail";
+        clean = !dirty && reachedDepth && faults.spine !== "fail";
+        note(clean);
+        counted = true;
+        lastCountAt = t;
+        phase = "top";
+        finishTempo(t, hadSafetyFault);
+        dirty = false;
+        reachedDepth = false;
+      }
+      return snapshot({ counted, clean, faults });
+    }
+
+    const angle = (pattern === "row" || pattern === "pushup" || pattern === "curl" || pattern === "pullover" || pattern === "legraise") && Number.isFinite(pose.elbowAngleWorking) && pattern !== "legraise"
+      ? pose.elbowAngleWorking
+      : angleFor(pattern, pose);
     const tuned = thresholdBag(pattern, exerciseId);
     const baseline = pose.calibration || null;
-    const depth = pattern === "squat" ? (tuned.depthCutKneeAngle ?? 110) : pattern === "row" ? (tuned.depthCutElbowAngle ?? 95) : (tuned.depthCutHipAngle ?? 120);
-    const lock = pattern === "row"
+    const depth = pattern === "squat" ? (tuned.depthCutKneeAngle ?? 110)
+      : pattern === "row" ? (tuned.depthCutElbowAngle ?? 95)
+      : pattern === "pushup" ? 110
+      : pattern === "curl" || pattern === "pullover" ? 80
+      : pattern === "legraise" ? 120
+      : (tuned.depthCutHipAngle ?? 120);
+    const lock = pattern === "row" || pattern === "pushup" || pattern === "curl" || pattern === "pullover"
       ? (tuned.lockCutElbowAngle ?? 150)
       : pattern === "squat"
         ? (baseline && Number.isFinite(baseline.kneeAngle) ? Math.min(tuned.lockCutKneeAngle ?? 158, baseline.kneeAngle - 8) : (tuned.lockCutKneeAngle ?? 158))
-        : (baseline && Number.isFinite(baseline.hipAngle) ? Math.min(tuned.lockCutHipAngle ?? 158, baseline.hipAngle - 8) : (tuned.lockCutHipAngle ?? 158));
+        : pattern === "legraise"
+          ? 150
+          : (baseline && Number.isFinite(baseline.hipAngle) ? Math.min(tuned.lockCutHipAngle ?? 158, baseline.hipAngle - 8) : (tuned.lockCutHipAngle ?? 158));
 
     if (phase === "top" && angle < depth + 30) {
       phase = "down";
@@ -1035,6 +1192,7 @@ function curvePose(tMs, options, curve) {
     source: "demo",
     landmarks: null,
     haloAngle: wrapAngle(read("haloAngleAppUnwrapped", read("haloAngleMidUnwrapped", 0))),
+    twistAngle: 0,
     demoJoints: options.pin ? null : textbookDemoJoints(exerciseId, options.demoU ?? u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
     demoBounds: null,
     exerciseId: options.exerciseId || exerciseId,
@@ -1079,6 +1237,39 @@ export function demoPose(tMs, options = {}) {
     hip = 172;
     phaseHint = 1;
     wristHeight = 0.95;
+  } else if (pattern === "pushup") {
+    elbow = wave(u, 168, 82);
+    hip = 168;
+    phaseHint = 0.5;
+    wristHeight = 0.2;
+  } else if (pattern === "curl" || pattern === "pullover") {
+    elbow = wave(u, 168, 58);
+    hip = 172;
+    phaseHint = 1;
+    wristHeight = pattern === "pullover" ? wave(u, 0.2, 1.05) : wave(u, 0.15, 0.7);
+  } else if (pattern === "thruster") {
+    knee = wave(u, 168, 96);
+    const depthness = clamp((168 - knee) / (168 - 96), 0, 1);
+    hip = lerp(168, 115, depthness);
+    phaseHint = 1 - depthness;
+    wristHeight = u > 0.55 ? lerp(0.35, 1.15, (u - 0.55) / 0.45) : 0.35;
+  } else if (pattern === "trident" || pattern === "kickback") {
+    elbow = wave(u, 78, 168);
+    hip = pattern === "kickback" ? 108 : 120;
+    phaseHint = 1;
+    wristHeight = wave(u, 0.35, 0.7);
+  } else if (pattern === "twist") {
+    hip = 130;
+    phaseHint = 1;
+    wristHeight = 0.45;
+  } else if (pattern === "chop") {
+    hip = 160;
+    phaseHint = 1;
+    wristHeight = wave(u, 0.95, 0.2);
+  } else if (pattern === "legraise") {
+    hip = wave(u, 168, 95);
+    phaseHint = 1;
+    wristHeight = 0.2;
   } else {
     hip = wave(u, 168, 92);
     const depthness = clamp((168 - hip) / (168 - 92), 0, 1);
@@ -1086,10 +1277,14 @@ export function demoPose(tMs, options = {}) {
     knee = 164;
     wristHeight = pattern === "swing" ? phaseHint : 0.08;
   }
-  const torso = pattern === "march" || pattern === "halo" ? 88 : lerp(88, 40, clamp((168 - hip) / 78, 0, 1));
+  const torso = pattern === "march" || pattern === "halo" || pattern === "curl" || pattern === "pullover" || pattern === "trident" || pattern === "twist" || pattern === "chop"
+    ? 88
+    : pattern === "pushup" || pattern === "plank"
+      ? 12
+      : lerp(88, 40, clamp((168 - hip) / 78, 0, 1));
   let spine = 172;
   if (options.form === "bad" && hip < 155 && pattern !== "march") spine = 128;
-  if (options.form === "bad" && (pattern === "march" || pattern === "halo")) spine = 130;
+  if (options.form === "bad" && (pattern === "march" || pattern === "halo" || pattern === "pushup" || pattern === "curl")) spine = 130;
   const pose = {
     inFrame: !options.out,
     hipAngle: hip,
@@ -1107,6 +1302,7 @@ export function demoPose(tMs, options = {}) {
     source: "demo",
     landmarks: null,
     haloAngle: pattern === "halo" ? (tMs / 700) * Math.PI * 2 : 0,
+    twistAngle: pattern === "twist" ? Math.sin((tMs / 900) * Math.PI * 2) * 0.16 : 0,
     demoJoints: options.pin ? null : textbookDemoJoints(options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift", options.demoU ?? u, { warmup: !!options.warmup, view: options.view, warmupMove: options.warmupMove }),
     exerciseId: options.exerciseId || PATTERN_EXERCISE[pattern] || "deadlift",
   };
@@ -1400,6 +1596,8 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
     source: "camera",
     landmarks,
     haloAngle,
+    twistAngle: ((lShoulder.x + rShoulder.x) / 2) - ((lHip.x + rHip.x) / 2),
+    wristSpan: Math.abs(g(15).x - g(16).x),
     framing: parts,
     coverage,
     bodyLocked,
@@ -1990,6 +2188,9 @@ export function buildEntry(summary) {
   if (Array.isArray(summary.exerciseSummary) && summary.exerciseSummary.length) entry.exerciseSummary = summary.exerciseSummary;
   if (summary.faultCounts && typeof summary.faultCounts === "object") entry.faultCounts = summary.faultCounts;
   if (Number.isFinite(Number(summary.bellWeightLb)) && Number(summary.bellWeightLb) > 0) entry.bellWeightLb = Number(summary.bellWeightLb);
+  if (summary.programId) entry.programId = summary.programId;
+  if (summary.programName) entry.programName = summary.programName;
+  if (Number.isFinite(Number(summary.roundsCompleted))) entry.roundsCompleted = Number(summary.roundsCompleted);
   return entry;
 }
 
@@ -1999,7 +2200,7 @@ export function formatSummary(entry) {
   const difficulty = { easy: "Too easy", right: "Just right", tough: "Tough" }[entry.difficulty] || "Not set";
   const lines = [
     `Kettlebell Coach — ${entry.date}`,
-    `Program: ${entry.program}`,
+    `Program: ${entry.programName || entry.program}`,
     `Duration: ${mins} min`,
     `Reps: ${entry.totalReps} · Clean: ${entry.cleanPct}%`,
     `Difficulty: ${difficulty}`,
@@ -2010,6 +2211,8 @@ export function formatSummary(entry) {
   if (entry.cleanestExercise) lines.push(`Cleanest: ${entry.cleanestExercise}`);
   if (entry.topFormLeak) lines.push(`Form leak: ${entry.topFormLeak}`);
   if (entry.bellWeightLb) lines.push(`Bell: ${entry.bellWeightLb} lb`);
+  if (entry.programId) lines.push(`Program id: ${entry.programId}`);
+  if (Number.isFinite(Number(entry.roundsCompleted))) lines.push(`Rounds: ${entry.roundsCompleted}`);
   return lines.join("\n");
 }
 
@@ -2034,7 +2237,7 @@ export function applySessionToStats(stats, session) {
   if (session.warmupOnly) {
     /* Warm-up is its own session and does not advance the strength program. */
   } else if (session.express) next.expressSessions += 1;
-  else next.daySessions += 1;
+  else if (!session.programId || session.programId === "foundation") next.daySessions += 1;
   next.cleanReps += session.totalClean;
   next.cleanSwings += session.swingsClean;
   next.bestCleanStreak = Math.max(next.bestCleanStreak, session.bestStreak);

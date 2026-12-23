@@ -456,6 +456,197 @@ function pressJoints(u) {
   return pack({ ...stand, ...bothHands(stand.shoulder, wrist, 1) });
 }
 
+function kneelingBase() {
+  const ankle = vec(0, BODY.ankleY, -0.18);
+  const knee = vec(0, BODY.ankleY - 0.02, 0.02);
+  const hip = vec(0, knee.y - BODY.thigh + 0.02, 0.01);
+  const shoulder = vec(0, hip.y - BODY.torso, hip.z + 0.01);
+  const ear = vec(0, shoulder.y - BODY.neck, shoulder.z + 0.03);
+  const nose = vec(0, ear.y + 0.02, ear.z + 0.12);
+  const toe = vec(0, BODY.ankleY + 0.02, ankle.z - 0.12);
+  return { ankle, knee, hip, shoulder, ear, nose, toe };
+}
+
+function seatedBase(lean = 0.18) {
+  const hip = vec(0, 0.78, 0);
+  const shoulder = vec(0, hip.y - BODY.torso * Math.cos(lean), hip.z - Math.sin(lean) * BODY.torso);
+  const ear = vec(0, shoulder.y - BODY.neck * Math.cos(lean), shoulder.z + 0.03);
+  const nose = vec(0, ear.y + 0.02, ear.z + 0.12);
+  return { hip, shoulder, ear, nose };
+}
+
+function pushupJoints(u, offset = false) {
+  const dip = downUp(u, 0.5);
+  const hip = vec(0, lerp(0.02, 0.08, dip), 0);
+  const shoulder = vec(0, lerp(-0.08, 0.16, dip), -1.0);
+  const ear = vec(0, lerp(-0.12, 0.12, dip), -1.2);
+  const nose = vec(0, lerp(-0.08, 0.16, dip), -1.38);
+  const knee = vec(0, 0.18, 0.72);
+  const ankle = vec(0, 0.34, 1.38);
+  const toe = vec(0, 0.5, 1.52);
+  const floorY = lerp(0.62, 0.42, dip);
+  const lWrist = vec(-BODY.shoulder, floorY, -1.02);
+  const rWrist = vec(offset ? BODY.shoulder + 0.08 : BODY.shoulder, offset ? floorY - 0.08 : floorY, offset ? -0.92 : -1.02);
+  const lElbow = vec(-BODY.shoulder - lerp(0.02, 0.12, dip), lerp(0.28, 0.3, dip), -1.04);
+  const rElbow = vec(BODY.shoulder + lerp(0.02, 0.12, dip), lerp(0.28, 0.3, dip), offset ? -0.96 : -1.04);
+  return pack({
+    hip, shoulder, ear, nose, knee, ankle, toe,
+    lElbow, rElbow, lWrist, rWrist,
+  });
+}
+
+function curlJoints(u, kneeling = false) {
+  const pose = kneeling ? kneelingBase() : standingBase();
+  const curl = downUp(u, 0.5);
+  const wrist = vec(0, lerp(pose.hip.y + 0.18, pose.shoulder.y + 0.22, curl), pose.shoulder.z + 0.16);
+  return pack({ ...pose, ...bothHands(pose.shoulder, wrist, 1) });
+}
+
+function handToHandCurlJoints(u) {
+  const stand = standingBase();
+  const curl = downUp(u, 0.5);
+  const side = u < 0.5 ? 1 : -1;
+  const lShoulder = vec(-BODY.shoulder, stand.shoulder.y, stand.shoulder.z);
+  const rShoulder = vec(BODY.shoulder, stand.shoulder.y, stand.shoulder.z);
+  const workShoulder = side > 0 ? rShoulder : lShoulder;
+  const hang = vec(workShoulder.x, stand.hip.y + 0.2, stand.hip.z + 0.08);
+  const top = vec(workShoulder.x, stand.shoulder.y + 0.18, stand.shoulder.z + 0.16);
+  const workWrist = lerp3(hang, top, curl);
+  const work = armTo(workShoulder, workWrist, BODY.upper, BODY.forearm, 1);
+  const restShoulder = side > 0 ? lShoulder : rShoulder;
+  const rest = armTo(restShoulder, vec(restShoulder.x, stand.hip.y + 0.22, stand.hip.z + 0.06), BODY.upper, BODY.forearm, 1);
+  return pack({
+    ...stand,
+    lShoulder,
+    rShoulder,
+    lElbow: side > 0 ? rest.elbow : work.elbow,
+    rElbow: side > 0 ? work.elbow : rest.elbow,
+    lWrist: side > 0 ? rest.wrist : work.wrist,
+    rWrist: side > 0 ? work.wrist : rest.wrist,
+  });
+}
+
+function thrusterJoints(u) {
+  const t = clamp(u, 0, 1);
+  const squatU = t < 0.55 ? t / 0.55 : 1 - (t - 0.55) / 0.45;
+  const squat = squatJoints(Math.min(0.99, squatU));
+  if (t < 0.55) return squat;
+  const drive = ease((t - 0.55) / 0.45);
+  const stand = standingBase();
+  const wrist = vec(0, lerp(stand.shoulder.y + 0.22, stand.nose.y - 0.32, drive), stand.shoulder.z + 0.08);
+  return pack({ ...stand, ...bothHands(stand.shoulder, wrist, 1) });
+}
+
+function tridentJoints(u) {
+  const press = downUp(u, 0.5);
+  const base = seatedBase(0.42);
+  const hip = base.hip;
+  const knee = vec(0, hip.y - 0.22, 0.46);
+  const ankle = vec(0, hip.y - 0.08, 0.92);
+  const toe = vec(0, ankle.y + 0.02, ankle.z + 0.16);
+  const wrist = vec(0, base.shoulder.y + lerp(0.22, 0.08, press), base.shoulder.z + lerp(0.16, 0.62, press));
+  return pack({
+    ...base,
+    knee,
+    ankle,
+    toe,
+    ...bothHands(base.shoulder, wrist, 1),
+  });
+}
+
+function russianTwistJoints(u) {
+  const twist = Math.sin(clamp(u, 0, 1) * Math.PI * 2);
+  const base = seatedBase(0.38);
+  const hip = base.hip;
+  const knee = vec(0, hip.y - 0.2, 0.44);
+  const ankle = vec(0, hip.y - 0.06, 0.88);
+  const toe = vec(0, ankle.y + 0.02, ankle.z + 0.16);
+  const shoulder = vec(twist * 0.12, base.shoulder.y, base.shoulder.z);
+  const wrist = vec(twist * 0.28, shoulder.y + 0.22, shoulder.z + 0.18);
+  return pack({
+    hip,
+    shoulder,
+    ear: vec(twist * 0.08, base.ear.y, base.ear.z),
+    nose: vec(twist * 0.1, base.nose.y, base.nose.z),
+    knee,
+    ankle,
+    toe,
+    ...bothHands(shoulder, wrist, 1),
+  });
+}
+
+function seatedLegRaiseJoints(u) {
+  const lift = downUp(u, 0.5);
+  const base = seatedBase(0.55);
+  const hip = base.hip;
+  const knee = vec(0, lerp(hip.y + 0.42, hip.y - 0.18, lift), lerp(0.62, 0.48, lift));
+  const ankle = vec(0, lerp(hip.y + 0.46, hip.y - 0.12, lift), lerp(1.18, 0.98, lift));
+  const toe = vec(0, ankle.y + 0.02, ankle.z + 0.16);
+  const lShoulder = vec(-BODY.shoulder, base.shoulder.y, base.shoulder.z);
+  const rShoulder = vec(BODY.shoulder, base.shoulder.y, base.shoulder.z);
+  const lWrist = vec(-0.28, hip.y + 0.08, hip.z - 0.22);
+  const rWrist = vec(0.28, hip.y + 0.08, hip.z - 0.22);
+  const left = armTo(lShoulder, lWrist, BODY.upper, BODY.forearm, 1);
+  const right = armTo(rShoulder, rWrist, BODY.upper, BODY.forearm, 1);
+  return pack({
+    ...base,
+    knee,
+    ankle,
+    toe,
+    lShoulder,
+    rShoulder,
+    lElbow: left.elbow,
+    rElbow: right.elbow,
+    lWrist: left.wrist,
+    rWrist: right.wrist,
+  });
+}
+
+function woodchopJoints(u) {
+  const chop = downUp(u, 0.5);
+  const pose = kneelingBase();
+  const side = 1;
+  const high = vec(0.28 * side, pose.shoulder.y - 0.28, pose.shoulder.z + 0.12);
+  const low = vec(-0.26 * side, pose.hip.y + 0.18, pose.hip.z + 0.22);
+  const wrist = lerp3(high, low, chop);
+  return pack({ ...pose, ...bothHands(pose.shoulder, wrist, 1) });
+}
+
+function kickbackJoints(u) {
+  const pose = hingePose(1, { leanDeg: 48, hipBack: -0.52, hipDrop: 0.16 });
+  const kick = downUp(u, 0.5);
+  const lShoulder = vec(-BODY.shoulder, pose.shoulder.y, pose.shoulder.z);
+  const rShoulder = vec(BODY.shoulder, pose.shoulder.y, pose.shoulder.z);
+  const bent = vec(BODY.shoulder, pose.shoulder.y + 0.28, pose.shoulder.z - 0.08);
+  const extended = vec(BODY.shoulder, pose.hip.y - 0.02, pose.hip.z - 0.42);
+  const workWrist = lerp3(bent, extended, kick);
+  const work = armTo(rShoulder, workWrist, BODY.upper, BODY.forearm, -1);
+  const brace = armTo(lShoulder, vec(-BODY.hip, pose.knee.y + 0.08, pose.knee.z + 0.08), BODY.upper, BODY.forearm, 1);
+  return pack({
+    ...pose,
+    lShoulder,
+    rShoulder,
+    lElbow: brace.elbow,
+    rElbow: work.elbow,
+    lWrist: brace.wrist,
+    rWrist: work.wrist,
+  });
+}
+
+function curlPulloverJoints(u) {
+  const t = clamp(u, 0, 1);
+  const pose = kneelingBase();
+  let wrist;
+  if (t < 0.5) {
+    const curl = t / 0.5;
+    wrist = vec(0, lerp(pose.hip.y + 0.18, pose.shoulder.y + 0.18, curl), pose.shoulder.z + 0.16);
+  } else {
+    const extend = (t - 0.5) / 0.5;
+    wrist = vec(0, lerp(pose.shoulder.y + 0.18, pose.ear.y - 0.08, extend), lerp(pose.shoulder.z + 0.16, pose.shoulder.z - 0.22, extend));
+  }
+  return pack({ ...pose, ...bothHands(pose.shoulder, wrist, 1) });
+}
+
 function jointsFor(exerciseId, u, options = {}) {
   const id = exerciseId || "deadlift";
   if (options.warmupMove === "hinges") return hingeWarmupJoints(u);
@@ -464,12 +655,24 @@ function jointsFor(exerciseId, u, options = {}) {
   if (id === "deadlift" || id === "hinge") return deadliftJoints(u);
   if (id === "swing") return swingJoints(u);
   if (id === "squat") return squatJoints(u);
-  if (id === "row") return rowJoints(u, false);
+  if (id === "row" || id === "twoHandRow") return rowJoints(u, false);
   if (id === "gorilla") return rowJoints(u, true);
   if (id === "march") return marchJoints(u);
-  if (id === "halo") return haloJoints(u);
-  if (id === "plank") return plankJoints(u);
+  if (id === "halo" || id === "kneelingHalo") return haloJoints(u);
+  if (id === "plank" || id === "plankPass") return plankJoints(u);
   if (id === "press") return pressJoints(u);
+  if (id === "pushup") return pushupJoints(u, false);
+  if (id === "offsetPushup") return pushupJoints(u, true);
+  if (id === "hornCurl") return curlJoints(u, false);
+  if (id === "kneelingHornCurl") return curlJoints(u, true);
+  if (id === "handToHandCurl") return handToHandCurlJoints(u);
+  if (id === "thruster") return thrusterJoints(u);
+  if (id === "trident") return tridentJoints(u);
+  if (id === "russianTwist") return russianTwistJoints(u);
+  if (id === "seatedLegRaise") return seatedLegRaiseJoints(u);
+  if (id === "woodchop") return woodchopJoints(u);
+  if (id === "kickback") return kickbackJoints(u);
+  if (id === "curlPullover") return curlPulloverJoints(u);
   return deadliftJoints(u);
 }
 

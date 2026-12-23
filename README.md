@@ -36,7 +36,7 @@ Clips land in `assets/audio/<category>/`. Re-running skips files that are alread
 
 ## Private workout log
 
-Settings can store `owner/repo` and a fine-grained GitHub token in `localStorage` on this device only. The token is not part of the JSON backup. **Auto-sync workouts** is on by default: when a token is set, a finished session is appended to `workouts.json` through the GitHub Contents API. Turn auto-sync off to keep workouts on this device until you tap **Sync Now**. Each saved session can include form recap fields (`topFormLeak`, cleanest exercise, per-exercise summary) and optional `bellWeightLb` when a kettlebell weight is set in Settings. **Copy Summary for Ara** is always available.
+Settings can store `owner/repo` and a fine-grained GitHub token in `localStorage` on this device only. The token is not part of the JSON backup. **Auto-sync workouts** is on by default: when a token is set, a finished session is appended to `workouts.json` through the GitHub Contents API. Turn auto-sync off to keep workouts on this device until you tap **Sync Now**. Each saved session can include form recap fields (`topFormLeak`, cleanest exercise, per-exercise summary), `programId` / `programName`, AMRAP `roundsCompleted` for the 20-Min Complex, and optional `bellWeightLb` when a kettlebell weight is set in Settings. **Copy Summary for Ara** is always available. Home starts on **Foundation** and can switch to the 20-Min Complex, Core circuit, or Big Arms finisher. **10-Min Express** stays available.
 
 ## Checks
 
