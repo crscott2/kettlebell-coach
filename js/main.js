@@ -62,10 +62,10 @@ import {
   checkLabel,
   POSE_EDGES,
 } from "./engine.js";
-import { DAYS, WARMUP, WARMUP_TUTORIAL, TUTORIAL_CLIPS, dayPlan, expressPlan, warmupPlan, singleExercisePlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, warmupMoveAt } from "./program.js";
+import { DAYS, PROGRAMS, WARMUP, WARMUP_TUTORIAL, TUTORIAL_CLIPS, dayPlan, expressPlan, warmupPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, warmupMoveAt, DEFAULT_PROGRAM_ID } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
-import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
+import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout, syncWorkouts } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
@@ -102,6 +102,7 @@ const pose = createPoseController((framePose, now) => onFrame(framePose, now), (
 let state = loadState();
 let view = "home";
 let selectedDay = suggestedDayId(state.stats.daySessions);
+let selectedProgram = DEFAULT_PROGRAM_ID;
 let session = null;
 let summary = null;
 let modalOpen = false;
@@ -487,30 +488,47 @@ function render() {
   barPositions();
 }
 
+function currentHomePlan() {
+  return programPlan(selectedProgram, state.modifiers, selectedDay);
+}
+
 function renderHome() {
-  const plan = dayPlan(selectedDay, state.modifiers);
+  const plan = currentHomePlan();
   const minutes = estimateMinutes(plan, { warmup: false });
   const goal = state.settings.sessionsPerWeek;
   const done = countWeek(state.logs);
   const rhythm = consecutiveRhythm(state.logs, goal);
   const phase = phaseIndex(state.stats.daySessions);
+  const homeExercises = plan.homeExercises || plan.exercises;
+  const foundation = selectedProgram === "foundation";
   return el("div", { class: "shell" }, [
     el("header", { class: "topbar" }, [brand(), el("div", { class: "top-actions" }, [weekChip(), tvButton(), settingsButton()])]),
     el("div", { class: "home" }, [
       el("section", { class: "session" }, [
         el("div", { class: "kicker-row" }, [
           el("p", { class: "kicker", text: "Today's session" }),
-          el("div", { class: "day-switch" }, DAYS.map((day) => el("button", {
+          foundation ? el("div", { class: "day-switch" }, DAYS.map((day) => el("button", {
             class: `day-btn${day.id === selectedDay ? " is-selected" : ""}`,
             type: "button",
             onClick: () => {
               selectedDay = day.id;
               render();
             },
-          }, day.id))),
+          }, day.id))) : null,
         ]),
-        el("h1", { class: "title", text: `Day ${plan.id}: ${plan.name}` }),
-        el("p", { class: "sub", text: `~${minutes} min · Full session` }),
+        el("div", { class: "program-switch", role: "tablist", "aria-label": "Program" }, PROGRAMS.map((program) => el("button", {
+          class: `program-btn${program.id === selectedProgram ? " is-selected" : ""}`,
+          type: "button",
+          "data-program": program.id,
+          onClick: () => {
+            selectedProgram = program.id;
+            render();
+          },
+        }, program.short))),
+        el("h1", { class: "title", text: foundation ? `Day ${plan.id}: ${plan.name}` : plan.name }),
+        el("p", { class: "program-badge", text: plan.badge || "" }),
+        plan.note ? el("p", { class: "program-note", text: plan.note }) : null,
+        el("p", { class: "sub", text: plan.amrap ? "20 min · AMRAP density" : `~${minutes} min · Full session` }),
         el("div", { class: "rhythm" }, [
           el("div", { class: "pips" }, Array.from({ length: goal }, (_, index) => el("span", { class: `pip${index < done ? " is-filled" : ""}` }))),
           el("span", {}, [
@@ -519,7 +537,7 @@ function renderHome() {
           ]),
           el("span", { class: "hint", text: rhythm > 0 ? `Rhythm held ${rhythm} week${rhythm === 1 ? "" : "s"}` : "Any days count" }),
         ]),
-        el("ol", { class: "exercises" }, plan.exercises.map((exercise, index) => homeExerciseRow(exercise, index))),
+        el("ol", { class: "exercises" }, homeExercises.map((exercise, index) => homeExerciseRow(exercise, index))),
       ]),
       el("aside", { class: "rail" }, [
         renderCameraSetup(),
@@ -896,12 +914,16 @@ async function start(kind, forceDemo, exerciseId) {
       ? warmupPlan()
       : kind === "single"
         ? singleExercisePlan(exerciseId, state.modifiers)
-        : dayPlan(selectedDay, state.modifiers);
+        : programPlan(selectedProgram, state.modifiers, selectedDay);
   session = {
     plan,
     express: kind === "express",
     warmupOnly: kind === "warmup",
     single: kind === "single",
+    amrap: !!plan.amrap,
+    amrapLeft: plan.amrap ? (plan.durationSec || 1200) * 1000 : 0,
+    roundsCompleted: 0,
+    circuitRound: 1,
     guideContinue: false,
     guideAutoOpened: false,
     guideSeenFor: "",
@@ -1102,6 +1124,30 @@ function advanceAfterSet() {
     maybeBanter();
     return;
   }
+  if (session.amrap) {
+    if (session.amrapLeft <= 0) {
+      session.phase = "finish";
+      session.promptedFor = "";
+      audio.cue("prompt");
+      return;
+    }
+    const previousRest = exercise.rest;
+    if (session.index + 1 < session.plan.exercises.length) {
+      session.index += 1;
+    } else {
+      session.roundsCompleted += 1;
+      session.index = 0;
+    }
+    session.block = 0;
+    const next = current();
+    session.counter = createRepCounter(next.pattern, next.id);
+    pose.setOptions({ pattern: next.pattern, exerciseId: next.id, form: session.formMode });
+    session.phase = "rest";
+    session.restLeft = Math.max(6, previousRest || 8) * 1000;
+    audio.cue("rest");
+    maybeBanter();
+    return;
+  }
   if (session.index + 1 < session.plan.exercises.length) {
     const previousRest = exercise.rest;
     session.index += 1;
@@ -1180,8 +1226,10 @@ function completeWorkout() {
     id: session.id,
     date: localISODate(),
     weekKey: weekKey(new Date()),
-    program: session.warmupOnly ? "Warm-Up" : session.express ? "10-Min Express" : `Day ${session.plan.id}`,
-    programName: session.plan.name,
+    program: session.warmupOnly ? "Warm-Up" : session.express ? "10-Min Express" : (session.plan.programId === "foundation" || !session.plan.programId ? `Day ${session.plan.id}` : session.plan.programName || session.plan.name),
+    programId: session.plan.programId || (session.warmupOnly ? "warmup" : session.express ? "express" : "foundation"),
+    programName: session.plan.programName || session.plan.name,
+    roundsCompleted: session.amrap ? session.roundsCompleted : (session.plan.circuit ? (session.plan.rounds || 3) : undefined),
     express: !!session.express,
     warmupOnly: !!session.warmupOnly,
     duration: Math.max(1, Math.round(session.elapsed / 1000)),
@@ -1203,6 +1251,7 @@ function completeWorkout() {
   state.stats = applySessionToStats(state.stats, {
     express: !!session.express,
     warmupOnly: !!session.warmupOnly,
+    programId: session.plan.programId || "foundation",
     totalClean: session.totalClean,
     swingsClean: session.swingsClean,
     bestStreak: session.bestStreak,
@@ -1592,6 +1641,15 @@ function onFrame(poseFrame, now) {
     if (paused && session.counter && typeof session.counter.hold === "function") session.counter.hold();
     if (!paused) {
       session.elapsed += dt;
+      if (session.amrap && session.phase !== "calibrate" && session.phase !== "gate") {
+        session.amrapLeft -= dt;
+        if (session.amrapLeft <= 0 && session.phase !== "finish" && session.phase !== "done") {
+          session.amrapLeft = 0;
+          session.phase = "finish";
+          session.promptedFor = "";
+          audio.cue("prompt");
+        }
+      }
       if (session.phase === "warmup") {
         session.warmupLeft -= dt;
         if (session.warmupLeft <= 0) advanceWarmupMove();
@@ -1975,7 +2033,9 @@ function paint(poseFrame) {
       ? WARMUP[session.warmupIndex].name
       : warmup
         ? "Warm-up"
-        : exercise.name;
+        : session.amrap
+          ? `${exercise.name} · ${clock(session.amrapLeft)}`
+          : exercise.name;
   liveRefs.pause.textContent = session.pausedManual ? "Resume" : "Pause";
   liveRefs.pause.classList.toggle("is-on", !!session.pausedManual);
   liveRefs.audio.textContent = audioModeLabel();
@@ -2298,7 +2358,15 @@ function paintProgressHud(exercise, snap, working, shown, target) {
     liveRefs.sidePill.classList.toggle("is-right", label === "RIGHT");
     liveRefs.sidePill.classList.toggle("is-flip", !!(session.sideSwitchAt && performance.now() - session.sideSwitchAt < 900));
   }
-  if (liveRefs.setLabel) liveRefs.setLabel.textContent = warmup ? `${WARMUP[session.warmupIndex].name} · ${session.warmupIndex + 1}/${WARMUP.length}` : sets.label;
+  if (liveRefs.setLabel) {
+    liveRefs.setLabel.textContent = warmup
+      ? `${WARMUP[session.warmupIndex].name} · ${session.warmupIndex + 1}/${WARMUP.length}`
+      : session.amrap
+        ? `ROUND ${session.roundsCompleted + 1} · ${clock(session.amrapLeft)}`
+        : session.plan.circuit
+          ? `ROUND ${exercise.round || 1} OF ${session.plan.rounds || 3}`
+          : sets.label;
+  }
   liveRefs.repDock.classList.toggle("is-timed", timed);
   if (liveRefs.holdRing) liveRefs.holdRing.style.setProperty("--p", String(Math.round((reps.ratio || 0) * 100)));
   if (liveRefs.repSegs) {
@@ -2361,6 +2429,10 @@ function upNext() {
   if (next) return { title: next.name, meta: formatDose(next).replace(" × ", "×") };
   const exercise = current();
   if (session.block + 1 < blocksFor(exercise)) return { title: exercise.name, meta: "next set" };
+  if (session.amrap && session.amrapLeft > 0) {
+    const first = session.plan.exercises[0];
+    return { title: first.name, meta: `Round ${session.roundsCompleted + 2}` };
+  }
   return { title: "Summary", meta: "last set" };
 }
 
@@ -2373,7 +2445,7 @@ function clock(ms) {
 
 function currentDemoId() {
   if (!session || session.warmupOnly || session.phase === "warmup") return "warmup";
-  return current().id;
+  return demoIdForExercise(current());
 }
 
 function paintDemoViews(step, { animate = true, panelStep = panelAnimStep, play = null, guidePhase = 1 } = {}) {
@@ -2495,6 +2567,7 @@ function renderSummary() {
       el("section", { class: "card score-card" }, [
         el("p", { class: "kicker", text: "Session complete" }),
         el("h1", { class: "title", text: summary.programName || summary.program }),
+        summary.roundsCompleted != null ? el("p", { class: "sub", text: `${summary.roundsCompleted} round${summary.roundsCompleted === 1 ? "" : "s"} completed` }) : null,
         el("div", { class: "score-num" }, [String(summary.formScore ?? summary.cleanPct), el("span", { text: "% form" })]),
         el("div", { class: "form-recap" }, [
           el("div", { class: "form-recap-row" }, [
@@ -2509,7 +2582,7 @@ function renderSummary() {
         el("div", { class: "stat-grid" }, [
           stat(String(summary.totalReps), "Reps"),
           stat(`${mins}m`, "Duration"),
-          stat(String(summary.weeklyCount), "This week"),
+          stat(summary.roundsCompleted != null ? String(summary.roundsCompleted) : String(summary.weeklyCount), summary.roundsCompleted != null ? "Rounds" : "This week"),
         ]),
         el("ul", { class: "pr-list" }, (summary.prs.length ? summary.prs : ["Solid session. No new marks — the work still counts."]).map((item) => el("li", { text: item }))),
         summary.newMilestones && summary.newMilestones.length
@@ -3473,7 +3546,17 @@ window.__kb = {
   errors: () => window.__kbErrors.slice(),
   async startDay(id) {
     if (id) selectedDay = id;
+    selectedProgram = "foundation";
     await start("program", true);
+  },
+  selectProgram(id) {
+    selectedProgram = id || "foundation";
+    view = "home";
+    render();
+  },
+  async startProgram(id, demo = true) {
+    if (id) selectedProgram = id;
+    await start("program", demo);
   },
   async startLive(id) {
     if (id) selectedDay = id;
@@ -3629,8 +3712,8 @@ window.__kb = {
       wake: document.body.dataset.wake || "off",
       layout: document.body.dataset.layout || "",
       stage: (document.querySelector(".stage") || {}).className || "",
-      skeletonReady: !!(visibleDemoImage(liveDemo) && visibleDemoImage(liveDemo).naturalWidth === 640),
-      guideSkeletonReady: !!(visibleDemoImage(guideDemo) && visibleDemoImage(guideDemo).naturalWidth === 640),
+      skeletonReady: demoVisualReady(liveDemo),
+      guideSkeletonReady: demoVisualReady(guideDemo),
       liveVideo: !!(liveRefs.video && !liveRefs.video.classList.contains("is-hidden") && poseStatus.streamActive),
       videoOpacity: liveRefs.video ? getComputedStyle(liveRefs.video).opacity : "",
       overlayPoints: lastOverlay && lastOverlay.points ? lastOverlay.points.length : 0,
@@ -3647,7 +3730,12 @@ window.__kb = {
       voiceCommands: voiceCommandsEnabled(),
       micDefaultOffMigrated: state.settings.micDefaultOffMigrated === true,
       panelSkeleton: !!(liveRefs.panelCanvas && !liveRefs.panelCanvas.classList.contains("is-hidden")),
-      panelSkeletonReady: !!(visibleDemoImage(panelDemo) && visibleDemoImage(panelDemo).naturalWidth === 640),
+      panelSkeletonReady: demoVisualReady(panelDemo),
+      selectedProgram,
+      programNote: (document.querySelector(".program-note") || {}).textContent || "",
+      programBadge: (document.querySelector(".program-badge") || {}).textContent || "",
+      homeExercises: [...document.querySelectorAll(".ex-name")].map((node) => node.textContent),
+      roundsCompleted: session && session.roundsCompleted,
       howtoSteps: document.querySelectorAll(".guide-steps li").length,
       exitText: (document.querySelector(".exit-btn") || {}).textContent || "",
       guideOpen: !!guideOpen,

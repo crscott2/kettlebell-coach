@@ -3,10 +3,35 @@
  * Crossfades studio skeleton stills and paints skull-yellow / emerald emphasis arrows.
  */
 
+import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 const YELLOW = "#FFD600";
 const EMERALD = "#22C55E";
+const IVORY = "#F3EDE0";
+const IVORY_DIM = "#C9C0B0";
 const FADE_MS = 380;
+
+export const ANATOMICAL_DEMOS = new Set([
+  "pushup",
+  "hornCurl",
+  "thruster",
+  "trident",
+  "russianTwist",
+  "seatedLegRaise",
+  "woodchop",
+  "handToHandCurl",
+  "kneelingHornCurl",
+  "kickback",
+  "offsetPushup",
+  "curlPullover",
+]);
+
+const FRONT_ANATOMY = new Set(["russianTwist", "woodchop", "handToHandCurl"]);
+
+export function usesAnatomicalDemo(exerciseId) {
+  return ANATOMICAL_DEMOS.has(exerciseId);
+}
 export const LIVE_FADE_MS = 100;
 export const HALO_FADE_MS = 160;
 
@@ -109,6 +134,96 @@ export const DEMO_SEQUENCES = {
     { file: "warmup-2.webp", title: "Arm Circles" },
     { file: "warmup-3.webp", title: "Hamstring Sweeps" },
     { file: "warmup-4.webp", title: "Deep Squat Pry" },
+  ],
+  twoHandRow: [
+    { file: "row-1.webp", title: "Hinge & Hang" },
+    { file: "row-mid.webp", title: "Brace & Start Pull" },
+    { file: "row-2.webp", title: "Pull to Ribs" },
+    { file: "row-1.webp", title: "Lower Slow" },
+  ],
+  plankPass: [
+    { file: "plank-1.webp", title: "High Plank Brace" },
+    { file: "plank-mid.webp", title: "Reach Under & Grip" },
+    { file: "plank-2.webp", title: "Drag Bell Across" },
+    { file: "plank-1.webp", title: "Plant & Switch" },
+  ],
+  kneelingHalo: [
+    { file: "halo-1.webp", title: "Tall Kneel" },
+    { file: "halo-mid.webp", title: "Wrap Past Ear" },
+    { file: "halo-2.webp", title: "Behind the Neck" },
+    { file: "halo-1.webp", title: "Return & Switch" },
+  ],
+  pushup: [
+    { file: "", title: "Hands on the Bell", anatomy: true, u: 0 },
+    { file: "", title: "Lower as One Piece", anatomy: true, u: 0.33 },
+    { file: "", title: "Chest to Bell", anatomy: true, u: 0.5 },
+    { file: "", title: "Press Back Up", anatomy: true, u: 0.85 },
+  ],
+  hornCurl: [
+    { file: "", title: "Horns at the Sides", anatomy: true, u: 0 },
+    { file: "", title: "Pin the Elbows", anatomy: true, u: 0.28 },
+    { file: "", title: "Curl to Chest", anatomy: true, u: 0.5 },
+    { file: "", title: "Lower to Long Arms", anatomy: true, u: 0.85 },
+  ],
+  thruster: [
+    { file: "", title: "Goblet Rack", anatomy: true, u: 0 },
+    { file: "", title: "Sit to Depth", anatomy: true, u: 0.28 },
+    { file: "", title: "Drive Overhead", anatomy: true, u: 0.72 },
+    { file: "", title: "Stand Stacked", anatomy: true, u: 0.98 },
+  ],
+  trident: [
+    { file: "", title: "V-Sit Setup", anatomy: true, u: 0 },
+    { file: "", title: "Brace the Trunk", anatomy: true, u: 0.25 },
+    { file: "", title: "Press the Bell Out", anatomy: true, u: 0.5 },
+    { file: "", title: "Return to Chest", anatomy: true, u: 0.85 },
+  ],
+  russianTwist: [
+    { file: "", title: "V-Sit Tall", anatomy: true, u: 0 },
+    { file: "", title: "Rotate Left", anatomy: true, u: 0.25 },
+    { file: "", title: "Center Reset", anatomy: true, u: 0.5 },
+    { file: "", title: "Rotate Right", anatomy: true, u: 0.75 },
+  ],
+  seatedLegRaise: [
+    { file: "", title: "Lean on Hands", anatomy: true, u: 0 },
+    { file: "", title: "Brace the Core", anatomy: true, u: 0.25 },
+    { file: "", title: "Lift Straight Legs", anatomy: true, u: 0.5 },
+    { file: "", title: "Lower with Control", anatomy: true, u: 0.85 },
+  ],
+  woodchop: [
+    { file: "", title: "Tall Kneel", anatomy: true, u: 0 },
+    { file: "", title: "Bell High", anatomy: true, u: 0.2 },
+    { file: "", title: "Chop Across", anatomy: true, u: 0.5 },
+    { file: "", title: "Reset & Switch", anatomy: true, u: 0.9 },
+  ],
+  handToHandCurl: [
+    { file: "", title: "Stand Tall", anatomy: true, u: 0 },
+    { file: "", title: "Curl One Side", anatomy: true, u: 0.25 },
+    { file: "", title: "Lower & Pass", anatomy: true, u: 0.5 },
+    { file: "", title: "Curl the Other Side", anatomy: true, u: 0.75 },
+  ],
+  kneelingHornCurl: [
+    { file: "", title: "Tall Kneel", anatomy: true, u: 0 },
+    { file: "", title: "Pin the Elbows", anatomy: true, u: 0.28 },
+    { file: "", title: "Curl the Horns", anatomy: true, u: 0.5 },
+    { file: "", title: "Lower Long", anatomy: true, u: 0.85 },
+  ],
+  kickback: [
+    { file: "", title: "Hinge & Brace", anatomy: true, u: 0 },
+    { file: "", title: "Elbow High", anatomy: true, u: 0.25 },
+    { file: "", title: "Kick Straight Back", anatomy: true, u: 0.5 },
+    { file: "", title: "Return & Switch", anatomy: true, u: 0.85 },
+  ],
+  offsetPushup: [
+    { file: "", title: "Offset Plank", anatomy: true, u: 0 },
+    { file: "", title: "Lower as One Piece", anatomy: true, u: 0.33 },
+    { file: "", title: "Chest Toward Floor", anatomy: true, u: 0.5 },
+    { file: "", title: "Press & Switch", anatomy: true, u: 0.85 },
+  ],
+  curlPullover: [
+    { file: "", title: "Tall Kneel", anatomy: true, u: 0 },
+    { file: "", title: "Curl to Chest", anatomy: true, u: 0.28 },
+    { file: "", title: "Extend Behind Head", anatomy: true, u: 0.62 },
+    { file: "", title: "Return Down", anatomy: true, u: 0.95 },
   ],
 };
 
@@ -221,12 +336,62 @@ export const LIVE_LOOPS = {
       { file: "warmup-4.webp", overlay: 3, holdMs: DEMO_HOLD_MS, phase: "hold" },
     ],
   },
+  twoHandRow: {
+    holdMs: 350,
+    fadeMs: LIVE_FADE_MS,
+    frames: [
+      { file: "row-1.webp", overlay: 0, holdMs: 340, phase: "hold" },
+      { file: "row-mid.webp", overlay: 1, holdMs: 260, phase: "concentric" },
+      { file: "row-b.webp", overlay: 1, holdMs: 240, phase: "concentric" },
+      { file: "row-2.webp", overlay: 2, holdMs: 320, phase: "hold" },
+      { file: "row-b.webp", overlay: 3, holdMs: 280, phase: "eccentric" },
+      { file: "row-mid.webp", overlay: 3, holdMs: 300, phase: "eccentric" },
+    ],
+  },
+  plankPass: {
+    holdMs: 400,
+    fadeMs: LIVE_FADE_MS,
+    frames: [
+      { file: "plank-1.webp", overlay: 0, holdMs: 380, phase: "hold" },
+      { file: "plank-a.webp", overlay: 1, holdMs: 280, phase: "concentric" },
+      { file: "plank-mid.webp", overlay: 1, holdMs: 300, phase: "concentric" },
+      { file: "plank-2.webp", overlay: 2, holdMs: 340, phase: "hold" },
+      { file: "plank-mid.webp", overlay: 3, holdMs: 300, phase: "eccentric" },
+      { file: "plank-a.webp", overlay: 3, holdMs: 280, phase: "eccentric" },
+    ],
+  },
+  kneelingHalo: {
+    holdMs: 500,
+    fadeMs: HALO_FADE_MS,
+    frames: [
+      { file: "halo-1.webp", overlay: 0, holdMs: 420, phase: "hold" },
+      { file: "halo-mid.webp", overlay: 1, holdMs: 460, phase: "concentric" },
+      { file: "halo-2.webp", overlay: 2, holdMs: 480, phase: "hold" },
+      { file: "halo-b.webp", overlay: 3, holdMs: 460, phase: "eccentric" },
+    ],
+  },
 };
 
 const preloaded = new Map();
 
 function demoSrc(file) {
   return `assets/demos/${file}`;
+}
+
+function anatomyLoop(exerciseId) {
+  return {
+    holdMs: 320,
+    fadeMs: LIVE_FADE_MS,
+    anatomy: true,
+    frames: [0, 1, 2, 3, 4, 5, 6, 7].map((index) => ({
+      file: "",
+      overlay: index % 4,
+      holdMs: 280,
+      phase: index % 2 === 0 ? "hold" : "concentric",
+      u: index / 8,
+      anatomy: true,
+    })),
+  };
 }
 
 export function demoSequence(exerciseId) {
@@ -239,7 +404,9 @@ export function demoFrame(exerciseId, step) {
 }
 
 export function liveLoop(exerciseId) {
-  return LIVE_LOOPS[exerciseId] || LIVE_LOOPS.deadlift;
+  if (LIVE_LOOPS[exerciseId]) return LIVE_LOOPS[exerciseId];
+  if (usesAnatomicalDemo(exerciseId)) return anatomyLoop(exerciseId);
+  return LIVE_LOOPS.deadlift;
 }
 
 export function liveFrame(exerciseId, index) {
@@ -311,8 +478,8 @@ export function preloadDemoFrames() {
 
 export function exerciseDemoFiles(exerciseId) {
   const files = new Set();
-  for (const frame of liveLoop(exerciseId).frames) files.add(frame.file);
-  for (const frame of demoSequence(exerciseId)) files.add(frame.file);
+  for (const frame of liveLoop(exerciseId).frames) if (frame.file) files.add(frame.file);
+  for (const frame of demoSequence(exerciseId)) if (frame.file) files.add(frame.file);
   return [...files];
 }
 
@@ -514,9 +681,242 @@ function overlayParts(exerciseId, step) {
         ...lineArrow(72, 62, 82, 70, EMERALD),
         ...lineArrow(50, 58, 50, 72),
       ];
+    case "twoHandRow:0":
+      return guideLine(62, 30, 40, 46);
+    case "twoHandRow:1":
+      return curveArrow("M 58 62 C 54 56, 50 50, 48 44", 48, 42, -1.85);
+    case "twoHandRow:2":
+      return curveArrow("M 58 58 C 50 56, 44 50, 42 42", 42, 40, -1.9);
+    case "twoHandRow:3":
+      return lineArrow(54, 48, 58, 68);
+    case "plankPass:0":
+      return guideLine(20, 68, 74, 42, EMERALD, 1.7);
+    case "plankPass:1":
+      return [
+        ...guideLine(20, 68, 74, 42, EMERALD, 1.7),
+        ...lineArrow(48, 62, 52, 72),
+      ];
+    case "plankPass:2":
+      return lineArrow(42, 68, 68, 66);
+    case "plankPass:3":
+      return guideLine(20, 68, 74, 42, EMERALD, 1.7);
+    case "kneelingHalo:0":
+      return [
+        ...lineArrow(38, 42, 44, 38),
+        ...lineArrow(62, 42, 56, 38),
+      ];
+    case "kneelingHalo:1":
+      return curveArrow("M 42 34 C 28 28, 26 16, 40 14", 42, 14, -0.2);
+    case "kneelingHalo:2":
+      return curveArrow("M 64 16 C 80 18, 80 32, 66 34", 66, 35, 1.85);
+    case "kneelingHalo:3":
+      return [
+        ...lineArrow(38, 42, 44, 38),
+        ...lineArrow(62, 42, 56, 38),
+      ];
+    case "pushup:0":
+    case "offsetPushup:0":
+      return guideLine(18, 62, 78, 48, EMERALD, 1.7);
+    case "pushup:1":
+    case "offsetPushup:1":
+      return lineArrow(50, 42, 50, 58);
+    case "pushup:2":
+    case "offsetPushup:2":
+      return lineArrow(50, 40, 50, 60);
+    case "pushup:3":
+    case "offsetPushup:3":
+      return lineArrow(50, 58, 50, 40);
+    case "hornCurl:0":
+    case "kneelingHornCurl:0":
+    case "handToHandCurl:0":
+      return lineArrow(62, 62, 62, 42);
+    case "hornCurl:1":
+    case "kneelingHornCurl:1":
+    case "handToHandCurl:1":
+      return lineArrow(62, 58, 58, 40);
+    case "hornCurl:2":
+    case "kneelingHornCurl:2":
+    case "handToHandCurl:2":
+      return lineArrow(58, 48, 54, 34);
+    case "hornCurl:3":
+    case "kneelingHornCurl:3":
+    case "handToHandCurl:3":
+      return lineArrow(54, 36, 62, 62);
+    case "thruster:0":
+      return lineArrow(70, 40, 70, 28);
+    case "thruster:1":
+      return lineArrow(72, 50, 72, 64);
+    case "thruster:2":
+      return lineArrow(64, 48, 64, 22);
+    case "thruster:3":
+      return [
+        ...lineArrow(64, 40, 64, 18),
+        ...guideLine(46, 28, 46, 52, EMERALD, 1.6),
+      ];
+    case "trident:0":
+      return guideLine(40, 62, 62, 48, EMERALD, 1.6);
+    case "trident:1":
+      return lineArrow(58, 46, 72, 44);
+    case "trident:2":
+      return lineArrow(56, 46, 78, 44);
+    case "trident:3":
+      return lineArrow(74, 44, 56, 46);
+    case "russianTwist:0":
+      return guideLine(32, 30, 68, 30, EMERALD, 2);
+    case "russianTwist:1":
+      return curveArrow("M 58 40 C 46 38, 36 42, 30 48", 28, 50, 2.4);
+    case "russianTwist:2":
+      return lineArrow(36, 46, 50, 42);
+    case "russianTwist:3":
+      return curveArrow("M 42 40 C 54 38, 64 42, 70 48", 72, 50, 0.7);
+    case "seatedLegRaise:0":
+      return guideLine(28, 58, 70, 70, EMERALD, 1.6);
+    case "seatedLegRaise:1":
+      return lineArrow(62, 68, 62, 52);
+    case "seatedLegRaise:2":
+      return lineArrow(64, 66, 64, 46);
+    case "seatedLegRaise:3":
+      return lineArrow(64, 48, 64, 68);
+    case "woodchop:0":
+      return lineArrow(68, 22, 68, 36);
+    case "woodchop:1":
+      return lineArrow(70, 24, 62, 34);
+    case "woodchop:2":
+      return curveArrow("M 68 28 C 60 40, 48 52, 36 64", 34, 66, 2.3);
+    case "woodchop:3":
+      return lineArrow(36, 62, 68, 26);
+    case "kickback:0":
+      return guideLine(62, 30, 40, 46);
+    case "kickback:1":
+      return lineArrow(52, 46, 58, 40);
+    case "kickback:2":
+      return lineArrow(54, 44, 72, 40);
+    case "kickback:3":
+      return lineArrow(70, 40, 54, 46);
+    case "curlPullover:0":
+      return lineArrow(60, 62, 60, 44);
+    case "curlPullover:1":
+      return lineArrow(58, 50, 54, 34);
+    case "curlPullover:2":
+      return curveArrow("M 54 34 C 50 24, 48 18, 52 14", 52, 12, -1.4);
+    case "curlPullover:3":
+      return lineArrow(52, 16, 60, 60);
     default:
       return [];
   }
+}
+
+const ANATOMY_EDGES = [
+  [0, 3], [0, 4], [3, 4], [3, 5], [5, 7], [4, 6], [6, 8],
+  [3, 9], [4, 10], [9, 10], [9, 11], [11, 13], [10, 12], [12, 14],
+  [13, 15], [14, 16],
+];
+
+function projectJoint(joint, front) {
+  const [x, y, z = 0] = joint;
+  return front ? { x, y } : { x: z, y };
+}
+
+function drawAnatomy(canvas, exerciseId, u) {
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const size = Math.max(160, Math.round(canvas.clientWidth || canvas.width || 320));
+  if (canvas.width !== size || canvas.height !== size) {
+    canvas.width = size;
+    canvas.height = size;
+  }
+  ctx.clearRect(0, 0, size, size);
+  const joints = textbookDemoJoints(exerciseId, u);
+  const bounds = demoJointBounds(joints);
+  const front = FRONT_ANATOMY.has(exerciseId);
+  const pts = joints.map((joint) => projectJoint(joint, front));
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const point of pts) {
+    minX = Math.min(minX, point.x);
+    maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y);
+    maxY = Math.max(maxY, point.y);
+  }
+  const pad = size * 0.16;
+  const spanX = Math.max(0.2, maxX - minX);
+  const spanY = Math.max(0.2, maxY - minY);
+  const scale = Math.min((size - pad * 2) / spanX, (size - pad * 2) / spanY);
+  const ox = (size - spanX * scale) / 2 - minX * scale;
+  const oy = (size - spanY * scale) / 2 - minY * scale + size * 0.02;
+  const map = (point) => ({ x: point.x * scale + ox, y: point.y * scale + oy });
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.shadowColor = "rgba(243, 237, 224, 0.28)";
+  ctx.shadowBlur = 10;
+  const mapped = pts.map(map);
+  const bone = (a, b, width) => {
+    ctx.strokeStyle = IVORY;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(mapped[a].x, mapped[a].y);
+    ctx.lineTo(mapped[b].x, mapped[b].y);
+    ctx.stroke();
+  };
+  const torsoW = Math.max(10, size * 0.055);
+  ctx.fillStyle = "rgba(243, 237, 224, 0.16)";
+  ctx.beginPath();
+  ctx.moveTo(mapped[3].x, mapped[3].y);
+  ctx.lineTo(mapped[4].x, mapped[4].y);
+  ctx.lineTo(mapped[10].x, mapped[10].y);
+  ctx.lineTo(mapped[9].x, mapped[9].y);
+  ctx.closePath();
+  ctx.fill();
+  bone(3, 4, torsoW * 0.55);
+  bone(9, 10, torsoW * 0.7);
+  bone(3, 9, torsoW * 0.42);
+  bone(4, 10, torsoW * 0.42);
+  bone(3, 5, Math.max(5, size * 0.028));
+  bone(5, 7, Math.max(4.2, size * 0.022));
+  bone(4, 6, Math.max(5, size * 0.028));
+  bone(6, 8, Math.max(4.2, size * 0.022));
+  bone(9, 11, Math.max(6, size * 0.032));
+  bone(11, 13, Math.max(5, size * 0.026));
+  bone(10, 12, Math.max(6, size * 0.032));
+  bone(12, 14, Math.max(5, size * 0.026));
+  bone(13, 15, Math.max(3.4, size * 0.016));
+  bone(14, 16, Math.max(3.4, size * 0.016));
+  ctx.fillStyle = IVORY;
+  for (const index of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]) {
+    ctx.beginPath();
+    ctx.arc(mapped[index].x, mapped[index].y, Math.max(2.4, size * 0.012), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const head = mapped[0];
+  ctx.beginPath();
+  ctx.ellipse(head.x, head.y, Math.max(9, size * 0.046), Math.max(11, size * 0.056), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#1A1C1E";
+  ctx.beginPath();
+  ctx.ellipse(head.x - size * 0.012, head.y - size * 0.004, size * 0.008, size * 0.01, 0, 0, Math.PI * 2);
+  ctx.ellipse(head.x + size * 0.012, head.y - size * 0.004, size * 0.008, size * 0.01, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const leftWrist = mapped[7];
+  const rightWrist = mapped[8];
+  const bellX = (leftWrist.x + rightWrist.x) / 2;
+  const bellY = (leftWrist.y + rightWrist.y) / 2 + size * 0.028;
+  if (exerciseId !== "seatedLegRaise") {
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#9AA3AB";
+    ctx.beginPath();
+    ctx.arc(bellX, bellY, Math.max(9, size * 0.046), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = IVORY_DIM;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(bellX, bellY - size * 0.032, Math.max(5.5, size * 0.026), Math.PI * 1.05, Math.PI * 1.95);
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+  void bounds;
 }
 
 function paintOverlay(overlay, exerciseId, step, phase = 1) {
@@ -565,9 +965,12 @@ export function createDemoStage(options = {}) {
     preserveAspectRatio: "xMidYMid meet",
     "aria-hidden": "true",
   });
+  const anatomy = document.createElement("canvas");
+  anatomy.className = "demo-anatomy";
+  anatomy.setAttribute("aria-hidden", "true");
   const stack = document.createElement("div");
   stack.className = "demo-frame-stack";
-  stack.append(imgA, imgB, overlay);
+  stack.append(imgA, imgB, anatomy, overlay);
   const root = document.createElement("div");
   root.className = `demo-stage${options.compact ? " is-compact" : ""}${options.flipbook ? " is-flipbook" : ""}`;
   root.setAttribute("aria-label", options.label || "Exercise demo");
@@ -582,6 +985,7 @@ export function createDemoStage(options = {}) {
     imgA,
     imgB,
     overlay,
+    anatomy,
     front: "a",
     exerciseId: "",
     step: -1,
@@ -611,9 +1015,37 @@ function applyBlend(view, currentFile, nextFile, blend) {
   view.blend = amount;
 }
 
-export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = true, fadeMs, phase = 1, nextFile = "", blend = 0 } = {}) {
+export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = true, fadeMs, phase = 1, nextFile = "", blend = 0, u = null } = {}) {
   if (!view || !view.root) return view;
   if (fadeMs != null) view.root.style.setProperty("--demo-fade", `${fadeMs}ms`);
+  if (usesAnatomicalDemo(exerciseId)) {
+    const frame = demoFrame(exerciseId, overlayStep);
+    const poseU = Number.isFinite(u) ? u : (Number.isFinite(frame.u) ? frame.u : (overlayStep || 0) / 3);
+    view.root.classList.add("is-anatomy");
+    view.imgA.classList.remove("is-on");
+    view.imgB.classList.remove("is-on");
+    view.imgA.style.opacity = "0";
+    view.imgB.style.opacity = "0";
+    if (view.anatomy) {
+      view.anatomy.classList.add("is-on");
+      drawAnatomy(view.anatomy, exerciseId, poseU);
+    }
+    paintOverlay(view.overlay, exerciseId, overlayStep, phase);
+    view.exerciseId = exerciseId;
+    view.step = overlayStep;
+    view.overlayStep = overlayStep;
+    view.file = `anatomy:${exerciseId}`;
+    view.nextFile = "";
+    view.root.dataset.exercise = exerciseId;
+    view.root.dataset.step = String(overlayStep);
+    view.root.dataset.frame = view.file;
+    view.root.dataset.anatomy = "1";
+    return view;
+  }
+  view.root.classList.remove("is-anatomy");
+  if (view.anatomy) view.anatomy.classList.remove("is-on");
+  view.imgA.style.opacity = "";
+  view.imgB.style.opacity = "";
   const liveBlend = view.root.classList.contains("is-blend") || view.root.classList.contains("is-flipbook");
   const same = view.exerciseId === exerciseId && view.overlayStep === overlayStep && view.file === file && view.nextFile === (nextFile || "") && Math.abs((view.blend || 0) - blend) < 0.01 && !liveBlend;
   if (same) {
@@ -689,24 +1121,37 @@ export function showLiveFrame(view, exerciseId, index, options = {}) {
     nextFile: options.nextFile || next.file,
     blend: options.blend || 0,
     phase: options.phase == null ? 1 : options.phase,
+    u: Number.isFinite(frame.u) ? frame.u : options.u,
   });
 }
 
 export function showLivePlayback(view, exerciseId, play, options = {}) {
   if (!play) return showLiveFrame(view, exerciseId, 0, options);
+  const frameU = play.frame && Number.isFinite(play.frame.u) ? play.frame.u : null;
+  const nextU = play.next && Number.isFinite(play.next.u) ? play.next.u : frameU;
+  const anatomyU = Number.isFinite(frameU) ? frameU + ((nextU - frameU) * (play.blend || 0)) : options.u;
   return showLiveFrame(view, exerciseId, play.index, {
     ...options,
     nextFile: play.next && play.next.file,
     blend: play.blend,
     phase: play.phase,
+    u: anatomyU,
   });
 }
 
 export function visibleDemoImage(view) {
   if (!view) return null;
+  if (view.anatomy && view.anatomy.classList.contains("is-on")) return view.anatomy;
   const front = view.front === "b" ? view.imgB : view.imgA;
   if (front && front.classList.contains("is-on")) return front;
   return view.imgA.classList.contains("is-on") ? view.imgA : view.imgB;
+}
+
+export function demoVisualReady(view) {
+  const visible = visibleDemoImage(view);
+  if (!visible) return false;
+  if (visible.tagName === "CANVAS") return visible.width > 0 && visible.height > 0;
+  return visible.naturalWidth > 0;
 }
 
 export { FADE_MS };

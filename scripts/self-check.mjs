@@ -64,10 +64,10 @@ import {
   landmarkDrawAlpha,
   BELL_WEIGHTS_LB,
 } from "../js/engine.js";
-import { dayPlan, expressPlan, formatDose, EXERCISES, WARMUP, WARMUP_TUTORIAL, singleExercisePlan } from "../js/program.js";
+import { dayPlan, expressPlan, formatDose, EXERCISES, WARMUP, WARMUP_TUTORIAL, singleExercisePlan, programPlan, PROGRAMS } from "../js/program.js";
 import { buildManifest, validateCatalog } from "./ara-catalog.mjs";
 import { clipFitsExercise, faultClipFilter, faultClipIds, tempoClipFilter, tempoClipIds, tempoFallbackText, clipsAvoidingRecent, createRecentClipRing, clipMentionsFeet, FAULT_COOLDOWN_MS, TEMPO_COOLDOWN_MS } from "../js/audio.js";
-import { demoSequence, livePlayback, liveLoop } from "../js/demo-stage.js";
+import { demoSequence, livePlayback, liveLoop, usesAnatomicalDemo } from "../js/demo-stage.js";
 import { createLandmarkSmoother } from "../js/pose.js";
 import { syncWorkout, syncWorkouts } from "../js/sync.js";
 
@@ -509,13 +509,13 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.8.0" && CACHE_NAME === "kb-coach-v28" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v27"') && !sw.includes('"kb-coach-v26"') && !sw.includes('"kb-coach-v25"') && !sw.includes('"kb-coach-v24"') && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
+check("version", VERSION === "1.9.0" && CACHE_NAME === "kb-coach-v29" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes('"kb-coach-v28"') && !sw.includes('"kb-coach-v27"') && !sw.includes('"kb-coach-v26"') && !sw.includes('"kb-coach-v25"') && !sw.includes('"kb-coach-v24"') && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
 const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
 check("standalone landscape", manifestJson.display === "standalone" && manifestJson.orientation === "landscape" && String(manifestJson.background_color).toLowerCase() === "#1a1c1e" && String(manifestJson.theme_color).toLowerCase() === "#1a1c1e");
-check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.8.0") && html.includes("assets/favicon-32.png?v=1.8.0") && html.includes("assets/favicon-64.png?v=1.8.0") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
+check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.9.0") && html.includes("assets/favicon-32.png?v=1.9.0") && html.includes("assets/favicon-64.png?v=1.9.0") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
 check("sync now ui", mainJs.includes("Sync Now") && mainJs.includes("syncWorkouts") && mainJs.includes("No local workouts to sync yet.") && mainJs.includes("Already up to date.") && mainJs.includes("Saved on this device. Sync failed:"));
 const autoSyncFresh = freshState();
 const autoSyncLegacy = normalizeState({ version: 1, settings: { audioMode: "full" } });
@@ -926,6 +926,38 @@ const swingPlay = livePlayback(0, "swing");
 const swingLater = livePlayback(liveLoop("swing").frames[0].holdMs + 10, "swing");
 check("smooth live playback", swingPlay.index === 0 && swingLater.index === 1 && typeof swingPlay.blend === "number" && demoStageJs.includes("preloadExerciseFrames") && demoStageJs.includes("showLivePlayback") && demoStageJs.includes("is-blend") && css.includes(".demo-stage.is-blend") && css.includes("radial-gradient(ellipse at 50% 38%") && mainJs.includes("showLivePlayback"));
 check("home recap polish", css.includes("font-variant-numeric: tabular-nums") && css.includes("--spring") && css.includes("inset 0 1px 0 rgba(255, 255, 255, 0.1)"));
+
+const foundation = programPlan("foundation", { repDelta: 0, timeDelta: 0, restDelta: 0 }, "A");
+const complex = programPlan("complex", { repDelta: 0, timeDelta: 0, restDelta: 0 });
+const core = programPlan("core", { repDelta: 0, timeDelta: 0, restDelta: 0 });
+const arms = programPlan("arms", { repDelta: 0, timeDelta: 0, restDelta: 0 });
+check("program picker catalog", PROGRAMS.map((item) => item.id).join("|") === "foundation|complex|core|arms" && PROGRAMS[0].badge === "Stage 1 · Full Body · Form First");
+check("foundation unchanged", foundation.exercises.map((item) => item.id).join("|") === "deadlift|squat|row|swing|march" && foundation.programId === "foundation" && formatDose(foundation.exercises[0]) === "3 × 8");
+check("complex amrap", complex.amrap === true && complex.durationSec === 1200 && complex.exercises.map((item) => item.id).join("|") === "twoHandRow|squat|pushup|hornCurl|swing|thruster" && complex.exercises.every((item) => item.reps === 10 && item.sets === 1) && complex.note.includes("Best once Foundation hinges"));
+check("core circuit", core.circuit === true && core.rounds === 3 && core.homeExercises.map((item) => item.id).join("|") === "trident|russianTwist|seatedLegRaise|plankPass|kneelingHalo|woodchop" && core.exercises.length === 18 && core.note.includes("never before heavy hinges"));
+check("arms finisher", arms.circuit === true && arms.homeExercises.map((item) => item.id).join("|") === "handToHandCurl|kneelingHornCurl|kickback|offsetPushup|curlPullover" && arms.exercises.length === 15 && arms.note.includes("grip stays fresh"));
+check("new exercise tutorials", ["twoHandRow", "pushup", "hornCurl", "thruster", "trident", "russianTwist", "seatedLegRaise", "plankPass", "kneelingHalo", "woodchop", "handToHandCurl", "kneelingHornCurl", "kickback", "offsetPushup", "curlPullover"].every((id) => EXERCISES[id] && EXERCISES[id].tutorial && EXERCISES[id].tutorial.steps.length === 4 && EXERCISES[id].howto.length === 4));
+check("pushup scale cue", EXERCISES.pushup.tutorial.watch.includes("Scale to flat floor push-ups if wrists or bell stability feel shaky") && EXERCISES.offsetPushup.tutorial.watch.includes("Keep bell flat and wrist neutral, or use flat floor push-ups"));
+check("unilateral pills", EXERCISES.plankPass.perSide && EXERCISES.kneelingHalo.perSide && EXERCISES.woodchop.perSide && EXERCISES.handToHandCurl.perSide && EXERCISES.kickback.perSide && EXERCISES.offsetPushup.perSide);
+check("camera views", EXERCISES.twoHandRow.cameraAngle === "side" && EXERCISES.russianTwist.cameraAngle === "front" && EXERCISES.plankPass.cameraAngle === "front" && EXERCISES.woodchop.cameraAngle === "front" && EXERCISES.kickback.cameraAngle === "side");
+check("reuse studio frames", demoSequence("twoHandRow")[0].file === "row-1.webp" && demoSequence("plankPass")[0].file === "plank-1.webp" && demoSequence("kneelingHalo")[0].file === "halo-1.webp" && liveLoop("twoHandRow").frames[0].file === "row-1.webp");
+check("anatomical demos", ["pushup", "hornCurl", "thruster", "trident", "russianTwist", "seatedLegRaise", "woodchop", "handToHandCurl", "kneelingHornCurl", "kickback", "offsetPushup", "curlPullover"].every((id) => usesAnatomicalDemo(id) && demoSequence(id).length === 4 && demoSequence(id).every((step) => step.anatomy && step.title) && liveLoop(id).anatomy));
+check("program home ui", mainJs.includes("program-switch") && mainJs.includes("PROGRAMS.map") && mainJs.includes("selectedProgram") && mainJs.includes("programPlan") && css.includes(".program-btn") && css.includes("#FFD600") && mainJs.includes("Warm-Up") && mainJs.indexOf('el("b", { text: "Warm-Up" })') < mainJs.indexOf('"Start Workout"'));
+const programEntry = buildEntry({ ...entry, programId: "complex", programName: "Full-Body KB Complex (20-Min AMRAP)", roundsCompleted: 4 });
+check("program sync fields", programEntry.programId === "complex" && programEntry.programName.includes("AMRAP") && programEntry.roundsCompleted === 4 && formatSummary(programEntry).includes("Rounds: 4"));
+const pushupCounter = createRepCounter("pushup", "pushup");
+let pushups = 0;
+for (let t = 0; t <= 18000; t += 40) {
+  if (pushupCounter.update(demoPose(t, { pattern: "pushup", exerciseId: "pushup", form: "good" }), t).counted) pushups += 1;
+}
+check(`pushup demo reps ${pushups}`, pushups >= 4);
+const curlCounter = createRepCounter("curl", "hornCurl");
+let curls = 0;
+for (let t = 0; t <= 18000; t += 40) {
+  if (curlCounter.update(demoPose(t, { pattern: "curl", exerciseId: "hornCurl", form: "good" }), t).counted) curls += 1;
+}
+check(`curl demo reps ${curls}`, curls >= 4);
+check("express still works", express.exercises.length === 4 && express.name === "10-Min Express" && mainJs.includes("10-Min Express"));
 
 console.log(failed ? `${failed} failed` : `ok ${catalog.count} ara lines, version ${VERSION}`);
 process.exit(failed ? 1 : 0);
