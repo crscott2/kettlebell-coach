@@ -536,18 +536,39 @@ function thrusterJoints(u) {
 }
 
 function tridentJoints(u) {
-  const press = downUp(u, 0.5);
-  const base = seatedBase(0.42);
+  const t = clamp(u, 0, 1);
+  const base = seatedBase(0.08);
   const hip = base.hip;
-  const knee = vec(0, hip.y - 0.22, 0.46);
-  const ankle = vec(0, hip.y - 0.08, 0.92);
-  const toe = vec(0, ankle.y + 0.02, ankle.z + 0.16);
-  const wrist = vec(0, base.shoulder.y + lerp(0.22, 0.08, press), base.shoulder.z + lerp(0.16, 0.62, press));
+  const floorY = hip.y + 0.08;
+  const lKnee = vec(-0.42, floorY, 0.52);
+  const rKnee = vec(0.42, floorY, 0.52);
+  const lAnkle = vec(-0.78, floorY + 0.02, 0.98);
+  const rAnkle = vec(0.78, floorY + 0.02, 0.98);
+  const taps = [
+    vec(0.92, floorY + 0.04, 0.42),
+    vec(0, floorY + 0.04, 0.58),
+    vec(-0.92, floorY + 0.04, 0.42),
+    vec(0.92, floorY + 0.04, 0.42),
+  ];
+  const scaled = t * (taps.length - 1);
+  const index = Math.min(taps.length - 2, Math.floor(scaled));
+  const local = scaled - index;
+  const lift = Math.sin(local * Math.PI);
+  const from = taps[index];
+  const to = taps[index + 1];
+  const wrist = vec(
+    lerp(from.x, to.x, local),
+    lerp(from.y, to.y, local) - lift * 0.28,
+    lerp(from.z, to.z, local),
+  );
   return pack({
     ...base,
-    knee,
-    ankle,
-    toe,
+    lKnee,
+    rKnee,
+    lAnkle,
+    rAnkle,
+    lToe: vec(lAnkle.x, lAnkle.y + 0.02, lAnkle.z + 0.16),
+    rToe: vec(rAnkle.x, rAnkle.y + 0.02, rAnkle.z + 0.16),
     ...bothHands(base.shoulder, wrist, 1),
   });
 }
@@ -570,33 +591,6 @@ function russianTwistJoints(u) {
     ankle,
     toe,
     ...bothHands(shoulder, wrist, 1),
-  });
-}
-
-function seatedLegRaiseJoints(u) {
-  const lift = downUp(u, 0.5);
-  const base = seatedBase(0.55);
-  const hip = base.hip;
-  const knee = vec(0, lerp(hip.y + 0.42, hip.y - 0.18, lift), lerp(0.62, 0.48, lift));
-  const ankle = vec(0, lerp(hip.y + 0.46, hip.y - 0.12, lift), lerp(1.18, 0.98, lift));
-  const toe = vec(0, ankle.y + 0.02, ankle.z + 0.16);
-  const lShoulder = vec(-BODY.shoulder, base.shoulder.y, base.shoulder.z);
-  const rShoulder = vec(BODY.shoulder, base.shoulder.y, base.shoulder.z);
-  const lWrist = vec(-0.28, hip.y + 0.08, hip.z - 0.22);
-  const rWrist = vec(0.28, hip.y + 0.08, hip.z - 0.22);
-  const left = armTo(lShoulder, lWrist, BODY.upper, BODY.forearm, 1);
-  const right = armTo(rShoulder, rWrist, BODY.upper, BODY.forearm, 1);
-  return pack({
-    ...base,
-    knee,
-    ankle,
-    toe,
-    lShoulder,
-    rShoulder,
-    lElbow: left.elbow,
-    rElbow: right.elbow,
-    lWrist: left.wrist,
-    rWrist: right.wrist,
   });
 }
 
@@ -655,18 +649,15 @@ function jointsFor(exerciseId, u, options = {}) {
   if (id === "squat") return squatJoints(u);
   if (id === "row" || id === "twoHandRow") return rowJoints(u);
   if (id === "march") return marchJoints(u);
-  if (id === "halo" || id === "kneelingHalo") return haloJoints(u);
-  if (id === "plank" || id === "plankPass") return plankJoints(u);
+  if (id === "halo") return haloJoints(u);
+  if (id === "plank") return plankJoints(u);
   if (id === "press") return pressJoints(u);
   if (id === "pushup") return pushupJoints(u, false);
-  if (id === "offsetPushup") return pushupJoints(u, true);
   if (id === "hornCurl") return curlJoints(u, false);
-  if (id === "kneelingHornCurl") return curlJoints(u, true);
   if (id === "handToHandCurl") return handToHandCurlJoints(u);
   if (id === "thruster") return thrusterJoints(u);
   if (id === "trident") return tridentJoints(u);
   if (id === "russianTwist") return russianTwistJoints(u);
-  if (id === "seatedLegRaise") return seatedLegRaiseJoints(u);
   if (id === "woodchop") return woodchopJoints(u);
   if (id === "kickback") return kickbackJoints(u);
   if (id === "curlPullover") return curlPulloverJoints(u);

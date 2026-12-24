@@ -71,7 +71,7 @@ export function clipFitsExercise(item, exerciseId) {
   if (!item) return false;
   const id = String(item.id || "");
   if (!exerciseId) return true;
-  if (id.includes("plank") && exerciseId !== "plank" && exerciseId !== "plankPass" && exerciseId !== "pushup" && exerciseId !== "offsetPushup") return false;
+  if (id.includes("plank") && exerciseId !== "plank" && exerciseId !== "pushup") return false;
   if (id.includes("carry") && exerciseId !== "march") return false;
   if (id.includes("knee-03") && exerciseId !== "swing") return false;
   if (id.includes("lock-03") && exerciseId !== "swing") return false;
@@ -80,15 +80,15 @@ export function clipFitsExercise(item, exerciseId) {
 
 function faultNeedles(fault, exerciseId) {
   if (fault === "spine") {
-    if (exerciseId === "plank" || exerciseId === "plankPass" || exerciseId === "pushup" || exerciseId === "offsetPushup") return ["plank", "spine", "brace", "reset"];
+    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank", "spine", "brace", "reset"];
     if (exerciseId === "row" || exerciseId === "twoHandRow" || exerciseId === "kickback") return ["spine-02", "spine", "brace", "reset"];
     return ["spine", "brace", "reset"];
   }
   if (fault === "depth") {
-    if (exerciseId === "plank" || exerciseId === "plankPass" || exerciseId === "pushup" || exerciseId === "offsetPushup") return ["plank", "reset-01"];
+    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank", "reset-01"];
     if (exerciseId === "squat" || exerciseId === "thruster") return ["hinge-02", "hinge-03", "knee-01", "knee-02", "brace-01"];
     if (exerciseId === "row" || exerciseId === "twoHandRow") return ["spine-02", "hinge", "brace-01"];
-    if (exerciseId === "halo" || exerciseId === "kneelingHalo") return ["brace", "spine-04", "reset-01"];
+    if (exerciseId === "halo") return ["brace", "spine-04", "reset-01"];
     if (exerciseId === "march") return ["carry", "spine-04", "brace-02"];
     return ["hinge", "brace-01"];
   }
@@ -103,9 +103,9 @@ function faultNeedles(fault, exerciseId) {
     return ["lock-01", "lock-02", "reset-02"];
   }
   if (fault === "level") {
-    if (exerciseId === "plank" || exerciseId === "plankPass" || exerciseId === "pushup" || exerciseId === "offsetPushup") return ["plank", "reset-01"];
+    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank", "reset-01"];
     if (exerciseId === "march") return ["carry", "brace-02", "spine-04"];
-    if (exerciseId === "halo" || exerciseId === "kneelingHalo") return ["brace-02", "spine-04", "carry"];
+    if (exerciseId === "halo") return ["brace-02", "spine-04", "carry"];
     return ["brace-02", "spine-04", "lock-02"];
   }
   return [];

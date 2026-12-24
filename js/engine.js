@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.10.1";
-export const CACHE_NAME = "kb-coach-v31";
+export const VERSION = "1.11.0";
+export const CACHE_NAME = "kb-coach-v32";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -21,7 +21,6 @@ const PATTERN_EXERCISE = {
   thruster: "thruster",
   trident: "trident",
   twist: "russianTwist",
-  legraise: "seatedLegRaise",
   chop: "woodchop",
   kickback: "kickback",
   pullover: "curlPullover",
@@ -332,20 +331,15 @@ export const TEMPO_BOUNDS = {
   row: { tooFastBelow: 1100, tooSlowAbove: 5500 },
   twoHandRow: { tooFastBelow: 1100, tooSlowAbove: 5500 },
   halo: { tooFastBelow: 1100, tooSlowAbove: 5500 },
-  kneelingHalo: { tooFastBelow: 1100, tooSlowAbove: null },
   march: { tooFastBelow: 900, tooSlowAbove: null },
   plank: { tooFastBelow: 1100, tooSlowAbove: null },
-  plankPass: { tooFastBelow: 900, tooSlowAbove: null },
   swing: { tooFastBelow: 850, tooSlowAbove: 2200 },
   pushup: { tooFastBelow: 900, tooSlowAbove: 5500 },
-  offsetPushup: { tooFastBelow: 800, tooSlowAbove: null },
   hornCurl: { tooFastBelow: 800, tooSlowAbove: 5500 },
-  kneelingHornCurl: { tooFastBelow: 800, tooSlowAbove: null },
   handToHandCurl: { tooFastBelow: 700, tooSlowAbove: null },
   thruster: { tooFastBelow: 1100, tooSlowAbove: 5500 },
   trident: { tooFastBelow: 800, tooSlowAbove: null },
   russianTwist: { tooFastBelow: 700, tooSlowAbove: null },
-  seatedLegRaise: { tooFastBelow: 800, tooSlowAbove: null },
   woodchop: { tooFastBelow: 700, tooSlowAbove: null },
   kickback: { tooFastBelow: 700, tooSlowAbove: null },
   curlPullover: { tooFastBelow: 900, tooSlowAbove: null },
