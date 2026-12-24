@@ -61,6 +61,49 @@ export const HALO_FADE_MS = 160;
 export const DEMO_HOLD_MS = 1700;
 export const GUIDE_HOLD_MS = 4000;
 export const DEMO_STEP_COUNT = 4;
+export const WARMUP_VIDEO_LOOPS = 3;
+export const WARMUP_VIDEO_CLIP_MS = Object.freeze({
+  hinges: 4000,
+  shoulders: 4000,
+  sweeps: 8000,
+  pry: 4000,
+});
+export const WARMUP_VIDEO_HOLD_MS = Object.freeze({
+  hinges: WARMUP_VIDEO_CLIP_MS.hinges * WARMUP_VIDEO_LOOPS,
+  shoulders: WARMUP_VIDEO_CLIP_MS.shoulders * WARMUP_VIDEO_LOOPS,
+  sweeps: WARMUP_VIDEO_CLIP_MS.sweeps * WARMUP_VIDEO_LOOPS,
+  pry: WARMUP_VIDEO_CLIP_MS.pry * WARMUP_VIDEO_LOOPS,
+});
+export const WARMUP_VIDEO_IDS = Object.freeze(["hinges", "shoulders", "sweeps", "pry"]);
+
+export function warmupVideoHoldMs(moveId) {
+  return WARMUP_VIDEO_HOLD_MS[moveId] || 0;
+}
+
+export function warmupVideoHolds() {
+  return WARMUP_VIDEO_IDS.map((id) => warmupVideoHoldMs(id));
+}
+
+export function holdPlayback(t, hold = GUIDE_HOLD_MS) {
+  const holds = Array.isArray(hold)
+    ? hold.map((ms) => Math.max(1, Number(ms) || 1))
+    : Array.from({ length: DEMO_STEP_COUNT }, () => Math.max(1, Number(hold) || GUIDE_HOLD_MS));
+  const steps = holds.length || DEMO_STEP_COUNT;
+  const total = holds.reduce((sum, ms) => sum + ms, 0) || 1;
+  const local = ((Number(t) || 0) % total + total) % total;
+  let acc = 0;
+  let step = 0;
+  for (let i = 0; i < steps; i += 1) {
+    const ms = holds[i] || 1;
+    if (local < acc + ms) {
+      return { step: i, phase: (local - acc) / ms, holding: true, holdMs: ms };
+    }
+    acc += ms;
+    step = i;
+  }
+  const holdMs = holds[step] || 1;
+  return { step, phase: 1, holding: true, holdMs };
+}
 
 export const DEMO_FILES = [
   "deadlift-1.webp",

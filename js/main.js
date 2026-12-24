@@ -65,7 +65,7 @@ import {
 import { DAYS, PROGRAMS, WARMUP, WARMUP_TUTORIAL, TUTORIAL_CLIPS, dayPlan, expressPlan, warmupPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, warmupMoveAt, DEFAULT_PROGRAM_ID } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
-import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
+import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, usesVideoDemo, holdPlayback, warmupVideoHolds, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout, syncWorkouts } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
@@ -130,6 +130,7 @@ let guideAnimStep = 0;
 let panelAnimStep = 0;
 let cameraSetupOpen = false;
 const SIDE_GUIDE_HOLD_MS = DEMO_HOLD_MS;
+const WARMUP_VIDEO_MOVE_IDS = ["hinges", "shoulders", "sweeps", "pry"];
 const PORTRAIT_DISMISS_KEY = "kb-portrait-ok";
 audio.setMode(state.settings.audioMode);
 audio.setRepChime(state.settings.repChime !== false);
@@ -2768,13 +2769,37 @@ function currentTutorial() {
   };
 }
 
-function guidePlayback(t, hold = GUIDE_HOLD_MS) {
-  const steps = DEMO_STEP_COUNT;
-  const total = hold * steps;
-  const local = ((t % total) + total) % total;
-  const step = Math.min(steps - 1, Math.floor(local / hold));
-  const phase = (local % hold) / hold;
-  return { step, phase, holding: true };
+function warmupVideoFailed(moveId) {
+  return [guideDemo, panelDemo, liveDemo].some((view) => view && view.videoFailed && view.videoFailed.has(moveId));
+}
+
+function warmupVideosActive() {
+  if (!session || currentDemoId() !== "warmup") return false;
+  return WARMUP_VIDEO_MOVE_IDS.every((id) => usesVideoDemo(id) && !warmupVideoFailed(id));
+}
+
+function currentGuideHolds() {
+  return warmupVideosActive() ? warmupVideoHolds() : GUIDE_HOLD_MS;
+}
+
+function currentSideGuideHolds() {
+  return warmupVideosActive() ? warmupVideoHolds() : SIDE_GUIDE_HOLD_MS;
+}
+
+function currentGuideHoldMs(step = guideAnimStep) {
+  const holds = currentGuideHolds();
+  if (Array.isArray(holds)) return holds[Math.max(0, Math.min(holds.length - 1, step || 0))] || GUIDE_HOLD_MS;
+  return holds;
+}
+
+function currentSideGuideHoldMs(step = panelAnimStep) {
+  const holds = currentSideGuideHolds();
+  if (Array.isArray(holds)) return holds[Math.max(0, Math.min(holds.length - 1, step || 0))] || SIDE_GUIDE_HOLD_MS;
+  return holds;
+}
+
+function guidePlayback(t, hold = currentGuideHolds()) {
+  return holdPlayback(t, hold);
 }
 
 function guideStepLabel(spec, step) {
@@ -2829,11 +2854,20 @@ function startPanelAnim() {
       panelRaf = 0;
       return;
     }
-    const play = livePlayback(now, currentDemoId());
     const warmupPinned = !guideOpen && (session.warmupOnly || session.phase === "warmup" || session.warmupGate);
-    panelAnimStep = warmupPinned ? session.warmupIndex : play.index;
-    if (!guideOpen && currentDemoId() === "warmup") guideAnimStep = warmupPinned ? session.warmupIndex : play.index;
-    paintDemoViews(guideOpen ? guideAnimStep : panelAnimStep, { animate: true, panelStep: panelAnimStep, play: warmupPinned ? null : play });
+    const warmupVideoCycle = !warmupPinned && currentDemoId() === "warmup" && warmupVideosActive();
+    let play = null;
+    if (warmupPinned) {
+      panelAnimStep = session.warmupIndex;
+    } else if (warmupVideoCycle) {
+      const cycle = guidePlayback(now, currentSideGuideHolds());
+      panelAnimStep = cycle.step;
+    } else {
+      play = livePlayback(now, currentDemoId());
+      panelAnimStep = play.index;
+    }
+    if (!guideOpen && currentDemoId() === "warmup") guideAnimStep = warmupPinned ? session.warmupIndex : panelAnimStep;
+    paintDemoViews(guideOpen ? guideAnimStep : panelAnimStep, { animate: true, panelStep: panelAnimStep, play: warmupPinned || warmupVideoCycle ? null : play });
     if (liveRefs.stance) {
       const stanceAngle = coachingCameraAngle();
       liveRefs.stance.textContent = currentStanceCopy();
@@ -2851,7 +2885,7 @@ function startGuideAnim() {
   const tick = (now) => {
     if (!guideOpen || !guideRefs.step) return;
     const t = now - started;
-    const play = guidePlayback(t, GUIDE_HOLD_MS);
+    const play = guidePlayback(t, currentGuideHolds());
     const step = play.step;
     guideAnimStep = step;
     paintDemoViews(step, { animate: true, panelStep: panelAnimStep, guidePhase: play.phase });
@@ -3628,7 +3662,7 @@ window.__kb = {
   pinGuide(t = 0) {
     if (!guideOpen) openGuide();
     stopGuideAnim();
-    const play = guidePlayback(t, GUIDE_HOLD_MS);
+    const play = guidePlayback(t, currentGuideHolds());
     const step = play.step;
     guideAnimStep = step;
     paintDemoViews(step, { animate: false, guidePhase: play.phase });
@@ -3764,8 +3798,9 @@ window.__kb = {
       howtoSteps: document.querySelectorAll(".guide-steps li").length,
       exitText: (document.querySelector(".exit-btn") || {}).textContent || "",
       guideOpen: !!guideOpen,
-      guideHoldMs: GUIDE_HOLD_MS,
-      sideGuideHoldMs: liveLoop(currentDemoId()).holdMs,
+      guideHoldMs: currentGuideHoldMs(),
+      sideGuideHoldMs: currentSideGuideHoldMs(),
+      warmupVideoHolds: warmupVideosActive() ? warmupVideoHolds() : null,
       guideStep: (document.querySelector(".guide-step") || {}).textContent || "",
       guideSeenFor: session && session.guideSeenFor,
       panelStep: panelAnimStep,
