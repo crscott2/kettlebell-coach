@@ -1,7 +1,7 @@
 /**
  * Photoreal key-frame demo stage.
  * Crossfades studio skeleton stills and paints skull-yellow / emerald emphasis arrows.
- * Batch 1 exercises play a silent looping MP4 when the exact exercise id is in VIDEO_DEMO_IDS.
+ * Active exercises play a silent looping MP4 when the exact exercise id is in VIDEO_DEMO_IDS.
  */
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
@@ -25,6 +25,16 @@ export const VIDEO_DEMO_IDS = new Set([
   "march",
   "halo",
   "plank",
+  "twoHandRow",
+  "pushup",
+  "hornCurl",
+  "thruster",
+  "trident",
+  "russianTwist",
+  "woodchop",
+  "handToHandCurl",
+  "kickback",
+  "curlPullover",
 ]);
 
 export function usesVideoDemo(exerciseId) {
@@ -41,16 +51,13 @@ export const ANATOMICAL_DEMOS = new Set([
   "thruster",
   "trident",
   "russianTwist",
-  "seatedLegRaise",
   "woodchop",
   "handToHandCurl",
-  "kneelingHornCurl",
   "kickback",
-  "offsetPushup",
   "curlPullover",
 ]);
 
-const FRONT_ANATOMY = new Set(["russianTwist", "woodchop", "handToHandCurl"]);
+const FRONT_ANATOMY = new Set(["trident", "russianTwist", "woodchop", "handToHandCurl"]);
 
 export function usesAnatomicalDemo(exerciseId) {
   return ANATOMICAL_DEMOS.has(exerciseId);
@@ -197,18 +204,6 @@ export const DEMO_SEQUENCES = {
     { file: "row-2.webp", title: "Pull to Ribs" },
     { file: "row-1.webp", title: "Lower Slow" },
   ],
-  plankPass: [
-    { file: "plank-1.webp", title: "High Plank Brace" },
-    { file: "plank-mid.webp", title: "Reach Under & Grip" },
-    { file: "plank-2.webp", title: "Drag Bell Across" },
-    { file: "plank-1.webp", title: "Plant & Switch" },
-  ],
-  kneelingHalo: [
-    { file: "halo-1.webp", title: "Tall Kneel" },
-    { file: "halo-mid.webp", title: "Wrap Past Ear" },
-    { file: "halo-2.webp", title: "Behind the Neck" },
-    { file: "halo-1.webp", title: "Return & Switch" },
-  ],
   pushup: [
     { file: "", title: "Hands on the Bell", anatomy: true, u: 0 },
     { file: "", title: "Lower as One Piece", anatomy: true, u: 0.33 },
@@ -228,22 +223,16 @@ export const DEMO_SEQUENCES = {
     { file: "", title: "Stand Stacked", anatomy: true, u: 0.98 },
   ],
   trident: [
-    { file: "", title: "V-Sit Setup", anatomy: true, u: 0 },
-    { file: "", title: "Brace the Trunk", anatomy: true, u: 0.25 },
-    { file: "", title: "Press the Bell Out", anatomy: true, u: 0.5 },
-    { file: "", title: "Return to Chest", anatomy: true, u: 0.85 },
+    { file: "", title: "Sit Tall in a Wide V", anatomy: true, u: 0 },
+    { file: "", title: "Tap Outside the Right Leg", anatomy: true, u: 0.2 },
+    { file: "", title: "Tap Between the Legs", anatomy: true, u: 0.4 },
+    { file: "", title: "Tap Outside the Left Leg", anatomy: true, u: 0.6 },
   ],
   russianTwist: [
     { file: "", title: "V-Sit Tall", anatomy: true, u: 0 },
     { file: "", title: "Rotate Left", anatomy: true, u: 0.25 },
     { file: "", title: "Center Reset", anatomy: true, u: 0.5 },
     { file: "", title: "Rotate Right", anatomy: true, u: 0.75 },
-  ],
-  seatedLegRaise: [
-    { file: "", title: "Lean on Hands", anatomy: true, u: 0 },
-    { file: "", title: "Brace the Core", anatomy: true, u: 0.25 },
-    { file: "", title: "Lift Straight Legs", anatomy: true, u: 0.5 },
-    { file: "", title: "Lower with Control", anatomy: true, u: 0.85 },
   ],
   woodchop: [
     { file: "", title: "Tall Kneel", anatomy: true, u: 0 },
@@ -257,23 +246,11 @@ export const DEMO_SEQUENCES = {
     { file: "", title: "Lower & Pass", anatomy: true, u: 0.5 },
     { file: "", title: "Curl the Other Side", anatomy: true, u: 0.75 },
   ],
-  kneelingHornCurl: [
-    { file: "", title: "Tall Kneel", anatomy: true, u: 0 },
-    { file: "", title: "Pin the Elbows", anatomy: true, u: 0.28 },
-    { file: "", title: "Curl the Horns", anatomy: true, u: 0.5 },
-    { file: "", title: "Lower Long", anatomy: true, u: 0.85 },
-  ],
   kickback: [
     { file: "", title: "Hinge & Brace", anatomy: true, u: 0 },
     { file: "", title: "Elbow High", anatomy: true, u: 0.25 },
     { file: "", title: "Kick Straight Back", anatomy: true, u: 0.5 },
     { file: "", title: "Return & Switch", anatomy: true, u: 0.85 },
-  ],
-  offsetPushup: [
-    { file: "", title: "Offset Plank", anatomy: true, u: 0 },
-    { file: "", title: "Lower as One Piece", anatomy: true, u: 0.33 },
-    { file: "", title: "Chest Toward Floor", anatomy: true, u: 0.5 },
-    { file: "", title: "Press & Switch", anatomy: true, u: 0.85 },
   ],
   curlPullover: [
     { file: "", title: "Tall Kneel", anatomy: true, u: 0 },
@@ -390,28 +367,6 @@ export const LIVE_LOOPS = {
       { file: "row-2.webp", overlay: 2, holdMs: 320, phase: "hold" },
       { file: "row-b.webp", overlay: 3, holdMs: 280, phase: "eccentric" },
       { file: "row-mid.webp", overlay: 3, holdMs: 300, phase: "eccentric" },
-    ],
-  },
-  plankPass: {
-    holdMs: 400,
-    fadeMs: LIVE_FADE_MS,
-    frames: [
-      { file: "plank-1.webp", overlay: 0, holdMs: 380, phase: "hold" },
-      { file: "plank-a.webp", overlay: 1, holdMs: 280, phase: "concentric" },
-      { file: "plank-mid.webp", overlay: 1, holdMs: 300, phase: "concentric" },
-      { file: "plank-2.webp", overlay: 2, holdMs: 340, phase: "hold" },
-      { file: "plank-mid.webp", overlay: 3, holdMs: 300, phase: "eccentric" },
-      { file: "plank-a.webp", overlay: 3, holdMs: 280, phase: "eccentric" },
-    ],
-  },
-  kneelingHalo: {
-    holdMs: 500,
-    fadeMs: HALO_FADE_MS,
-    frames: [
-      { file: "halo-1.webp", overlay: 0, holdMs: 420, phase: "hold" },
-      { file: "halo-mid.webp", overlay: 1, holdMs: 460, phase: "concentric" },
-      { file: "halo-2.webp", overlay: 2, holdMs: 480, phase: "hold" },
-      { file: "halo-b.webp", overlay: 3, holdMs: 460, phase: "eccentric" },
     ],
   },
 };
@@ -725,57 +680,24 @@ function overlayParts(exerciseId, step) {
       return curveArrow("M 58 58 C 50 56, 44 50, 42 42", 42, 40, -1.9);
     case "twoHandRow:3":
       return lineArrow(54, 48, 58, 68);
-    case "plankPass:0":
-      return guideLine(20, 68, 74, 42, EMERALD, 1.7);
-    case "plankPass:1":
-      return [
-        ...guideLine(20, 68, 74, 42, EMERALD, 1.7),
-        ...lineArrow(48, 62, 52, 72),
-      ];
-    case "plankPass:2":
-      return lineArrow(42, 68, 68, 66);
-    case "plankPass:3":
-      return guideLine(20, 68, 74, 42, EMERALD, 1.7);
-    case "kneelingHalo:0":
-      return [
-        ...lineArrow(38, 42, 44, 38),
-        ...lineArrow(62, 42, 56, 38),
-      ];
-    case "kneelingHalo:1":
-      return curveArrow("M 42 34 C 28 28, 26 16, 40 14", 42, 14, -0.2);
-    case "kneelingHalo:2":
-      return curveArrow("M 64 16 C 80 18, 80 32, 66 34", 66, 35, 1.85);
-    case "kneelingHalo:3":
-      return [
-        ...lineArrow(38, 42, 44, 38),
-        ...lineArrow(62, 42, 56, 38),
-      ];
     case "pushup:0":
-    case "offsetPushup:0":
       return guideLine(18, 62, 78, 48, EMERALD, 1.7);
     case "pushup:1":
-    case "offsetPushup:1":
       return lineArrow(50, 42, 50, 58);
     case "pushup:2":
-    case "offsetPushup:2":
       return lineArrow(50, 40, 50, 60);
     case "pushup:3":
-    case "offsetPushup:3":
       return lineArrow(50, 58, 50, 40);
     case "hornCurl:0":
-    case "kneelingHornCurl:0":
     case "handToHandCurl:0":
       return lineArrow(62, 62, 62, 42);
     case "hornCurl:1":
-    case "kneelingHornCurl:1":
     case "handToHandCurl:1":
       return lineArrow(62, 58, 58, 40);
     case "hornCurl:2":
-    case "kneelingHornCurl:2":
     case "handToHandCurl:2":
       return lineArrow(58, 48, 54, 34);
     case "hornCurl:3":
-    case "kneelingHornCurl:3":
     case "handToHandCurl:3":
       return lineArrow(54, 36, 62, 62);
     case "thruster:0":
@@ -790,13 +712,13 @@ function overlayParts(exerciseId, step) {
         ...guideLine(46, 28, 46, 52, EMERALD, 1.6),
       ];
     case "trident:0":
-      return guideLine(40, 62, 62, 48, EMERALD, 1.6);
+      return guideLine(32, 30, 68, 30, EMERALD, 2);
     case "trident:1":
-      return lineArrow(58, 46, 72, 44);
+      return curveArrow("M 50 48 C 62 52, 70 62, 74 72", 76, 74, 0.6);
     case "trident:2":
-      return lineArrow(56, 46, 78, 44);
+      return lineArrow(50, 48, 50, 74);
     case "trident:3":
-      return lineArrow(74, 44, 56, 46);
+      return curveArrow("M 50 48 C 38 52, 30 62, 26 72", 24, 74, 2.5);
     case "russianTwist:0":
       return guideLine(32, 30, 68, 30, EMERALD, 2);
     case "russianTwist:1":
@@ -805,14 +727,6 @@ function overlayParts(exerciseId, step) {
       return lineArrow(36, 46, 50, 42);
     case "russianTwist:3":
       return curveArrow("M 42 40 C 54 38, 64 42, 70 48", 72, 50, 0.7);
-    case "seatedLegRaise:0":
-      return guideLine(28, 58, 70, 70, EMERALD, 1.6);
-    case "seatedLegRaise:1":
-      return lineArrow(62, 68, 62, 52);
-    case "seatedLegRaise:2":
-      return lineArrow(64, 66, 64, 46);
-    case "seatedLegRaise:3":
-      return lineArrow(64, 48, 64, 68);
     case "woodchop:0":
       return lineArrow(68, 22, 68, 36);
     case "woodchop:1":
@@ -939,18 +853,16 @@ function drawAnatomy(canvas, exerciseId, u) {
   const rightWrist = mapped[8];
   const bellX = (leftWrist.x + rightWrist.x) / 2;
   const bellY = (leftWrist.y + rightWrist.y) / 2 + size * 0.028;
-  if (exerciseId !== "seatedLegRaise") {
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = "#9AA3AB";
-    ctx.beginPath();
-    ctx.arc(bellX, bellY, Math.max(9, size * 0.046), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = IVORY_DIM;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(bellX, bellY - size * 0.032, Math.max(5.5, size * 0.026), Math.PI * 1.05, Math.PI * 1.95);
-    ctx.stroke();
-  }
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#9AA3AB";
+  ctx.beginPath();
+  ctx.arc(bellX, bellY, Math.max(9, size * 0.046), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = IVORY_DIM;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(bellX, bellY - size * 0.032, Math.max(5.5, size * 0.026), Math.PI * 1.05, Math.PI * 1.95);
+  ctx.stroke();
   ctx.shadowBlur = 0;
   void bounds;
 }
