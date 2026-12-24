@@ -14,7 +14,7 @@ const IVORY = 0xf3e6cc;
 const GOOD_RIM = 0x34d399;
 const BAD_RIM = 0xff2e3b;
 const DEMO_INDEX = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 31, 32];
-const BELL_EXERCISES = new Set(["swing", "deadlift", "squat", "row", "gorilla", "halo", "march", "plank"]);
+const BELL_EXERCISES = new Set(["swing", "deadlift", "squat", "row", "halo", "march", "plank"]);
 const FINGER_CHAIN = ["index", "middle", "ring", "pinky"];
 
 const FAULT_BONES = {

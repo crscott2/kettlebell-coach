@@ -1,6 +1,7 @@
 /**
  * Photoreal key-frame demo stage.
  * Crossfades studio skeleton stills and paints skull-yellow / emerald emphasis arrows.
+ * Batch 1 exercises play a silent looping MP4 when the exact exercise id is in VIDEO_DEMO_IDS.
  */
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
@@ -11,6 +12,28 @@ const EMERALD = "#22C55E";
 const IVORY = "#F3EDE0";
 const IVORY_DIM = "#C9C0B0";
 const FADE_MS = 380;
+
+export const VIDEO_DEMO_IDS = new Set([
+  "hinges",
+  "shoulders",
+  "sweeps",
+  "pry",
+  "deadlift",
+  "squat",
+  "row",
+  "swing",
+  "march",
+  "halo",
+  "plank",
+]);
+
+export function usesVideoDemo(exerciseId) {
+  return VIDEO_DEMO_IDS.has(exerciseId);
+}
+
+export function videoDemoSrc(exerciseId) {
+  return `assets/videos/${exerciseId}.mp4`;
+}
 
 export const ANATOMICAL_DEMOS = new Set([
   "pushup",
@@ -62,10 +85,6 @@ export const DEMO_FILES = [
   "march-2.webp",
   "march-b.webp",
   "march-mid.webp",
-  "gorilla-1.webp",
-  "gorilla-mid.webp",
-  "gorilla-b.webp",
-  "gorilla-2.webp",
   "halo-1.webp",
   "halo-mid.webp",
   "halo-2.webp",
@@ -110,12 +129,6 @@ export const DEMO_SEQUENCES = {
     { file: "march-2.webp", title: "Lift Left Knee" },
     { file: "march-1.webp", title: "Set It Down Soft" },
     { file: "march-mid.webp", title: "Lift Right Knee" },
-  ],
-  gorilla: [
-    { file: "gorilla-1.webp", title: "Wide Flat Hinge" },
-    { file: "gorilla-mid.webp", title: "Drive Elbow Back" },
-    { file: "gorilla-2.webp", title: "Pull to Ribcage" },
-    { file: "gorilla-1.webp", title: "Place & Switch" },
   ],
   halo: [
     { file: "halo-1.webp", title: "Chest Rack" },
@@ -290,18 +303,6 @@ export const LIVE_LOOPS = {
       { file: "march-b.webp", overlay: 3, holdMs: 220, phase: "concentric" },
       { file: "march-mid.webp", overlay: 3, holdMs: 280, phase: "hold" },
       { file: "march-b.webp", overlay: 0, holdMs: 220, phase: "eccentric" },
-    ],
-  },
-  gorilla: {
-    holdMs: 350,
-    fadeMs: LIVE_FADE_MS,
-    frames: [
-      { file: "gorilla-1.webp", overlay: 0, holdMs: 340, phase: "hold" },
-      { file: "gorilla-mid.webp", overlay: 1, holdMs: 250, phase: "concentric" },
-      { file: "gorilla-b.webp", overlay: 1, holdMs: 230, phase: "concentric" },
-      { file: "gorilla-2.webp", overlay: 2, holdMs: 320, phase: "hold" },
-      { file: "gorilla-b.webp", overlay: 3, holdMs: 280, phase: "eccentric" },
-      { file: "gorilla-mid.webp", overlay: 3, holdMs: 300, phase: "eccentric" },
     ],
   },
   halo: {
@@ -597,14 +598,6 @@ function overlayParts(exerciseId, step) {
       return curveArrow("M 58 58 C 50 56, 44 50, 42 42", 42, 40, -1.9);
     case "row:3":
       return lineArrow(54, 48, 58, 68);
-    case "gorilla:0":
-      return guideLine(62, 30, 40, 46);
-    case "gorilla:1":
-      return curveArrow("M 58 56 C 50 50, 46 44, 44 38", 44, 36, -1.9);
-    case "gorilla:2":
-      return curveArrow("M 62 58 C 54 54, 48 48, 46 40", 46, 38, -1.85);
-    case "gorilla:3":
-      return lineArrow(56, 50, 60, 70);
     case "swing:0":
       return lineArrow(50, 58, 36, 64);
     case "swing:1":
@@ -948,6 +941,94 @@ function setImage(img, file) {
   img.dataset.file = file;
 }
 
+function createDemoVideo() {
+  const video = document.createElement("video");
+  video.className = "demo-video";
+  video.muted = true;
+  video.defaultMuted = true;
+  video.loop = true;
+  video.autoplay = true;
+  video.playsInline = true;
+  video.controls = false;
+  video.disablePictureInPicture = true;
+  video.preload = "metadata";
+  video.setAttribute("muted", "");
+  video.setAttribute("playsinline", "");
+  video.setAttribute("webkit-playsinline", "");
+  video.setAttribute("autoplay", "");
+  video.setAttribute("loop", "");
+  video.setAttribute("preload", "metadata");
+  video.setAttribute("disablepictureinpicture", "");
+  video.setAttribute("aria-hidden", "true");
+  video.setAttribute("tabindex", "-1");
+  return video;
+}
+
+function playDemoVideo(video) {
+  if (!video) return;
+  video.muted = true;
+  video.defaultMuted = true;
+  const attempt = video.play();
+  if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
+}
+
+function hideDemoVideo(view) {
+  if (!view || !view.root) return;
+  view.root.classList.remove("is-video");
+  if (view.video) {
+    view.video.classList.remove("is-on");
+    view.video.pause();
+  }
+}
+
+function bindDemoVideoErrors(view) {
+  if (!view || !view.video || view.video.dataset.bound === "1") return;
+  view.video.dataset.bound = "1";
+  view.video.addEventListener("error", () => {
+    const failedId = view.videoId;
+    if (!view.videoFailed) view.videoFailed = new Set();
+    if (failedId) view.videoFailed.add(failedId);
+    hideDemoVideo(view);
+    if (typeof view.videoFallback === "function") view.videoFallback();
+  });
+}
+
+function showVideoDemo(view, videoId, fallback) {
+  if (!view.video) {
+    view.video = createDemoVideo();
+    const stack = view.root.querySelector(".demo-frame-stack");
+    if (stack) stack.append(view.video);
+    else view.root.append(view.video);
+  }
+  bindDemoVideoErrors(view);
+  const video = view.video;
+  const src = videoDemoSrc(videoId);
+  view.videoId = videoId;
+  view.videoFallback = fallback;
+  view.root.classList.add("is-video");
+  view.root.classList.remove("is-anatomy");
+  if (view.anatomy) view.anatomy.classList.remove("is-on");
+  view.imgA.classList.remove("is-on");
+  view.imgB.classList.remove("is-on");
+  view.imgA.style.opacity = "0";
+  view.imgB.style.opacity = "0";
+  if (view.overlay) view.overlay.replaceChildren();
+  video.classList.add("is-on");
+  if (video.getAttribute("src") !== src) {
+    video.setAttribute("src", src);
+    video.load();
+  }
+  playDemoVideo(video);
+  view.exerciseId = videoId;
+  view.file = `video:${videoId}`;
+  view.nextFile = "";
+  view.root.dataset.exercise = videoId;
+  view.root.dataset.frame = view.file;
+  view.root.dataset.video = "1";
+  delete view.root.dataset.anatomy;
+  return view;
+}
+
 export function createDemoStage(options = {}) {
   const imgA = document.createElement("img");
   const imgB = document.createElement("img");
@@ -968,9 +1049,10 @@ export function createDemoStage(options = {}) {
   const anatomy = document.createElement("canvas");
   anatomy.className = "demo-anatomy";
   anatomy.setAttribute("aria-hidden", "true");
+  const video = createDemoVideo();
   const stack = document.createElement("div");
   stack.className = "demo-frame-stack";
-  stack.append(imgA, imgB, anatomy, overlay);
+  stack.append(imgA, imgB, anatomy, overlay, video);
   const root = document.createElement("div");
   root.className = `demo-stage${options.compact ? " is-compact" : ""}${options.flipbook ? " is-flipbook" : ""}`;
   root.setAttribute("aria-label", options.label || "Exercise demo");
@@ -980,12 +1062,16 @@ export function createDemoStage(options = {}) {
   }
   root.append(stack);
   preloadDemoFrames();
-  return {
+  const view = {
     root,
     imgA,
     imgB,
     overlay,
     anatomy,
+    video,
+    videoFailed: new Set(),
+    videoId: "",
+    videoFallback: null,
     front: "a",
     exerciseId: "",
     step: -1,
@@ -995,6 +1081,8 @@ export function createDemoStage(options = {}) {
     token: 0,
     blend: 0,
   };
+  bindDemoVideoErrors(view);
+  return view;
 }
 
 function frameReady(img) {
@@ -1015,9 +1103,17 @@ function applyBlend(view, currentFile, nextFile, blend) {
   view.blend = amount;
 }
 
-export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = true, fadeMs, phase = 1, nextFile = "", blend = 0, u = null } = {}) {
+export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = true, fadeMs, phase = 1, nextFile = "", blend = 0, u = null, videoId = "" } = {}) {
   if (!view || !view.root) return view;
   if (fadeMs != null) view.root.style.setProperty("--demo-fade", `${fadeMs}ms`);
+  const clipId = videoId || "";
+  if (clipId && usesVideoDemo(clipId) && !(view.videoFailed && view.videoFailed.has(clipId))) {
+    return showVideoDemo(view, clipId, () => {
+      showDemoFrame(view, exerciseId, file, overlayStep, { animate, fadeMs, phase, nextFile, blend, u, videoId: "" });
+    });
+  }
+  hideDemoVideo(view);
+  if (view.root) delete view.root.dataset.video;
   if (usesAnatomicalDemo(exerciseId)) {
     const frame = demoFrame(exerciseId, overlayStep);
     const poseU = Number.isFinite(u) ? u : (Number.isFinite(frame.u) ? frame.u : (overlayStep || 0) / 3);
@@ -1141,6 +1237,7 @@ export function showLivePlayback(view, exerciseId, play, options = {}) {
 
 export function visibleDemoImage(view) {
   if (!view) return null;
+  if (view.video && view.root && view.root.classList.contains("is-video") && view.video.classList.contains("is-on")) return view.video;
   if (view.anatomy && view.anatomy.classList.contains("is-on")) return view.anatomy;
   const front = view.front === "b" ? view.imgB : view.imgA;
   if (front && front.classList.contains("is-on")) return front;
@@ -1150,6 +1247,7 @@ export function visibleDemoImage(view) {
 export function demoVisualReady(view) {
   const visible = visibleDemoImage(view);
   if (!visible) return false;
+  if (visible.tagName === "VIDEO") return visible.readyState >= 2 || visible.videoWidth > 0;
   if (visible.tagName === "CANVAS") return visible.width > 0 && visible.height > 0;
   return visible.naturalWidth > 0;
 }

@@ -81,13 +81,13 @@ export function clipFitsExercise(item, exerciseId) {
 function faultNeedles(fault, exerciseId) {
   if (fault === "spine") {
     if (exerciseId === "plank" || exerciseId === "plankPass" || exerciseId === "pushup" || exerciseId === "offsetPushup") return ["plank", "spine", "brace", "reset"];
-    if (exerciseId === "row" || exerciseId === "gorilla" || exerciseId === "twoHandRow" || exerciseId === "kickback") return ["spine-02", "spine", "brace", "reset"];
+    if (exerciseId === "row" || exerciseId === "twoHandRow" || exerciseId === "kickback") return ["spine-02", "spine", "brace", "reset"];
     return ["spine", "brace", "reset"];
   }
   if (fault === "depth") {
     if (exerciseId === "plank" || exerciseId === "plankPass" || exerciseId === "pushup" || exerciseId === "offsetPushup") return ["plank", "reset-01"];
     if (exerciseId === "squat" || exerciseId === "thruster") return ["hinge-02", "hinge-03", "knee-01", "knee-02", "brace-01"];
-    if (exerciseId === "row" || exerciseId === "gorilla" || exerciseId === "twoHandRow") return ["spine-02", "hinge", "brace-01"];
+    if (exerciseId === "row" || exerciseId === "twoHandRow") return ["spine-02", "hinge", "brace-01"];
     if (exerciseId === "halo" || exerciseId === "kneelingHalo") return ["brace", "spine-04", "reset-01"];
     if (exerciseId === "march") return ["carry", "spine-04", "brace-02"];
     return ["hinge", "brace-01"];

@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v29. App version v1.9.0. */
-const CACHE = "kb-coach-v29";
+/* KB Coach service worker. Cache name kb-coach-v30. App version v1.10.0. Demo MP4s load at runtime so install stays fast. */
+const CACHE = "kb-coach-v30";
 const ASSETS = [
   "./",
   "./index.html",
@@ -49,10 +49,6 @@ const ASSETS = [
   "./assets/demos/march-2.webp",
   "./assets/demos/march-b.webp",
   "./assets/demos/march-mid.webp",
-  "./assets/demos/gorilla-1.webp",
-  "./assets/demos/gorilla-mid.webp",
-  "./assets/demos/gorilla-b.webp",
-  "./assets/demos/gorilla-2.webp",
   "./assets/demos/halo-1.webp",
   "./assets/demos/halo-mid.webp",
   "./assets/demos/halo-2.webp",

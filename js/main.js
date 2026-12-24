@@ -2448,20 +2448,33 @@ function currentDemoId() {
   return demoIdForExercise(current());
 }
 
+function currentVideoDemoId(step = 0) {
+  if (!session) return "";
+  const warmupish = session.warmupOnly || session.phase === "warmup" || session.warmupGate || currentDemoId() === "warmup";
+  if (warmupish) {
+    if (guideOpen) return warmupMoveAt(step || 0).id;
+    if (session.phase === "warmup" || session.warmupGate) return warmupMoveAt(session.warmupIndex).id;
+    return warmupMoveAt(step || 0).id;
+  }
+  const exercise = current();
+  return exercise && exercise.id ? exercise.id : "";
+}
+
 function paintDemoViews(step, { animate = true, panelStep = panelAnimStep, play = null, guidePhase = 1 } = {}) {
   const exerciseId = currentDemoId();
+  const videoId = currentVideoDemoId(step);
   if (session && session.demoReadyFor !== exerciseId) {
     session.demoReadyFor = exerciseId;
     preloadExerciseFrames(exerciseId);
   }
   if (panelDemo) {
-    if (play) showLivePlayback(panelDemo, exerciseId, play, { animate });
-    else showLiveFrame(panelDemo, exerciseId, panelStep, { animate });
+    if (play) showLivePlayback(panelDemo, exerciseId, play, { animate, videoId });
+    else showLiveFrame(panelDemo, exerciseId, panelStep, { animate, videoId });
   }
-  if (guideDemo && guideOpen) showDemoStep(guideDemo, exerciseId, step, { animate, phase: guidePhase });
+  if (guideDemo && guideOpen) showDemoStep(guideDemo, exerciseId, step, { animate, phase: guidePhase, videoId });
   if (liveDemo && session && session.input === "demo") {
-    if (play) showLivePlayback(liveDemo, exerciseId, play, { animate });
-    else showLiveFrame(liveDemo, exerciseId, panelStep, { animate });
+    if (play) showLivePlayback(liveDemo, exerciseId, play, { animate, videoId });
+    else showLiveFrame(liveDemo, exerciseId, panelStep, { animate, videoId });
   }
 }
 
@@ -2536,7 +2549,7 @@ function drawDemoSkeleton() {
   if (liveDemo && liveDemo.root) {
     liveDemo.root.classList.remove("is-hidden");
     const play = livePlayback(performance.now(), currentDemoId());
-    showLivePlayback(liveDemo, currentDemoId(), play, { animate: true });
+    showLivePlayback(liveDemo, currentDemoId(), play, { animate: true, videoId: currentVideoDemoId(guideOpen ? guideAnimStep : panelAnimStep) });
   }
 }
 
@@ -2790,7 +2803,7 @@ function syncGuideChrome(step) {
 
 function paintGuideFigure() {
   if (!guideDemo) return;
-  showDemoStep(guideDemo, currentDemoId(), guideAnimStep, { animate: true, phase: 1 });
+  showDemoStep(guideDemo, currentDemoId(), guideAnimStep, { animate: true, phase: 1, videoId: currentVideoDemoId(guideAnimStep) });
 }
 
 function stopGuideAnim() {
@@ -2806,7 +2819,7 @@ function stopPanelAnim() {
 function paintPanelFigure() {
   if (!panelDemo) return;
   const play = livePlayback(performance.now(), currentDemoId());
-  showLivePlayback(panelDemo, currentDemoId(), play, { animate: true });
+  showLivePlayback(panelDemo, currentDemoId(), play, { animate: true, videoId: currentVideoDemoId(guideOpen ? guideAnimStep : panelAnimStep) });
 }
 
 function startPanelAnim() {
@@ -3173,6 +3186,18 @@ function renderSettings() {
       el("button", { class: "ghost-btn settings-close", type: "button", onClick: closeSettings }, "Close"),
     ]),
     el("p", { class: "ver", text: `v${VERSION} · cache ${CACHE_NAME}` }),
+    settingsCard("Credits", [
+      el("p", { class: "help credits-copy" }, [
+        "3D anatomical skeleton clips are derived from Charleeh/ecorche (BodyParts3D by The Database Center for Life Science and Z-Anatomy), licensed under ",
+        el("a", {
+          href: "https://creativecommons.org/licenses/by-sa/4.0/",
+          target: "_blank",
+          rel: "noopener noreferrer",
+          text: "CC BY-SA 4.0",
+        }),
+        ".",
+      ]),
+    ]),
     settingsCard("Audio", [
       el("div", { class: "seg" }, ["full", "short", "chimes"].map((mode) => el("button", {
         class: `ghost-btn${state.settings.audioMode === mode ? " is-on" : ""}`,

@@ -224,50 +224,6 @@ export const EXERCISES = {
     doNow: "Hold one bell at your side → March one knee up to hip height → Switch hands each set",
     phases: { down: "March in place — knee to hip height", bottom: "Knee up, shoulders level", up: "Set the foot down softly", top: "Hold one bell at your side → March one knee up to hip height → Switch hands each set" },
   },
-  gorilla: {
-    id: "gorilla",
-    name: "Gorilla Row",
-    detail: "Pull from a hinge: flat back, bell to the hip",
-    pattern: "row",
-    cameraAngle: "side",
-    sets: 3,
-    reps: 8,
-    seconds: 0,
-    rest: 40,
-    perSide: true,
-    timed: false,
-    checks: [
-      { id: "spine", label: "Neutral spine" },
-      { id: "depth", label: "Bell to the hip" },
-      { id: "lockout", label: "Long arm" },
-    ],
-    guide: {
-      a: { kicker: "1. HINGE", tag: "Hips back, flat back", image: "hinge" },
-      b: { kicker: "2. ROW", tag: "Row one bell to the hip", image: "lock" },
-    },
-    tutorial: {
-      camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
-      titles: ["Wide Flat Hinge", "Drive Elbow Back", "Pull to Ribcage", "Place & Switch"],
-      steps: [
-        "Setup: Two bells on the floor. Push your hips back, keep a flat back, and let both arms hang.",
-        "Drive: Start the row by driving that elbow back. Keep the other bell planted.",
-        "Move: Pull the bell to your ribcage. Hips stay square.",
-        "Finish: Set that bell down with a long arm, then row the other side.",
-      ],
-      watch: "Don't twist or round your back to lift the bell.",
-    },
-    cues: {
-      good: "Flat back — row to the hip, not the ego",
-      spine: "Neutral spine — keep chest proud",
-      depth: "Pull until the bell meets the hip",
-      knees: "Knees soft under the hinge",
-      lockout: "Set the bell down with a long arm",
-      level: "Hips don't twist",
-    },
-    howto: ["Wide flat hinge over both bells", "Drive the elbow back", "Pull to the ribcage", "Place and switch sides"],
-    doNow: "Hinge over both bells → Row one bell to your hip → Set it down",
-    phases: { down: "1. Row the bell to your hip", bottom: "1. Bell meets the hip", up: "2. Set it down with a long arm", top: "Hinge over both bells → Row one bell to your hip → Set it down" },
-  },
   halo: {
     id: "halo",
     name: "Halo",
@@ -1165,12 +1121,12 @@ export const DAYS = [
   {
     id: "B",
     name: "Pull, Hinge & Core",
-    ids: ["swing", "gorilla", "halo", "squat", "plank"],
+    ids: ["swing", "row", "halo", "squat", "plank"],
   },
   {
     id: "C",
     name: "Legs, Carry & Strength",
-    ids: ["deadlift", "squat", "gorilla", "march", "halo"],
+    ids: ["deadlift", "squat", "row", "march", "halo"],
   },
 ];
 
@@ -1218,7 +1174,7 @@ export function expressPlan(modifiers) {
       pick("swing", { sets: 3, reps: 10, rest: 15, perSide: false }),
       pick("squat", { sets: 3, reps: 8, rest: 15, perSide: false }),
       pick("march", { sets: 2, seconds: 20, rest: 15, perSide: true, timed: true }),
-      pick("gorilla", { sets: 2, reps: 6, rest: 15, perSide: true }),
+      pick("row", { sets: 2, reps: 6, rest: 15, perSide: true }),
     ],
   };
 }
@@ -1436,16 +1392,6 @@ export const TUTORIAL_CLIPS = {
     moveText: "Switch the grip. Same tall trunk.",
     watchText: "Ribs down, crown up.",
     helpText: "Level shoulders. Don't lean into the carry.",
-  },
-  gorilla: {
-    setup: "form-spine-02",
-    move: "form-hinge-01",
-    watch: "form-spine-05",
-    help: "form-spine-02",
-    setupText: "Flatten the back before you pull.",
-    moveText: "Hips back. The knees are just along for the ride.",
-    watchText: "You're rounding. Pause and stack the ribs.",
-    helpText: "Flatten the back before you pull.",
   },
   halo: {
     setup: "form-brace-02",
