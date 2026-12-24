@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.9.0";
-export const CACHE_NAME = "kb-coach-v29";
+export const VERSION = "1.10.0";
+export const CACHE_NAME = "kb-coach-v30";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -331,7 +331,6 @@ export const TEMPO_BOUNDS = {
   squat: { tooFastBelow: 1300, tooSlowAbove: 5500 },
   row: { tooFastBelow: 1100, tooSlowAbove: 5500 },
   twoHandRow: { tooFastBelow: 1100, tooSlowAbove: 5500 },
-  gorilla: { tooFastBelow: 1100, tooSlowAbove: 5500 },
   halo: { tooFastBelow: 1100, tooSlowAbove: 5500 },
   kneelingHalo: { tooFastBelow: 1100, tooSlowAbove: null },
   march: { tooFastBelow: 900, tooSlowAbove: null },
@@ -1128,7 +1127,6 @@ const DEMO_REP_MS = {
   deadlift: 3180,
   squat: 2920,
   row: 2360,
-  gorilla: 3480,
   march: 2100,
   halo: 2860,
   plank: 3280,
@@ -1146,7 +1144,7 @@ function athleticU(u, exerciseId) {
     if (t < 0.62) return 0.62;
     return 0.62 + 0.38 * ease((t - 0.62) / 0.38);
   }
-  if (exerciseId === "row" || exerciseId === "gorilla" || exerciseId === "plank") {
+  if (exerciseId === "row" || exerciseId === "plank") {
     if (t < 0.38) return 0.44 * ease(t / 0.38);
     if (t < 0.5) return 0.44;
     return 0.44 + 0.56 * ease((t - 0.5) / 0.5);

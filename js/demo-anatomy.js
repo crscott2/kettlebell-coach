@@ -304,8 +304,8 @@ function squatJoints(u) {
   });
 }
 
-function rowJoints(u, gorilla = false) {
-  const pose = hingePose(1, { leanDeg: gorilla ? 50 : 46, hipBack: gorilla ? -0.52 : -0.54, hipDrop: 0.16 });
+function rowJoints(u) {
+  const pose = hingePose(1, { leanDeg: 46, hipBack: -0.54, hipDrop: 0.16 });
   const pull = downUp(u, 0.44);
   const lShoulder = vec(-BODY.shoulder, pose.shoulder.y, pose.shoulder.z);
   const rShoulder = vec(BODY.shoulder, pose.shoulder.y, pose.shoulder.z);
@@ -317,9 +317,7 @@ function rowJoints(u, gorilla = false) {
     elbow: lerp3(hang.elbow, pulled.elbow, pull),
     wrist: lerp3(hang.wrist, pulled.wrist, pull),
   };
-  const braceWrist = gorilla
-    ? vec(-BODY.shoulder, pose.shoulder.y + BODY.upper + BODY.forearm * 0.96, pose.shoulder.z + 0.02)
-    : vec(-BODY.hip, pose.hip.y + 0.02, pose.hip.z + 0.22);
+  const braceWrist = vec(-BODY.hip, pose.hip.y + 0.02, pose.hip.z + 0.22);
   const brace = armTo(lShoulder, braceWrist, BODY.upper, BODY.forearm, 1);
   return pack({
     ...pose,
@@ -655,8 +653,7 @@ function jointsFor(exerciseId, u, options = {}) {
   if (id === "deadlift" || id === "hinge") return deadliftJoints(u);
   if (id === "swing") return swingJoints(u);
   if (id === "squat") return squatJoints(u);
-  if (id === "row" || id === "twoHandRow") return rowJoints(u, false);
-  if (id === "gorilla") return rowJoints(u, true);
+  if (id === "row" || id === "twoHandRow") return rowJoints(u);
   if (id === "march") return marchJoints(u);
   if (id === "halo" || id === "kneelingHalo") return haloJoints(u);
   if (id === "plank" || id === "plankPass") return plankJoints(u);
