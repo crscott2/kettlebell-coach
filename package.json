@@ -1,7 +1,7 @@
 {
   "name": "kettlebell-coach",
   "private": true,
-  "version": "1.10.0",
+  "version": "1.10.1",
   "type": "module",
   "scripts": {
     "check": "node scripts/self-check.mjs",

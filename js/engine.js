@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.10.0";
-export const CACHE_NAME = "kb-coach-v30";
+export const VERSION = "1.10.1";
+export const CACHE_NAME = "kb-coach-v31";
 
 const PATTERN_EXERCISE = {
   swing: "swing",
