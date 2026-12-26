@@ -465,7 +465,8 @@ export class AudioEngine {
   }
 
   poolItems(category, filter) {
-    const items = (this.manifest && this.manifest.categories && this.manifest.categories[category]) || [];
+    let items = (this.manifest && this.manifest.categories && this.manifest.categories[category]) || [];
+    if (category === "prompts") items = items.filter((item) => item && item.id !== "prompt-11");
     if (!filter) return items;
     const filtered = items.filter(filter);
     return filtered.length ? filtered : [];
@@ -676,6 +677,13 @@ export class AudioEngine {
       this.chime("prompt");
       if (!this.allowed("prompts")) return;
       this.playClip(this.nextClip("prompts"));
+      return;
+    }
+    if (event === "side-switch") {
+      this.chime("prompt");
+      if (!this.allowed("prompts")) return;
+      const clip = this.clipById("prompt-11") || { id: "prompt-11", file: "prompts/prompt-11.mp3", text: "Switch sides, then a hand to start." };
+      this.playClip(clip, { preempt: true });
       return;
     }
     if (event === "calibrate") {

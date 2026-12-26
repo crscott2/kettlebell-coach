@@ -124,7 +124,7 @@ export const EXERCISES = {
         "Setup: Hinge with a flat back. Rest your free hand on a bench or thigh. Let the bell hang long.",
         "Engage: Pack the shoulder and start the pull. Keep the elbow close.",
         "Move: Pull the bell to your hip. Keep that arm close to your side.",
-        "Finish: Lower the bell with a long arm. Keep your hips square.",
+        "Finish: Lower the bell with a long arm. Keep your hips square. Start on your left, then switch to your right for each set.",
       ],
       watch: "Don't yank with a rounded back or shrug the shoulder to finish the pull.",
     },
@@ -136,7 +136,7 @@ export const EXERCISES = {
       lockout: "Reach long without rounding",
       level: "Hips stay square",
     },
-    howto: ["Hinge, flat back", "Engage and start the pull", "Pull the bell to your hip", "Lower with a long arm"],
+    howto: ["Hinge, flat back", "Engage and start the pull", "Pull the bell to your hip", "Start on your left, then switch to your right for each set"],
     doNow: "Hinge with a flat back → Pull the bell to your hip → Lower long",
     phases: { down: "1. Pull the bell to your hip", bottom: "1. Finish the pull at the hip", up: "2. Lower with a long arm", top: "Hinge with a flat back → Pull the bell to your hip → Lower long" },
   },
@@ -213,7 +213,7 @@ export const EXERCISES = {
         "Hold ONE kettlebell down at your side like a heavy suitcase. Let your free arm hang out slightly, or rest it at your side, for balance.",
         "Stand tall with your shoulders dead level — don't lean toward the weight. Slowly march your left knee up to hip height in place.",
         "Set that foot down softly. Stay tall. The bell keeps hanging at your side like a suitcase.",
-        "Lift the other knee — right knee up to hip height — then set it down softly. Switch hands each set!",
+        "Lift the other knee — right knee up to hip height — then set it down softly. Start on your left, then switch to your right for each set.",
       ],
       watch: "Don't lean toward the bell. Keep both shoulders level while you march in place.",
     },
@@ -225,9 +225,9 @@ export const EXERCISES = {
       lockout: "Ribs down, crown up",
       level: "Level shoulders — don't lean",
     },
-    howto: ["Hold one bell like a suitcase", "March left knee to hip height", "Set it down softly, stay level", "March right knee — switch hands each set"],
-    doNow: "Hold one bell at your side → March one knee up to hip height → Switch hands each set",
-    phases: { down: "March in place — knee to hip height", bottom: "Knee up, shoulders level", up: "Set the foot down softly", top: "Hold one bell at your side → March one knee up to hip height → Switch hands each set" },
+    howto: ["Hold one bell like a suitcase", "March left knee to hip height", "Set it down softly, stay level", "Start on your left, then switch to your right for each set"],
+    doNow: "Hold one bell at your side → March one knee up to hip height → Start on your left, then switch to your right for each set",
+    phases: { down: "March in place — knee to hip height", bottom: "Knee up, shoulders level", up: "Set the foot down softly", top: "Hold one bell at your side → March one knee up to hip height → Start on your left, then switch to your right for each set" },
   },
   halo: {
     id: "halo",
@@ -257,7 +257,7 @@ export const EXERCISES = {
         "Setup: Hold the bell upside down at your chest. Stand tall with ribs down.",
         "Wrap: Circle the bell past your ear. Keep it close to your skull.",
         "Orbit: Continue behind the neck. Ribs stay down, no leaning.",
-        "Finish: Bring the bell back to your chest and stay tall. Switch direction on the next set.",
+        "Finish: Bring the bell back to your chest and stay tall. Start on your left, then switch to your right for each set.",
       ],
       watch: "Don't lean or flare your ribs to help the bell around.",
     },
@@ -269,7 +269,7 @@ export const EXERCISES = {
       lockout: "Finish tall between circles",
       level: "Don't side-bend to help the bell",
     },
-    howto: ["Chest rack, ribs down", "Wrap past the ear", "Circle behind the neck", "Return to chest"],
+    howto: ["Chest rack, ribs down", "Wrap past the ear", "Circle behind the neck", "Start on your left, then switch to your right for each set"],
     doNow: "Hold the bell at your chest → Circle it slowly around your head → Stay tall",
     phases: { down: "Circle the bell around your head", bottom: "Circle the bell around your head", up: "Circle the bell around your head", top: "Hold the bell at your chest → Circle it slowly around your head → Stay tall" },
   },
@@ -283,7 +283,7 @@ export const EXERCISES = {
     reps: 8,
     seconds: 0,
     rest: 35,
-    perSide: true,
+    perSide: false,
     timed: false,
     checks: [
       { id: "spine", label: "Long plank line" },
@@ -301,7 +301,7 @@ export const EXERCISES = {
         "Setup: High plank, hands under shoulders, body in one long line from head to heels.",
         "Reach: Reach under and grip the bell. Keep your hips quiet.",
         "Move: Pull the bell through to the other side.",
-        "Finish: Plant the hand and hold the plank flat. No rocking.",
+        "Finish: Plant the hand and hold the plank flat. No rocking. Alternate hands each rep.",
       ],
       watch: "Don't pike your hips up or let them sag while you pull the bell through.",
     },
@@ -313,9 +313,9 @@ export const EXERCISES = {
       lockout: "Reset the plank between pulls",
       level: "Hips stay quiet",
     },
-    howto: ["High plank brace", "Reach under and grip", "Pull the bell across", "Plant and hold flat"],
-    doNow: "Hold a long plank → Pull the bell through → Keep hips quiet",
-    phases: { down: "1. Pull the bell through", bottom: "1. Reach all the way through", up: "2. Reset the plank", top: "Hold a long plank → Pull the bell through → Keep hips quiet" },
+    howto: ["High plank brace", "Reach under and grip", "Pull the bell across", "Alternate hands each rep"],
+    doNow: "Hold a long plank → Pull the bell through → Alternate hands each rep",
+    phases: { down: "1. Pull the bell through", bottom: "1. Reach all the way through", up: "2. Reset the plank", top: "Hold a long plank → Pull the bell through → Alternate hands each rep" },
   },
   twoHandRow: {
     id: "twoHandRow",
@@ -590,7 +590,7 @@ export const EXERCISES = {
   woodchop: {
     id: "woodchop",
     name: "Kneeling Woodchoppers",
-    detail: "Tall kneeling, diagonal high-to-low chop across torso, switch sides halfway",
+    detail: "Tall kneeling, diagonal high-to-low chop across torso. Start on your left, then switch to your right for each set",
     pattern: "chop",
     cameraAngle: "front",
     demoId: "woodchop",
@@ -616,7 +616,7 @@ export const EXERCISES = {
         "Setup: Tall kneeling. Hold the bell high outside one shoulder.",
         "Brace: Ribs down. Hips stay square.",
         "Move: Chop the bell diagonally down across the torso.",
-        "Finish: Reset high. Switch sides halfway.",
+        "Finish: Reset high. Start on your left, then switch to your right for each set.",
       ],
       watch: "Don't twist the knees or collapse the chest to finish the chop.",
     },
@@ -628,9 +628,9 @@ export const EXERCISES = {
       lockout: "Reset the bell high",
       level: "Hips stay square",
     },
-    howto: ["Tall kneel", "Bell high outside the shoulder", "Chop across the torso", "Reset and switch sides"],
-    doNow: "Tall kneel → Chop high to low across the torso → Switch sides halfway",
-    phases: { down: "Chop high to low", bottom: "Finish the chop", up: "Reset the bell high", top: "Tall kneel → Chop high to low across the torso → Switch sides halfway" },
+    howto: ["Tall kneel", "Bell high outside the shoulder", "Chop across the torso", "Start on your left, then switch to your right for each set"],
+    doNow: "Tall kneel → Chop high to low across the torso → Start on your left, then switch to your right for each set",
+    phases: { down: "Chop high to low", bottom: "Finish the chop", up: "Reset the bell high", top: "Tall kneel → Chop high to low across the torso → Start on your left, then switch to your right for each set" },
   },
   handToHandCurl: {
     id: "handToHandCurl",
@@ -641,9 +641,9 @@ export const EXERCISES = {
     demoId: "handToHandCurl",
     sets: 3,
     reps: 0,
-    seconds: 15,
+    seconds: 30,
     rest: 8,
-    perSide: true,
+    perSide: false,
     timed: true,
     checks: [
       { id: "spine", label: "Quiet torso" },
@@ -661,7 +661,7 @@ export const EXERCISES = {
         "Setup: Stand tall. Hold the bell in one hand, arm long.",
         "Curl: Curl that side. Elbow stays close. No torso swing.",
         "Pass: Lower fully, then pass the bell cleanly at the bottom.",
-        "Finish: Curl the other side. Switch the working hand halfway.",
+        "Finish: Curl the other side. Alternate hands each rep.",
       ],
       watch: "Don't swing the hips to finish the curl.",
     },
@@ -673,9 +673,9 @@ export const EXERCISES = {
       lockout: "Lower fully before the pass",
       level: "Don't lean to help the bell",
     },
-    howto: ["Stand tall", "Curl one side", "Lower and pass the bell", "Curl the other side"],
-    doNow: "Curl one side → Pass the bell at the bottom → Switch sides halfway",
-    phases: { down: "Curl the bell", bottom: "Finish the curl", up: "Lower and pass", top: "Curl one side → Pass the bell at the bottom → Switch sides halfway" },
+    howto: ["Stand tall", "Curl one side", "Lower and pass the bell", "Alternate hands each rep"],
+    doNow: "Curl one side → Pass the bell at the bottom → Alternate hands each rep",
+    phases: { down: "Curl the bell", bottom: "Finish the curl", up: "Lower and pass", top: "Curl one side → Pass the bell at the bottom → Alternate hands each rep" },
   },
   kickback: {
     id: "kickback",
@@ -706,7 +706,7 @@ export const EXERCISES = {
         "Setup: Hinge with a flat back. Rest the free hand on the knee.",
         "Set: Pin the working elbow high beside the ribs.",
         "Move: Extend the arm straight back. Don't swing the torso.",
-        "Finish: Return with control. Switch sides halfway.",
+        "Finish: Return with control. Start on your left, then switch to your right for each set.",
       ],
       watch: "Don't round the back or drop the elbow to finish the kickback.",
     },
@@ -718,9 +718,9 @@ export const EXERCISES = {
       lockout: "Arm long behind you",
       level: "Hips stay square",
     },
-    howto: ["Hinge, free hand on knee", "Pin the elbow high", "Kick the arm straight back", "Return and switch"],
-    doNow: "Hinge flat → Kick the arm straight back → Switch sides halfway",
-    phases: { down: "Kick the arm back", bottom: "Arm long behind", up: "Return with control", top: "Hinge flat → Kick the arm straight back → Switch sides halfway" },
+    howto: ["Hinge, free hand on knee", "Pin the elbow high", "Kick the arm straight back", "Start on your left, then switch to your right for each set"],
+    doNow: "Hinge flat → Kick the arm straight back → Start on your left, then switch to your right for each set",
+    phases: { down: "Kick the arm back", bottom: "Arm long behind", up: "Return with control", top: "Hinge flat → Kick the arm straight back → Start on your left, then switch to your right for each set" },
   },
   curlPullover: {
     id: "curlPullover",
@@ -769,82 +769,6 @@ export const EXERCISES = {
   },
 };
 
-export const WARMUP = [
-  {
-    id: "hinges",
-    name: "Hip Hinges",
-    cue: "Push hips straight back, soft knees, stand tall",
-    seconds: 30,
-    image: "hinge",
-    block: "1/4 · Hip Hinges",
-    cameraAngle: "side",
-    pattern: "hinge",
-    exerciseId: "deadlift",
-  },
-  {
-    id: "shoulders",
-    name: "Arm Circles",
-    cue: "Big slow shoulder circles forward, then back",
-    seconds: 30,
-    image: "lock",
-    block: "2/4 · Arm Circles",
-    cameraAngle: "front",
-    pattern: "halo",
-    exerciseId: "halo",
-  },
-  {
-    id: "sweeps",
-    name: "Hamstring Sweeps",
-    cue: "Long flat back, sweep hands down your legs and stand tall",
-    seconds: 30,
-    image: "hinge",
-    block: "3/4 · Hamstring Sweeps",
-    cameraAngle: "front",
-    pattern: "hinge",
-    exerciseId: "deadlift",
-  },
-  {
-    id: "pry",
-    name: "Deep Squat Pry",
-    cue: "Sit deep, chest tall, gently pry the knees out. Heels stay down.",
-    seconds: 30,
-    image: "lock",
-    block: "4/4 · Deep Squat Pry",
-    cameraAngle: "front",
-    pattern: "squat",
-    exerciseId: "squat",
-  },
-];
-
-export const WARMUP_GUIDE = {
-  a: { kicker: "1. HINGE", tag: "Hips back, chest proud", image: "hinge" },
-  b: { kicker: "2. STAND", tag: "Stand tall and easy", image: "lock" },
-};
-
-export const WARMUP_HOWTO = ["Push hips back, stand tall", "Slow shoulder circles", "Sweep hands down, stand tall", "Sit deep and pry the knees"];
-
-export const WARMUP_TUTORIAL = {
-  name: "Warm-Up",
-  pattern: "hinge",
-  exerciseId: "deadlift",
-  cameraAngle: "side",
-  camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
-  titles: ["Hip Hinges", "Arm Circles", "Hamstring Sweeps", "Deep Squat Pry"],
-  steps: [
-    "Hip hinges: Soft knees, push your hips back like closing a car door with your butt, chest stays proud.",
-    "Arm circles: Ribs heavy, arms wide, slow circles forward, then back. Don't shrug.",
-    "Hamstring sweeps: Long spine. Hands sweep down your legs and back up.",
-    "Deep squat pry: Sit deep, chest tall, and gently pry the knees out. Heels stay down.",
-  ],
-  watch: "Don't rush or bounce. If anything pinches, make the move smaller.",
-  moves: [
-    { pattern: "hinge", exerciseId: "deadlift", cameraAngle: "side", warmupMove: "hinges" },
-    { pattern: "halo", exerciseId: "halo", cameraAngle: "front", warmupMove: "shoulders" },
-    { pattern: "hinge", exerciseId: "deadlift", cameraAngle: "front", warmupMove: "sweeps" },
-    { pattern: "squat", exerciseId: "squat", cameraAngle: "front", warmupMove: "pry" },
-  ],
-};
-
 export const CAMERA_STANCE = {
   side: "Stand sideways to camera",
   front: "Face camera head-on",
@@ -869,27 +793,6 @@ export function demoIdForExercise(exercise) {
   if (!exercise) return "deadlift";
   if (typeof exercise === "string") return (EXERCISES[exercise] && EXERCISES[exercise].demoId) || exercise;
   return exercise.demoId || exercise.id || "deadlift";
-}
-
-export function warmupPlan() {
-  return {
-    id: "warmup",
-    name: "Warm-Up",
-    programId: "warmup",
-    programName: "Warm-Up",
-    express: false,
-    warmupOnly: true,
-    exercises: [
-      resolveExercise({
-        ...EXERCISES.deadlift,
-        id: "deadlift",
-        name: "Warm-Up",
-        sets: 1,
-        reps: 8,
-        rest: 10,
-      }, {}),
-    ],
-  };
 }
 
 export const DAYS = [
@@ -1081,9 +984,8 @@ export function formatDose(exercise) {
   return `${exercise.sets} × ${exercise.reps}${exercise.perSide ? "/side" : ""}`;
 }
 
-export function estimateMinutes(plan, { warmup = false } = {}) {
-  let seconds = warmup ? 120 : 0;
-  if (plan && plan.warmupOnly) return 2;
+export function estimateMinutes(plan) {
+  let seconds = 0;
   if (plan && plan.amrap) return 20;
   const list = (plan && (plan.homeExercises && plan.circuit ? plan.exercises : plan.exercises)) || [];
   list.forEach((exercise, index) => {
@@ -1108,21 +1010,7 @@ export function figureSrc(kind) {
   return kind === "lock" ? "assets/demos/deadlift-2.webp" : "assets/demos/deadlift-1.webp";
 }
 
-export function warmupMoveAt(index) {
-  return WARMUP[Math.max(0, Math.min(WARMUP.length - 1, index || 0))] || WARMUP[0];
-}
-
 export const TUTORIAL_CLIPS = {
-  warmup: {
-    setup: "warm-01",
-    move: "warm-04",
-    watch: "warm-09",
-    help: "warm-01",
-    setupText: "Hip hinges. Soft knees, hips reach back.",
-    moveText: "Shoulder openers. Ribs heavy, arms wide.",
-    watchText: "Only go as far as the back stays flat.",
-    helpText: "Hip hinges, arm circles, then hamstring sweeps. Easy pace.",
-  },
   deadlift: {
     setup: "form-knee-01",
     move: "form-hinge-01",
@@ -1261,7 +1149,7 @@ export const TUTORIAL_CLIPS = {
     setupText: "Brace before you move. Then hinge.",
     moveText: "Ribs down, crown up.",
     watchText: "Level shoulders. Don't lean into the carry.",
-    helpText: "Chop high to low. Switch sides halfway.",
+    helpText: "Chop high to low. Start on your left, then switch to your right for each set.",
   },
   handToHandCurl: {
     setup: "form-brace-02",

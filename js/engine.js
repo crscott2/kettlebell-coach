@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.12.1";
-export const CACHE_NAME = "kb-coach-v34";
+export const VERSION = "1.13.0";
+export const CACHE_NAME = "kb-coach-v35";
 export const TEMPO_CUE_TTL_MS = 3500;
 
 const PATTERN_EXERCISE = {
@@ -513,7 +513,34 @@ export function restStanceBadge(angle) {
 
 export function sideHudLabel(exercise, block) {
   if (!exercise || !exercise.perSide) return "";
-  return (Number(block) || 0) % 2 === 0 ? "LEFT" : "RIGHT";
+  const right = (Number(block) || 0) % 2 === 1;
+  const id = exercise.id || "";
+  if (id === "halo") return right ? "CIRCLE RIGHT" : "CIRCLE LEFT";
+  if (id === "woodchop") return right ? "START RIGHT" : "START LEFT";
+  return right ? "RIGHT HAND" : "LEFT HAND";
+}
+
+export function sideCueCopy(exercise, block) {
+  if (!exercise || !exercise.perSide) return "";
+  const right = (Number(block) || 0) % 2 === 1;
+  const id = exercise.id || "";
+  if (id === "halo") return right ? "Circle toward your RIGHT" : "Circle toward your LEFT";
+  if (id === "woodchop") return right ? "Start high on your RIGHT" : "Start high on your LEFT";
+  return right ? "Kettlebell in RIGHT hand" : "Kettlebell in LEFT hand";
+}
+
+export function sideSwitchPrompt(exercise) {
+  const id = exercise && exercise.id;
+  if (id === "halo") return "SWITCH DIRECTION — circle toward your RIGHT, then raise a hand";
+  if (id === "woodchop") return "SWITCH SIDES — start high on your RIGHT, then raise a hand";
+  return "SWITCH TO RIGHT HAND — move kettlebell to your right hand, then raise a hand";
+}
+
+export function sideUpNextCopy(exercise) {
+  const id = exercise && exercise.id;
+  if (id === "halo") return "Circle RIGHT";
+  if (id === "woodchop") return "Start RIGHT";
+  return "Switch to RIGHT hand";
 }
 
 export function repQualityTone(result) {
