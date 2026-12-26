@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v32. App version v1.11.0. Demo MP4s load at runtime so install stays fast. */
-const CACHE = "kb-coach-v32";
+/* KB Coach service worker. Cache name kb-coach-v33. App version v1.12.0. Demo MP4s load at runtime so install stays fast. */
+const CACHE = "kb-coach-v33";
 const ASSETS = [
   "./",
   "./index.html",
@@ -25,7 +25,6 @@ const ASSETS = [
   "./assets/audio/manifest.json",
   "./assets/audio/silent.wav",
   "./assets/data/motion-curves.json",
-  "./assets/skeleton-swing.jpg",
   "./assets/skeleton-lockout.jpg",
   "./assets/demos/deadlift-1.webp",
   "./assets/demos/deadlift-a.webp",
@@ -40,10 +39,6 @@ const ASSETS = [
   "./assets/demos/row-mid.webp",
   "./assets/demos/row-b.webp",
   "./assets/demos/row-2.webp",
-  "./assets/demos/swing-1.webp",
-  "./assets/demos/swing-a.webp",
-  "./assets/demos/swing-mid.webp",
-  "./assets/demos/swing-2.webp",
   "./assets/demos/march-1.webp",
   "./assets/demos/march-a.webp",
   "./assets/demos/march-2.webp",

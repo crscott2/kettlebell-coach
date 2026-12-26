@@ -140,45 +140,50 @@ export const EXERCISES = {
     doNow: "Hinge with a flat back → Pull the bell to your hip → Lower long",
     phases: { down: "1. Pull the bell to your hip", bottom: "1. Finish the pull at the hip", up: "2. Lower with a long arm", top: "Hinge with a flat back → Pull the bell to your hip → Lower long" },
   },
-  swing: {
-    id: "swing",
-    name: "Two-Hand Swing",
-    detail: "Hip drive & glutes: snap hips, tight core",
-    pattern: "swing",
-    cameraAngle: "side",
+  overheadPress: {
+    id: "overheadPress",
+    name: "Two-Hand Overhead Press",
+    detail: "Stand tall, press the bell overhead, ribs down, no low-back lean",
+    pattern: "press",
+    cameraAngle: "front",
+    demoId: "overheadPress",
     sets: 3,
-    reps: 10,
+    reps: 8,
     seconds: 0,
-    rest: 45,
+    rest: 40,
     perSide: false,
     timed: false,
-    checks: hingeChecks,
+    checks: [
+      { id: "spine", label: "Ribs down" },
+      { id: "depth", label: "Chest rack" },
+      { id: "lockout", label: "Overhead lockout" },
+    ],
     guide: {
-      a: { kicker: "1. HIKE", tag: "Hike the bell back, hips back", image: "hinge" },
-      b: { kicker: "2. FLOAT", tag: "Snap hips, bell floats up", image: "lock" },
+      a: { kicker: "1. RACK", tag: "Horns at the chest, ribs down", image: "lock" },
+      b: { kicker: "2. PRESS", tag: "Press straight overhead", image: "hinge" },
     },
     tutorial: {
-      camera: "Stand sideways to camera. 4–6 ft away, head to knees in frame.",
-      titles: ["Hike High & Back", "Snap Hips Forward", "Float at Chest", "Tame & Hinge"],
+      camera: "Face camera head-on. 4–6 ft away, head to knees in frame.",
+      titles: ["Chest Rack", "Brace & Press", "Lockout Overhead", "Lower with Control"],
       steps: [
-        "Setup: Hike the bell back between your legs like a football snap. Soft knees, flat back, chest proud.",
-        "Snap: Drive your hips forward hard. The bell starts to float — your arms stay long.",
-        "Float: Let the bell rise to about chest height. Stand tall and squeeze your glutes.",
-        "Tame: Let the bell fall, then hinge again with a flat back.",
+        "Setup: Stand tall. Hold the kettlebell by the horns at chest height. Brace with ribs down.",
+        "Press: Press the bell straight overhead. Keep the ribs down so the low back does not arch.",
+        "Lockout: Finish with the bell slightly in front of the ears and the elbows long.",
+        "Lower: Bring the bell back to the chest rack with control. Stay tall.",
       ],
-      watch: "Don't squat down or lift the bell with your arms — snap your hips forward to float it up.",
+      watch: "Don't lean back or flare the ribs to finish the press. Lock out slightly in front of the ears.",
     },
     cues: {
-      good: "Neutral spine & strong hinge — drive hips",
-      spine: "Neutral spine — keep chest proud",
-      depth: "Hips back — let the bell hike",
-      knees: "Soft knees, not a squat",
-      lockout: "Snap tall — float, don't heave",
-      level: "Shoulders level at lockout",
+      good: "Stand tall — press overhead with ribs down",
+      spine: "Ribs down — don't lean back at lockout",
+      depth: "Return the bell to the chest rack",
+      knees: "Soft knees, quiet feet",
+      lockout: "Lock out slightly in front of the ears",
+      level: "Press even — don't lean",
     },
-    howto: ["Hike high and back", "Snap hips forward", "Float at chest", "Tame the bell and hinge"],
-    doNow: "Hike bell back between thighs → Snap hips forward to chest height",
-    phases: { down: "1. Hinge hips back", bottom: "1. Hinge hips back", up: "2. Snap hips & squeeze glutes!", top: "Hike bell back between thighs → Snap hips forward to chest height" },
+    howto: ["Stand tall, horns at the chest", "Brace ribs down", "Press straight overhead", "Lower with control"],
+    doNow: "Hold the bell by the horns at chest height → Press straight overhead → Lower with control",
+    phases: { down: "1. Lower the bell to the chest", bottom: "1. Chest rack, ribs down", up: "2. Press straight overhead", lock: "Lockout — ribs down, bell slightly in front of the ears", top: "Hold the bell by the horns at chest height → Press straight overhead → Lower with control" },
   },
   march: {
     id: "march",
@@ -891,12 +896,12 @@ export const DAYS = [
   {
     id: "A",
     name: "Core, Pull, Lift & Legs",
-    ids: ["deadlift", "squat", "row", "swing", "march"],
+    ids: ["deadlift", "squat", "row", "overheadPress", "march"],
   },
   {
     id: "B",
-    name: "Pull, Hinge & Core",
-    ids: ["swing", "row", "halo", "squat", "plank"],
+    name: "Press, Pull & Core",
+    ids: ["overheadPress", "row", "halo", "squat", "plank"],
   },
   {
     id: "C",
@@ -946,7 +951,7 @@ export function expressPlan(modifiers) {
     programName: "10-Min Express",
     express: true,
     exercises: [
-      pick("swing", { sets: 3, reps: 10, rest: 15, perSide: false }),
+      pick("overheadPress", { sets: 3, reps: 8, rest: 15, perSide: false }),
       pick("squat", { sets: 3, reps: 8, rest: 15, perSide: false }),
       pick("march", { sets: 2, seconds: 20, rest: 15, perSide: true, timed: true }),
       pick("row", { sets: 2, reps: 6, rest: 15, perSide: true }),
@@ -974,20 +979,20 @@ export const PROGRAMS = [
     name: "Core & Anti-Rotation Circuit",
     short: "Core",
     badge: "Finisher / Off-Day · 3 Rounds · Core",
-    note: "Run after lifting or on off-days — never before heavy hinges or swings so spinal stabilizers stay fresh.",
+    note: "Run after lifting or on off-days — never before heavy hinges or presses so spinal stabilizers stay fresh.",
   },
   {
     id: "arms",
     name: "Big Arms Finisher",
     short: "Arms",
     badge: "Finisher · 3 Rounds · 30s Arms",
-    note: "Optional post-workout or accessory finisher — run after main pulls/swings so grip stays fresh.",
+    note: "Optional post-workout or accessory finisher — run after main pulls/presses so grip stays fresh.",
   },
 ];
 
 export const DEFAULT_PROGRAM_ID = "foundation";
 
-const COMPLEX_IDS = ["twoHandRow", "squat", "pushup", "hornCurl", "swing", "thruster"];
+const COMPLEX_IDS = ["twoHandRow", "squat", "pushup", "hornCurl", "thruster"];
 const CORE_IDS = ["trident", "russianTwist", "halo", "woodchop"];
 const ARMS_IDS = ["handToHandCurl", "hornCurl", "kickback", "curlPullover"];
 
@@ -1022,7 +1027,7 @@ export function programPlan(programId, modifiers, dayId = "A") {
   if (program.id === "complex") {
     const exercises = COMPLEX_IDS.map((id) => resolveExercise({
       ...EXERCISES[id],
-      name: id === "swing" ? "Kettlebell Swing" : EXERCISES[id].name,
+      name: EXERCISES[id].name,
       sets: 1,
       reps: 10,
       rest: 8,
@@ -1100,7 +1105,7 @@ export function nextAdjustment(modifiers, choice) {
 }
 
 export function figureSrc(kind) {
-  return kind === "lock" ? "assets/demos/deadlift-2.webp" : "assets/demos/swing-2.webp";
+  return kind === "lock" ? "assets/demos/deadlift-2.webp" : "assets/demos/deadlift-1.webp";
 }
 
 export function warmupMoveAt(index) {
@@ -1148,15 +1153,15 @@ export const TUTORIAL_CLIPS = {
     watchText: "You're rounding. Pause and stack the ribs.",
     helpText: "Flatten the back before you pull.",
   },
-  swing: {
-    setup: "form-knee-03",
-    move: "form-lock-03",
-    watch: "form-hinge-01",
-    help: "form-lock-03",
-    setupText: "That's a squat hiding in a swing. Hinge instead.",
-    moveText: "Float the bell with the hips, not the arms.",
-    watchText: "Hips back. The knees are just along for the ride.",
-    helpText: "Float the bell with the hips, not the arms.",
+  overheadPress: {
+    setup: "form-brace-02",
+    move: "form-lock-01",
+    watch: "form-spine-04",
+    help: "form-lock-01",
+    setupText: "Shoulders away from the ears.",
+    moveText: "Stand tall with the ribs down.",
+    watchText: "Ribs down, crown up.",
+    helpText: "Press straight overhead. Ribs down, no lean-back.",
   },
   march: {
     setup: "form-carry-01",

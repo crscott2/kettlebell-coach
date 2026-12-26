@@ -81,8 +81,9 @@ export function clipFitsExercise(item, exerciseId) {
 function faultNeedles(fault, exerciseId) {
   if (fault === "spine") {
     if (exerciseId === "plank" || exerciseId === "pushup") return ["plank", "spine", "brace", "reset"];
-    if (exerciseId === "row" || exerciseId === "twoHandRow" || exerciseId === "kickback") return ["spine-02", "spine", "brace", "reset"];
-    return ["spine", "brace", "reset"];
+    if (exerciseId === "row" || exerciseId === "twoHandRow" || exerciseId === "kickback") return ["spine-02", "spine-05", "spine", "brace", "reset"];
+    if (exerciseId === "overheadPress" || exerciseId === "thruster") return ["spine-04", "spine-05", "lock-01", "brace"];
+    return ["spine-05", "spine-01", "spine", "brace", "reset"];
   }
   if (fault === "depth") {
     if (exerciseId === "plank" || exerciseId === "pushup") return ["plank", "reset-01"];
@@ -116,6 +117,7 @@ export function faultClipFilter(fault, exerciseId) {
   return (item) => {
     if (!clipFitsExercise(item, exerciseId)) return false;
     if (fault === "knees" && clipMentionsFeet(item) && !/knee/.test(String(item.id || ""))) return false;
+    if (clipMentionsFeet(item) && fault !== "knees") return false;
     if (exerciseId === "march" && clipMentionsFeet(item)) return false;
     if (!needles.length) return fault !== "knees";
     return needles.some((needle) => String(item.id || "").includes(needle));
@@ -126,17 +128,20 @@ export function faultClipIds(items, fault, exerciseId) {
   return (items || []).filter(faultClipFilter(fault, exerciseId)).map((item) => item.id);
 }
 
+const TEMPO_BLOCKED_IDS = new Set(["enc-groove-03", "warm-05", "rep-10b", "banter-04"]);
+
 function tempoNeedles(tempo, exerciseId) {
   if (tempo === "too_fast") {
-    if (exerciseId === "swing") return ["lock-03", "banter-04", "enc-warm-03", "rep-10b"];
-    if (exerciseId === "halo") return ["warm-05", "enc-warm-03", "banter-04"];
+    if (exerciseId === "swing") return ["lock-03", "enc-warm-03"];
+    if (exerciseId === "halo") return ["enc-warm-03"];
     if (exerciseId === "plank") return ["plank-02", "enc-warm-03", "enc-locked-03"];
     if (exerciseId === "march") return ["enc-locked-03", "carry-01", "enc-warm-03"];
-    return ["enc-warm-03", "banter-04", "form-brace-01", "enc-groove-05"];
+    if (exerciseId === "overheadPress") return ["enc-warm-03", "form-brace-01", "enc-groove-05", "lock-01"];
+    return ["enc-warm-03", "form-brace-01", "enc-groove-05"];
   }
   if (tempo === "too_slow") {
-    if (exerciseId === "swing") return ["enc-warm-04", "enc-locked-01", "lock-03", "rep-08b"];
-    return ["enc-groove-03", "enc-locked-03", "enc-warm-04"];
+    if (exerciseId === "swing") return ["enc-warm-04", "enc-locked-01", "lock-03"];
+    return ["enc-locked-03", "enc-warm-04"];
   }
   return [];
 }
@@ -144,11 +149,14 @@ function tempoNeedles(tempo, exerciseId) {
 export function tempoClipFilter(tempo, exerciseId) {
   const needles = tempoNeedles(tempo, exerciseId);
   return (item) => {
+    if (!item || TEMPO_BLOCKED_IDS.has(item.id)) return false;
+    if (String(item.id || "").startsWith("rep-")) return false;
     if (!clipFitsExercise(item, exerciseId)) return false;
     const hay = `${item.id || ""} ${item.text || ""}`.toLowerCase();
+    if (/tempo's honest/.test(hay)) return false;
     if (needles.some((needle) => hay.includes(String(needle).toLowerCase()))) return true;
-    if (tempo === "too_fast") return /slow|unhurried|rushed|smooth is fast|brace before|don't add drama|slow circle/.test(hay);
-    if (tempo === "too_slow") return /add speed|trust the hips|float the bell|hips through|tempo's honest|steady/.test(hay);
+    if (tempo === "too_fast") return /slow|unhurried|rushed|smooth is fast|brace before|don't add drama/.test(hay);
+    if (tempo === "too_slow") return /add speed|trust the hips|float the bell|hips through|steady/.test(hay);
     return false;
   };
 }
@@ -208,6 +216,7 @@ export class AudioEngine {
     this.faultAt = {};
     this.tempoAt = 0;
     this.recentClips = createRecentClipRing(RECENT_CLIP_LIMIT);
+    this.pendingTempo = null;
     this.voice = null;
     this.unlocked = false;
     this.playToken = 0;
@@ -393,7 +402,19 @@ export class AudioEngine {
 
   stopSpeech() {
     this.seqToken += 1;
+    this.pendingTempo = null;
     this.haltPlayback();
+  }
+
+  queueTempoAfterSpeech(detail) {
+    const pending = { tempo: detail.tempo, exerciseId: detail.exerciseId };
+    this.pendingTempo = pending;
+    const token = this.playToken;
+    this.waitUntilIdle(token, 4500).then((idle) => {
+      if (!idle || this.pendingTempo !== pending) return;
+      this.pendingTempo = null;
+      this.cue("tempo", { ...pending, queued: true });
+    });
   }
 
   clipById(id) {
@@ -585,7 +606,7 @@ export class AudioEngine {
       if (!this.allowed("rep_counts")) return;
       const rep = detail.rep;
       const exerciseId = detail.exerciseId;
-      const clip = this.nextClip("rep_counts", (item) => item.rep === rep && !(exerciseId === "march" && clipMentionsFeet(item)), `rep_counts:${rep}:${exerciseId || "any"}`);
+      const clip = this.nextClip("rep_counts", (item) => item.rep === rep && !clipMentionsFeet(item), `rep_counts:${rep}:${exerciseId || "any"}`);
       if (clip) this.playClip(clip);
       else if (NUMBER_WORDS[rep]) this.speakText(`${NUMBER_WORDS[rep]}.`);
       return;
@@ -607,8 +628,11 @@ export class AudioEngine {
     }
     if (event === "tempo") {
       const now = performance.now();
-      if (now - this.tempoAt < TEMPO_COOLDOWN_MS) return;
-      if (this.speaking) return;
+      if (!detail.queued && now - this.tempoAt < TEMPO_COOLDOWN_MS) return;
+      if (this.speaking && !detail.queued) {
+        this.queueTempoAfterSpeech(detail);
+        return;
+      }
       this.tempoAt = now;
       this.chime("prompt");
       if (this.mode === "chimes") return;
@@ -623,8 +647,10 @@ export class AudioEngine {
       this.chime("phase");
       if (!this.allowed("encouragement")) return;
       const phase = detail.phase || "groove";
-      const clip = this.nextClip("encouragement", (item) => item.phase === phase, `encouragement:${phase}`)
-        || this.nextClip("encouragement", (item) => item.phase === "groove" || item.phase === "locked" || item.phase === phase, `encouragement:wide:${phase}`);
+      const tempoFault = detail.tempoCue === "too_fast" || detail.tempoCue === "too_slow";
+      const honestTempo = (item) => item && (item.id === "enc-groove-03" || /tempo's honest/i.test(item.text || ""));
+      const clip = this.nextClip("encouragement", (item) => item.phase === phase && !(tempoFault && honestTempo(item)), `encouragement:${phase}`)
+        || this.nextClip("encouragement", (item) => (item.phase === "groove" || item.phase === "locked" || item.phase === phase) && !(tempoFault && honestTempo(item)), `encouragement:wide:${phase}`);
       this.playClip(clip);
       return;
     }

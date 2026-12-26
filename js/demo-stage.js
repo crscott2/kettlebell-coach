@@ -21,7 +21,7 @@ export const VIDEO_DEMO_IDS = new Set([
   "deadlift",
   "squat",
   "row",
-  "swing",
+  "overheadPress",
   "march",
   "halo",
   "plank",
@@ -55,9 +55,10 @@ export const ANATOMICAL_DEMOS = new Set([
   "handToHandCurl",
   "kickback",
   "curlPullover",
+  "overheadPress",
 ]);
 
-const FRONT_ANATOMY = new Set(["trident", "russianTwist", "woodchop", "handToHandCurl"]);
+const FRONT_ANATOMY = new Set(["trident", "russianTwist", "woodchop", "handToHandCurl", "overheadPress"]);
 
 export function usesAnatomicalDemo(exerciseId) {
   return ANATOMICAL_DEMOS.has(exerciseId);
@@ -221,6 +222,12 @@ export const DEMO_SEQUENCES = {
     { file: "", title: "Sit to Depth", anatomy: true, u: 0.28 },
     { file: "", title: "Drive Overhead", anatomy: true, u: 0.72 },
     { file: "", title: "Stand Stacked", anatomy: true, u: 0.98 },
+  ],
+  overheadPress: [
+    { file: "", title: "Chest Rack", anatomy: true, u: 0 },
+    { file: "", title: "Brace & Press", anatomy: true, u: 0.28 },
+    { file: "", title: "Lockout Overhead", anatomy: true, u: 0.5 },
+    { file: "", title: "Lower with Control", anatomy: true, u: 0.85 },
   ],
   trident: [
     { file: "", title: "Sit Tall in a Wide V", anatomy: true, u: 0 },

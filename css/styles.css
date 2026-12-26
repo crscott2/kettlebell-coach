@@ -245,7 +245,27 @@ body[data-view="home"] .shell {
   color: var(--cyan-2);
   font-weight: 600;
 }
-.day-switch { display: flex; gap: 4px; }
+.day-switch {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 10px;
+}
+.day-btn-label { font-weight: 700; letter-spacing: 0.04em; }
+.day-suggested {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 217, 0, 0.18);
+  color: #FFD900;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.gear-icon { display: block; }
 .program-switch {
   display: flex;
   flex-wrap: wrap;
@@ -283,16 +303,31 @@ body[data-view="home"] .shell {
   line-height: 1.35;
 }
 .day-btn {
-  border: 0;
-  background: transparent;
-  color: var(--dim);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font-size: 14px;
   font-weight: 650;
-  letter-spacing: 0.08em;
-  padding: 4px 7px;
-  border-radius: 999px;
+  letter-spacing: 0.04em;
+  padding: 10px 12px;
+  border-radius: 14px;
+  min-height: 44px;
 }
-.day-btn.is-selected { color: var(--cyan); background: rgba(70, 183, 255, 0.1); }
+.day-btn.is-selected {
+  color: #1A1C1E;
+  background: #FFD600;
+  border-color: #FFD600;
+}
+.day-btn.is-selected .day-suggested {
+  background: rgba(26, 28, 30, 0.16);
+  color: #1A1C1E;
+}
+.day-btn.is-suggested:not(.is-selected) {
+  border-color: rgba(255, 217, 0, 0.45);
+}
 .title {
   margin: 2px 0 0;
   font-size: 34px;
@@ -1742,7 +1777,7 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
 }
 
 .live-brand { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
-.live-top .live-title { font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 18vw; }
+.live-top .live-title { font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
 .status-pill, .feed-btn, .guide-toggle, .exit-btn {
   display: inline-flex;
   align-items: center;
