@@ -174,28 +174,19 @@ function svgIcon(path, color) {
 }
 
 function gearIcon() {
-  const svg = el("svg", {
+  return el("svg", {
     class: "gear-icon",
     viewBox: "0 0 24 24",
     width: "22",
     height: "22",
     "aria-hidden": "true",
-  });
-  const teeth = document.createElementNS(SVG, "path");
-  teeth.setAttribute("d", "M10.2 2.4h3.6l.45 2.15c.62.18 1.2.46 1.72.82l1.9-1.12 2.55 2.55-1.12 1.9c.36.52.64 1.1.82 1.72L22.3 10.2v3.6l-2.15.45c-.18.62-.46 1.2-.82 1.72l1.12 1.9-2.55 2.55-1.9-1.12c-.52.36-1.1.64-1.72.82L13.8 21.6h-3.6l-.45-2.15a6.7 6.7 0 0 1-1.72-.82l-1.9 1.12-2.55-2.55 1.12-1.9a6.7 6.7 0 0 1-.82-1.72L1.7 13.8v-3.6l2.15-.45c.18-.62.46-1.2.82-1.72L3.55 5.13 6.1 2.58l1.9 1.12c.52-.36 1.1-.64 1.72-.82L10.2 2.4z");
-  teeth.setAttribute("fill", "none");
-  teeth.setAttribute("stroke", "currentColor");
-  teeth.setAttribute("stroke-width", "1.7");
-  teeth.setAttribute("stroke-linejoin", "round");
-  const ring = document.createElementNS(SVG, "circle");
-  ring.setAttribute("cx", "12");
-  ring.setAttribute("cy", "12");
-  ring.setAttribute("r", "3.15");
-  ring.setAttribute("fill", "none");
-  ring.setAttribute("stroke", "currentColor");
-  ring.setAttribute("stroke-width", "1.7");
-  svg.append(teeth, ring);
-  return svg;
+  }, [
+    el("path", {
+      fill: "currentColor",
+      "fill-rule": "evenodd",
+      d: "M10.65 4.62L10.86 1.66L13.14 1.66L13.35 4.62L16.26 5.83L18.5 3.88L20.12 5.5L18.17 7.74L19.38 10.65L22.34 10.86L22.34 13.14L19.38 13.35L18.17 16.26L20.12 18.5L18.5 20.12L16.26 18.17L13.35 19.38L13.14 22.34L10.86 22.34L10.65 19.38L7.74 18.17L5.5 20.12L3.88 18.5L5.83 16.26L4.62 13.35L1.66 13.14L1.66 10.86L4.62 10.65L5.83 7.74L3.88 5.5L5.5 3.88L7.74 5.83Z M12 8.6A3.4 3.4 0 1 0 12 15.4A3.4 3.4 0 1 0 12 8.6Z",
+    }),
+  ]);
 }
 
 function isPortraitViewport() {
