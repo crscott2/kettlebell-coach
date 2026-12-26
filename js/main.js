@@ -21,6 +21,7 @@ import {
   encouragementMoment,
   createRepCounter,
   assessForm,
+  TEMPO_CUE_TTL_MS,
   demoPose,
   handHold,
   framePause,
@@ -173,7 +174,28 @@ function svgIcon(path, color) {
 }
 
 function gearIcon() {
-  return svgIcon("M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.2 3.1-1.5-.3a6.8 6.8 0 0 0-.6-1.5l.9-1.2a.8.8 0 0 0-.1-1l-1.4-1.4a.8.8 0 0 0-1-.1l-1.2.9a6.8 6.8 0 0 0-1.5-.6L13.4 4.8a.8.8 0 0 0-.8-.8h-2a.8.8 0 0 0-.8.8l-.3 1.5a6.8 6.8 0 0 0-1.5.6l-1.2-.9a.8.8 0 0 0-1 .1L3.4 7.5a.8.8 0 0 0-.1 1l.9 1.2c-.3.5-.5 1-.6 1.5l-1.5.3a.8.8 0 0 0-.7.8v2c0 .4.3.7.7.8l1.5.3c.1.5.3 1 .6 1.5l-.9 1.2a.8.8 0 0 0 .1 1l1.4 1.4a.8.8 0 0 0 1 .1l1.2-.9c.5.3 1 .5 1.5.6l.3 1.5c.1.4.4.7.8.7h2c.4 0 .7-.3.8-.7l.3-1.5c.5-.1 1-.3 1.5-.6l1.2.9a.8.8 0 0 0 1-.1l1.4-1.4a.8.8 0 0 0 .1-1l-.9-1.2c.3-.5.5-1 .6-1.5l1.5-.3a.8.8 0 0 0 .7-.8v-2a.8.8 0 0 0-.7-.8z");
+  const svg = el("svg", {
+    class: "gear-icon",
+    viewBox: "0 0 24 24",
+    width: "22",
+    height: "22",
+    "aria-hidden": "true",
+  });
+  const teeth = document.createElementNS(SVG, "path");
+  teeth.setAttribute("d", "M10.2 2.4h3.6l.45 2.15c.62.18 1.2.46 1.72.82l1.9-1.12 2.55 2.55-1.12 1.9c.36.52.64 1.1.82 1.72L22.3 10.2v3.6l-2.15.45c-.18.62-.46 1.2-.82 1.72l1.12 1.9-2.55 2.55-1.9-1.12c-.52.36-1.1.64-1.72.82L13.8 21.6h-3.6l-.45-2.15a6.7 6.7 0 0 1-1.72-.82l-1.9 1.12-2.55-2.55 1.12-1.9a6.7 6.7 0 0 1-.82-1.72L1.7 13.8v-3.6l2.15-.45c.18-.62.46-1.2.82-1.72L3.55 5.13 6.1 2.58l1.9 1.12c.52-.36 1.1-.64 1.72-.82L10.2 2.4z");
+  teeth.setAttribute("fill", "none");
+  teeth.setAttribute("stroke", "currentColor");
+  teeth.setAttribute("stroke-width", "1.7");
+  teeth.setAttribute("stroke-linejoin", "round");
+  const ring = document.createElementNS(SVG, "circle");
+  ring.setAttribute("cx", "12");
+  ring.setAttribute("cy", "12");
+  ring.setAttribute("r", "3.15");
+  ring.setAttribute("fill", "none");
+  ring.setAttribute("stroke", "currentColor");
+  ring.setAttribute("stroke-width", "1.7");
+  svg.append(teeth, ring);
+  return svg;
 }
 
 function isPortraitViewport() {
@@ -508,14 +530,6 @@ function renderHome() {
       el("section", { class: "session" }, [
         el("div", { class: "kicker-row" }, [
           el("p", { class: "kicker", text: "Today's session" }),
-          foundation ? el("div", { class: "day-switch" }, DAYS.map((day) => el("button", {
-            class: `day-btn${day.id === selectedDay ? " is-selected" : ""}`,
-            type: "button",
-            onClick: () => {
-              selectedDay = day.id;
-              render();
-            },
-          }, day.id))) : null,
         ]),
         el("div", { class: "program-switch", role: "tablist", "aria-label": "Program" }, PROGRAMS.map((program) => el("button", {
           class: `program-btn${program.id === selectedProgram ? " is-selected" : ""}`,
@@ -538,6 +552,22 @@ function renderHome() {
           ]),
           el("span", { class: "hint", text: rhythm > 0 ? `Rhythm held ${rhythm} week${rhythm === 1 ? "" : "s"}` : "Any days count" }),
         ]),
+        foundation ? el("div", { class: "day-switch", role: "tablist", "aria-label": "Foundation day" }, DAYS.map((day) => {
+          const suggested = suggestedDayId(state.stats.daySessions);
+          const selected = day.id === selectedDay;
+          return el("button", {
+            class: `day-btn${selected ? " is-selected" : ""}${day.id === suggested ? " is-suggested" : ""}`,
+            type: "button",
+            "aria-pressed": selected ? "true" : "false",
+            onClick: () => {
+              selectedDay = day.id;
+              render();
+            },
+          }, [
+            el("span", { class: "day-btn-label", text: `Day ${day.id}` }),
+            day.id === suggested ? el("span", { class: "day-suggested", text: "Suggested" }) : null,
+          ]);
+        })) : null,
         el("ol", { class: "exercises" }, homeExercises.map((exercise, index) => homeExerciseRow(exercise, index))),
       ]),
       el("aside", { class: "rail" }, [
@@ -955,6 +985,7 @@ async function start(kind, forceDemo, exerciseId) {
     faultTracker: createFaultTracker(),
     primary: null,
     tempoCue: null,
+    tempoCueAt: 0,
     checks: null,
     momentum: "warm",
     promptedFor: "",
@@ -1087,7 +1118,25 @@ function beginSet() {
   session.encouragedFinal = false;
   session.counter.reset();
   session.tempoCue = null;
+  session.tempoCueAt = 0;
   pose.setOptions({ pattern: exercise.pattern, exerciseId: exercise.id, form: session.formMode, frozen: session.frozen });
+}
+
+function rememberTempoVerdict(result, now = performance.now()) {
+  const verdict = result && (result.tempo === "good" || result.tempo === "too_fast" || result.tempo === "too_slow") ? result.tempo : null;
+  session.tempoCue = verdict;
+  session.tempoCueAt = verdict ? now : 0;
+  return verdict;
+}
+
+function liveTempoVerdict(now = performance.now()) {
+  if (!session || !session.tempoCue) return null;
+  if (session.tempoCueAt && now - session.tempoCueAt > TEMPO_CUE_TTL_MS) {
+    session.tempoCue = null;
+    session.tempoCueAt = 0;
+    return null;
+  }
+  return session.tempoCue;
 }
 
 function maybeBanter() {
@@ -1185,18 +1234,16 @@ function onCounted(result) {
   const shown = Math.min(exercise.reps, displayRep(result));
   const finishing = !exercise.timed && shown >= Math.max(1, exercise.reps - 1);
   audio.cue("rep", { rep: shown, exerciseId: exercise.id, clean: result.clean, finishing });
-  if (result.tempoCue && (result.tempo === "too_fast" || result.tempo === "too_slow") && !session.primary) {
-    session.tempoCue = result.tempo;
-    audio.cue("tempo", { tempo: result.tempo, exerciseId: exercise.id });
-  } else if (result.tempo === "good") {
-    session.tempoCue = null;
+  const verdict = rememberTempoVerdict(result);
+  if ((verdict === "too_fast" || verdict === "too_slow") && result.tempoCue && !session.primary) {
+    audio.cue("tempo", { tempo: verdict, exerciseId: exercise.id });
   }
   const phase = momentumPhase(shown, exercise.reps);
   session.momentum = phase.id;
   const moment = encouragementMoment(shown, exercise.reps);
   if (moment && session.encouragedFor !== `${exercise.id}:${session.block}:${moment}`) {
     session.encouragedFor = `${exercise.id}:${session.block}:${moment}`;
-    audio.cue("phase", { phase: moment });
+    audio.cue("phase", { phase: moment, tempoCue: liveTempoVerdict() });
   }
   if (!exercise.timed && result.reps >= exercise.reps) enterCelebrate();
 }
@@ -1666,21 +1713,21 @@ function onFrame(poseFrame, now) {
         if (!session.primary) session.goodSamples += 1;
         if (current().timed) {
           const timedResult = session.counter.update({ ...poseFrame, calibration: session.calib && session.calib.baseline }, now);
-          if (timedResult.counted && timedResult.tempoCue && (timedResult.tempo === "too_fast" || timedResult.tempo === "too_slow") && !session.primary) {
-            session.tempoCue = timedResult.tempo;
-            audio.cue("tempo", { tempo: timedResult.tempo, exerciseId: current().id });
-          } else if (timedResult.tempo === "good") {
-            session.tempoCue = null;
+          if (timedResult.counted) {
+            const verdict = rememberTempoVerdict(timedResult, now);
+            if ((verdict === "too_fast" || verdict === "too_slow") && timedResult.tempoCue && !session.primary) {
+              audio.cue("tempo", { tempo: verdict, exerciseId: current().id });
+            }
           }
           const timedTotal = current().seconds * 1000;
           const timedElapsed = Math.max(0, timedTotal - session.workLeft);
           if (!session.encouragedHalf && timedElapsed >= timedTotal / 2) {
             session.encouragedHalf = true;
-            audio.cue("phase", { phase: "groove" });
+            audio.cue("phase", { phase: "groove", tempoCue: liveTempoVerdict(now) });
           }
           if (!session.encouragedFinal && session.workLeft <= 2000 && session.workLeft > 0) {
             session.encouragedFinal = true;
-            audio.cue("phase", { phase: "final" });
+            audio.cue("phase", { phase: "final", tempoCue: liveTempoVerdict(now) });
           }
           session.workLeft -= dt;
           if (session.workLeft <= 0) {
@@ -1741,16 +1788,12 @@ function renderLive() {
       el("span", { class: "dot" }),
       el("span", { class: "status-label", text: "Camera off" }),
     ]),
-    flip: cameraFacingToggle("live"),
     camBadge: el("div", { class: "cam-badge", text: "Back camera" }),
     exit: el("button", { class: "exit-btn", type: "button", "aria-label": "Exit workout", text: "Exit" }),
     voiceHint: el("div", { class: "voice-hint is-hidden", "aria-live": "polite" }, [
       el("span", { class: "voice-dot" }),
       el("span", { class: "voice-label", text: "\"help\" · \"done\"" }),
     ]),
-    points: el("button", { class: "feed-btn points-btn", type: "button", text: "Points" }),
-    guideToggle: el("button", { class: "guide-toggle", type: "button", text: "Guide" }),
-    audio: el("button", { class: "audio-pill", type: "button", text: audioModeLabel() }),
     pause: el("button", { class: "pause-btn", type: "button", text: "Pause" }),
     formDots: el("div", { class: "form-dots", "aria-label": "Form checks" }, [0, 1, 2].map(() => el("i"))),
     big: el("div", { class: "big-num", text: "0 / 10" }),
@@ -1818,16 +1861,6 @@ function renderLive() {
   };
   liveRefs.pauseTitle = liveRefs.pauseVeil.querySelector("h2");
   bindTap(liveRefs.exit, () => leaveLive());
-  liveRefs.audio.addEventListener("click", () => {
-    audio.unlock();
-    const order = ["full", "short", "chimes"];
-    const next = order[(order.indexOf(state.settings.audioMode) + 1) % order.length];
-    state.settings.audioMode = next;
-    audio.setMode(next);
-    persist();
-    if (next !== "chimes") audio.preview();
-    paint(session && session.lastPose);
-  });
   liveRefs.pause.addEventListener("click", () => {
     audio.unlock();
     if (!session) return;
@@ -1841,17 +1874,6 @@ function renderLive() {
       startVoiceListen();
     }
     paint(session.lastPose);
-  });
-  liveRefs.points.addEventListener("click", () => {
-    audio.unlock();
-    state.settings.showPoints = state.settings.showPoints === false;
-    persist();
-    paint(session && session.lastPose);
-  });
-  liveRefs.guideToggle.addEventListener("click", () => {
-    audio.unlock();
-    if (!session) return;
-    openGuide();
   });
   const tap = el("button", { class: "text-btn quiet-tap is-hidden", type: "button", onClick: () => { audio.unlock(); onHand(); } }, "Tap to continue");
   const skip = el("button", { class: "text-btn is-hidden", type: "button", onClick: () => {
@@ -1950,7 +1972,6 @@ function renderLive() {
       el("section", { class: "card rail-card coach-card" }, [
         el("div", { class: "guide-head" }, [
           el("p", { class: "guide-kicker", text: "How to do it" }),
-          el("button", { class: "text-btn how-link", type: "button", onClick: () => { audio.unlock(); openGuide(); } }, "Full Guide"),
         ]),
         el("div", { class: "panel-skel-wrap" }, [panelCanvas]),
         liveRefs.stance = stancePill(),
@@ -1969,12 +1990,7 @@ function renderLive() {
       ]),
       el("div", { class: "top-actions" }, [
         liveRefs.status,
-        liveRefs.flip,
-        liveRefs.points,
-        liveRefs.guideToggle,
-        liveRefs.audio,
         liveRefs.pause,
-        settingsButton(),
       ]),
     ]),
     liveRefs.grid,
@@ -2028,33 +2044,27 @@ function paint(poseFrame) {
   const exercise = current();
   const warmup = session.warmupOnly || session.phase === "gate" || session.phase === "warmup" || session.phase === "calibrate";
   const working = session.phase === "work" || session.phase === "celebrate";
+  const foundationDay = session.plan && session.plan.programId === "foundation" && session.plan.id
+    ? `Foundation · Day ${session.plan.id}`
+    : "";
   liveRefs.title.textContent = session.phase === "calibrate"
-    ? "Camera setup"
+    ? (foundationDay || "Camera setup")
     : (session.phase === "warmup" || session.warmupGate)
       ? WARMUP[session.warmupIndex].name
       : warmup
-        ? "Warm-up"
+        ? (foundationDay || "Warm-up")
         : session.amrap
           ? `${exercise.name} · ${clock(session.amrapLeft)}`
-          : exercise.name;
+          : (foundationDay || exercise.name);
   liveRefs.pause.textContent = session.pausedManual ? "Resume" : "Pause";
   liveRefs.pause.classList.toggle("is-on", !!session.pausedManual);
-  liveRefs.audio.textContent = audioModeLabel();
-  liveRefs.audio.classList.toggle("is-on", state.settings.audioMode !== "chimes");
-  liveRefs.audio.setAttribute("aria-pressed", state.settings.audioMode !== "chimes" ? "true" : "false");
   const demo = session.input === "demo";
   const cameraReady = !demo && poseStatus.streamActive;
-  const showPoints = state.settings.showPoints !== false;
-  liveRefs.points.classList.toggle("is-on", showPoints);
-  liveRefs.points.classList.toggle("is-hidden", demo);
-  liveRefs.points.textContent = showPoints ? "Points" : "Points off";
-  liveRefs.points.setAttribute("aria-pressed", showPoints ? "true" : "false");
   liveRefs.video.classList.toggle("is-hidden", !cameraReady);
   liveRefs.video.classList.remove("is-dim", "is-off");
   applyLiveMirror(liveRefs.video, liveRefs.canvas);
   liveRefs.stage.classList.toggle("is-live-video", cameraReady);
   liveRefs.stage.classList.toggle("is-demo-stage", demo);
-  if (liveRefs.flip) liveRefs.flip.classList.toggle("is-hidden", demo);
   paintCameraChrome();
   drawLiveStage(poseFrame);
 
@@ -2072,7 +2082,8 @@ function paint(poseFrame) {
   paintProgressHud(exercise, snap, working, shown, target);
 
   const fault = working ? session.primary : null;
-  const tempo = working && !fault ? (session.tempoCue || ((snap.tempo === "too_fast" || snap.tempo === "too_slow") ? snap.tempo : null)) : null;
+  const tempoVerdict = working && !fault ? liveTempoVerdict() : null;
+  const tempo = tempoVerdict === "too_fast" || tempoVerdict === "too_slow" ? tempoVerdict : null;
   const flash = working ? faultFlashCopy(fault, tempo, exercise.id) : "";
   liveRefs.pill.querySelector(".pill-text").textContent = flash;
   const mark = liveRefs.pill.querySelector(".mark");
@@ -2203,8 +2214,6 @@ function paint(poseFrame) {
   if (liveRefs.checkHud) liveRefs.checkHud.classList.toggle("is-hidden", !!showCameraCard || working);
   const expanded = stageExpanded();
   liveRefs.grid.classList.toggle("is-expanded", expanded);
-  liveRefs.guideToggle.classList.toggle("is-on", guideOpen);
-  liveRefs.guideToggle.classList.remove("is-hidden");
   liveRefs.formDots.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
   if (liveRefs.repDock) liveRefs.repDock.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
   liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay || !liveRefs.pill.classList.contains("is-flash"));
@@ -3694,7 +3703,7 @@ window.__kb = {
   closeGuide,
   prime(options = {}) {
     if (!session) return;
-    const index = session.plan.exercises.findIndex((item) => item.id === (options.exerciseId || "swing"));
+    const index = session.plan.exercises.findIndex((item) => item.id === (options.exerciseId || "deadlift"));
     session.index = index >= 0 ? index : 0;
     session.block = options.block ?? 1;
     session.phase = "work";

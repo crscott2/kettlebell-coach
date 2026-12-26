@@ -651,7 +651,7 @@ function jointsFor(exerciseId, u, options = {}) {
   if (id === "march") return marchJoints(u);
   if (id === "halo") return haloJoints(u);
   if (id === "plank") return plankJoints(u);
-  if (id === "press") return pressJoints(u);
+  if (id === "press" || id === "overheadPress") return pressJoints(u);
   if (id === "pushup") return pushupJoints(u, false);
   if (id === "hornCurl") return curlJoints(u, false);
   if (id === "handToHandCurl") return handToHandCurlJoints(u);

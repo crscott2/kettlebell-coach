@@ -5,8 +5,9 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.11.0";
-export const CACHE_NAME = "kb-coach-v32";
+export const VERSION = "1.12.0";
+export const CACHE_NAME = "kb-coach-v33";
+export const TEMPO_CUE_TTL_MS = 3500;
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -19,6 +20,7 @@ const PATTERN_EXERCISE = {
   pushup: "pushup",
   curl: "hornCurl",
   thruster: "thruster",
+  press: "overheadPress",
   trident: "trident",
   twist: "russianTwist",
   chop: "woodchop",
@@ -338,6 +340,7 @@ export const TEMPO_BOUNDS = {
   hornCurl: { tooFastBelow: 800, tooSlowAbove: 5500 },
   handToHandCurl: { tooFastBelow: 700, tooSlowAbove: null },
   thruster: { tooFastBelow: 1100, tooSlowAbove: 5500 },
+  overheadPress: { tooFastBelow: 1100, tooSlowAbove: 5500 },
   trident: { tooFastBelow: 800, tooSlowAbove: null },
   russianTwist: { tooFastBelow: 700, tooSlowAbove: null },
   woodchop: { tooFastBelow: 700, tooSlowAbove: null },
@@ -460,6 +463,7 @@ export function angleFor(pattern, pose) {
   }
   if (pattern === "twist") return pose.twistAngle || 0;
   if (pattern === "chop") return pose.wristHeight || 0;
+  if (pattern === "press") return pose.wristHeight || 0;
   if (pattern === "legraise") return pose.hipAngle;
   return pose.hipAngle;
 }
@@ -577,21 +581,41 @@ export function buildFormRecap({ cleanPct = 0, formLog } = {}) {
   };
 }
 
+function workingRepPhase(phase) {
+  return phase === "down" || phase === "bottom" || phase === "up" || phase === "lock";
+}
+
+function torsoRoundingSignal(pose, baseline) {
+  const torso = Number(pose.torsoFromHorizontal);
+  if (!Number.isFinite(torso)) return false;
+  if (baseline && Number.isFinite(baseline.torsoFromHorizontal)) {
+    return torso < baseline.torsoFromHorizontal - 16;
+  }
+  return torso < 58;
+}
+
+function shoulderHipCollapsed(pose) {
+  if (Number.isFinite(pose.torsoSpineAngle)) return pose.torsoSpineAngle < 148;
+  const torso = Number(pose.torsoFromHorizontal);
+  return Number.isFinite(torso) && torso < 62;
+}
+
 export function assessForm(pose, pattern, ctx = {}) {
   const tuned = thresholdBag(pattern, ctx.exerciseId);
   const midlineSpine = pattern === "row" || pattern === "plank" || pattern === "pushup";
   const baseline = ctx.calibration || pose.calibration || null;
   const spineValue = midlineSpine && Number.isFinite(pose.spineAngleMidline) ? pose.spineAngleMidline : pose.spineAngle;
   const spineCut = baseline && Number.isFinite(baseline.spineAngle)
-    ? Math.min(tuned.spineFailBelow ?? (midlineSpine ? 140 : 150), baseline.spineAngle - 16)
-    : (tuned.spineFailBelow ?? (midlineSpine ? 140 : 150));
-  const headDropped = Number.isFinite(pose.headAlign)
-    && pose.headAlign < (tuned.headAlignFailBelow ?? 132)
-    && (pose.torsoFromHorizontal || 0) >= 62
-    && Number.isFinite(pose.neckOffset)
-    && pose.neckOffset > 0.42;
+    ? Math.min(tuned.spineFailBelow ?? (midlineSpine ? 132 : 138), baseline.spineAngle - 24)
+    : (tuned.spineFailBelow ?? (midlineSpine ? 132 : 138));
+  const inWorkingPhase = workingRepPhase(ctx.phase);
+  const torsoOff = torsoRoundingSignal(pose, baseline) || shoulderHipCollapsed(pose);
+  const severeRound = Number.isFinite(spineValue) && spineValue < 128;
+  const spineRounded = inWorkingPhase && Number.isFinite(spineValue) && (
+    severeRound || (spineValue < spineCut && torsoOff)
+  );
   const checks = {
-    spine: spineValue < spineCut || headDropped ? "fail" : "pass",
+    spine: spineRounded ? "fail" : "pass",
     depth: "pending",
     lockout: "pending",
     knees: "pass",
@@ -658,7 +682,7 @@ export function assessForm(pose, pattern, ctx = {}) {
     checks.depth = "fail";
   }
 
-  if (pattern === "march" || pattern === "halo" || pattern === "plank" || pattern === "row" || pattern === "pushup" || pattern === "curl" || pattern === "kickback" || pattern === "pullover" || pattern === "trident" || pattern === "twist" || pattern === "chop" || pattern === "legraise") {
+  if (pattern === "march" || pattern === "halo" || pattern === "plank" || pattern === "row" || pattern === "pushup" || pattern === "curl" || pattern === "kickback" || pattern === "pullover" || pattern === "trident" || pattern === "twist" || pattern === "chop" || pattern === "legraise" || pattern === "press") {
     checks.knees = "pass";
   }
 
@@ -670,6 +694,18 @@ export function assessForm(pose, pattern, ctx = {}) {
   }
   if (pattern === "thruster" && ctx.phase === "up" && Number.isFinite(pose.wristHeight) && pose.wristHeight > 0.95 && (pose.spineAngle || 180) < 150) {
     checks.spine = "fail";
+  }
+  if (pattern === "press") {
+    const leftH = Number.isFinite(pose.wristHeightLeft) ? pose.wristHeightLeft : pose.wristHeight;
+    const rightH = Number.isFinite(pose.wristHeightRight) ? pose.wristHeightRight : pose.wristHeight;
+    const bothHigh = Number.isFinite(leftH) && Number.isFinite(rightH) && leftH > 1.05 && rightH > 1.05;
+    const leanBack = (pose.spineAngle || 180) < 150 || (Number.isFinite(pose.torsoFromHorizontal) && pose.torsoFromHorizontal > 98);
+    checks.depth = ((Number.isFinite(leftH) && Number.isFinite(rightH) && leftH < 0.78 && rightH < 0.78) || ctx.reachedDepth) ? "pass" : "pending";
+    checks.lockout = bothHigh ? "pass" : "pending";
+    checks.spine = ((ctx.phase === "lock" || ctx.phase === "up") && bothHigh && leanBack) ? "fail" : "pass";
+  }
+  if (!inWorkingPhase && pattern !== "thruster") {
+    checks.spine = "pass";
   }
   if (pattern === "kickback" && (pose.hipAngle || 180) > 145) {
     checks.depth = ctx.reachedDepth ? checks.depth : "pending";
@@ -702,7 +738,7 @@ export function assessForm(pose, pattern, ctx = {}) {
   return { ...checks, primary, angle, torso: Math.round(pose.torsoFromHorizontal || 0) };
 }
 
-export function createFaultTracker({ persistMs = 450, persistFrames = 6, kneesPersistMs = 600, kneesPersistFrames = 8 } = {}) {
+export function createFaultTracker({ persistMs = 450, persistFrames = 6, kneesPersistMs = 600, kneesPersistFrames = 8, spinePersistMs = 1000, spinePersistFrames = 12 } = {}) {
   let badFrames = 0;
   let since = null;
   let primary = null;
@@ -719,10 +755,11 @@ export function createFaultTracker({ persistMs = 450, persistFrames = 6, kneesPe
         if (since == null) since = now;
         badFrames += 1;
         const knees = fault === "knees";
-        const needMs = knees ? kneesPersistMs : persistMs;
-        const needFrames = knees ? kneesPersistFrames : persistFrames;
+        const spine = fault === "spine";
+        const needMs = knees ? kneesPersistMs : spine ? spinePersistMs : persistMs;
+        const needFrames = knees ? kneesPersistFrames : spine ? spinePersistFrames : persistFrames;
         const held = since != null && now - since >= needMs;
-        const ready = knees ? (held && badFrames >= needFrames) : (badFrames >= persistFrames || held);
+        const ready = (knees || spine) ? (held && badFrames >= needFrames) : (badFrames >= persistFrames || held);
         if (ready) {
           const fired = tone !== "bad";
           tone = "bad";
@@ -981,6 +1018,41 @@ export function createRepCounter(pattern, exerciseId) {
       return snapshot({ counted, clean, faults });
     }
 
+    if (pattern === "press") {
+      const leftH = Number.isFinite(pose.wristHeightLeft) ? pose.wristHeightLeft : (Number(pose.wristHeight) || 0);
+      const rightH = Number.isFinite(pose.wristHeightRight) ? pose.wristHeightRight : (Number(pose.wristHeight) || 0);
+      const leftElbow = Number.isFinite(pose.elbowAngleLeft) ? pose.elbowAngleLeft : (Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : pose.elbowAngle);
+      const rightElbow = Number.isFinite(pose.elbowAngleRight) ? pose.elbowAngleRight : (Number.isFinite(pose.elbowAngleWorking) ? pose.elbowAngleWorking : pose.elbowAngle);
+      const bothRack = leftH < 0.78 && rightH < 0.78;
+      const bothLock = leftH > 1.05 && rightH > 1.05 && leftElbow > 150 && rightElbow > 150;
+      if ((phase === "top" || phase === "rack") && !bothRack && (leftH > 0.78 || rightH > 0.78)) {
+        phase = "up";
+        markRepStart(t);
+      }
+      if ((phase === "up" || phase === "top") && bothLock) {
+        phase = "lock";
+        reachedDepth = true;
+        markRepStart(t);
+      }
+      if (phase === "lock" && !bothLock && !bothRack) phase = "down";
+      if ((phase === "lock" || phase === "down" || phase === "up") && bothRack && reachedDepth && t - lastCountAt >= 450) {
+        const hadSafetyFault = dirty || !reachedDepth || faults.spine === "fail";
+        clean = !dirty && reachedDepth && faults.spine !== "fail";
+        note(clean);
+        counted = true;
+        lastCountAt = t;
+        phase = "top";
+        finishTempo(t, hadSafetyFault);
+        dirty = false;
+        reachedDepth = false;
+      } else if ((phase === "up" || phase === "down") && bothRack && !reachedDepth) {
+        phase = "top";
+        dirty = false;
+        clearRepClock();
+      }
+      return snapshot({ counted, clean, faults });
+    }
+
     const angle = (pattern === "row" || pattern === "pushup" || pattern === "curl" || pattern === "pullover" || pattern === "legraise") && Number.isFinite(pose.elbowAngleWorking) && pattern !== "legraise"
       ? pose.elbowAngleWorking
       : angleFor(pattern, pose);
@@ -1178,6 +1250,10 @@ function curvePose(tMs, options, curve) {
     kneeForward: options.form === "cave" ? 0.5 : read("kneeForward", 0.05),
     shoulderLevel: options.form === "lean" ? 0.12 : read("shoulderLevel", 0.01),
     wristHeight: read("wristHeight", 0.1),
+    wristHeightLeft: read("wristHeight", 0.1),
+    wristHeightRight: read("wristHeight", 0.1),
+    elbowAngleLeft: read("elbowAngleWorking", read("elbowAngle", 168)),
+    elbowAngleRight: read("elbowAngleWorking", read("elbowAngle", 168)),
     handRaised: !!options.hand,
     visibility: options.out ? 0.08 : 0.98,
     phaseHint: read("phaseHint", 1),
@@ -1245,6 +1321,12 @@ export function demoPose(tMs, options = {}) {
     hip = lerp(168, 115, depthness);
     phaseHint = 1 - depthness;
     wristHeight = u > 0.55 ? lerp(0.35, 1.15, (u - 0.55) / 0.45) : 0.35;
+  } else if (pattern === "press") {
+    hip = 172;
+    knee = 168;
+    elbow = wave(u, 72, 168);
+    phaseHint = 1;
+    wristHeight = wave(u, 0.55, 1.18);
   } else if (pattern === "trident" || pattern === "kickback") {
     elbow = wave(u, 78, 168);
     hip = pattern === "kickback" ? 108 : 120;
@@ -1269,25 +1351,31 @@ export function demoPose(tMs, options = {}) {
     knee = 164;
     wristHeight = pattern === "swing" ? phaseHint : 0.08;
   }
-  const torso = pattern === "march" || pattern === "halo" || pattern === "curl" || pattern === "pullover" || pattern === "trident" || pattern === "twist" || pattern === "chop"
+  const torso = pattern === "march" || pattern === "halo" || pattern === "curl" || pattern === "pullover" || pattern === "trident" || pattern === "twist" || pattern === "chop" || pattern === "press"
     ? 88
     : pattern === "pushup" || pattern === "plank"
       ? 12
       : lerp(88, 40, clamp((168 - hip) / 78, 0, 1));
   let spine = 172;
   if (options.form === "bad" && hip < 155 && pattern !== "march") spine = 128;
-  if (options.form === "bad" && (pattern === "march" || pattern === "halo" || pattern === "pushup" || pattern === "curl")) spine = 130;
+  if (options.form === "bad" && (pattern === "march" || pattern === "halo" || pattern === "pushup" || pattern === "curl" || pattern === "press")) spine = 130;
   const pose = {
     inFrame: !options.out,
     hipAngle: hip,
     kneeAngle: knee,
     elbowAngle: elbow,
+    elbowAngleWorking: elbow,
     torsoFromHorizontal: torso,
     spineAngle: spine,
+    spineAngleMidline: spine,
     kneeCave: options.form === "cave" ? 0.1 : 0,
     kneeForward: options.form === "cave" ? 0.5 : 0.05,
     shoulderLevel: options.form === "lean" ? 0.12 : 0.01,
     wristHeight,
+    wristHeightLeft: wristHeight,
+    wristHeightRight: wristHeight,
+    elbowAngleLeft: elbow,
+    elbowAngleRight: elbow,
     handRaised: !!options.hand,
     visibility: options.out ? 0.08 : 0.98,
     phaseHint,
@@ -1538,6 +1626,10 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
     ? Math.abs((index.x - wrist.x) * (elbow.y - wrist.y) - (index.y - wrist.y) * (elbow.x - wrist.x))
     : 0;
   const wristHeight = clamp((hip.y - wrist.y) / (Math.abs(shoulder.y - hip.y) || 0.2), 0, 1.4);
+  const leftWrist = g(15);
+  const rightWrist = g(16);
+  const wristHeightLeft = clamp((lHip.y - leftWrist.y) / (Math.abs(lShoulder.y - lHip.y) || 0.2), 0, 1.4);
+  const wristHeightRight = clamp((rHip.y - rightWrist.y) / (Math.abs(rShoulder.y - rHip.y) || 0.2), 0, 1.4);
   const otherWrist = side === "left" ? g(16) : g(15);
   const otherShoulder = side === "left" ? rShoulder : lShoulder;
   const otherElbow = side === "left" ? g(14) : g(13);
@@ -1574,6 +1666,8 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
     kneeAngleLift,
     elbowAngle,
     elbowAngleWorking,
+    elbowAngleLeft: elbowLeft,
+    elbowAngleRight: elbowRight,
     torsoFromHorizontal,
     spineAngle: Number.isFinite(spineAngle) ? spineAngle : 170,
     spineAngleMidline: Number.isFinite(spineAngleMidline) ? spineAngleMidline : 170,
@@ -1581,6 +1675,8 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
     kneeForward,
     shoulderLevel,
     wristHeight,
+    wristHeightLeft,
+    wristHeightRight,
     handRaised,
     uprightForHand: upright,
     visibility,
