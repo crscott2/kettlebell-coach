@@ -42,6 +42,9 @@ import {
   framingParts,
   restStanceBadge,
   sideHudLabel,
+  sideCueCopy,
+  sideSwitchPrompt,
+  sideUpNextCopy,
   repQualityTone,
   emptyFormLog,
   noteFormFault,
@@ -63,10 +66,10 @@ import {
   checkLabel,
   POSE_EDGES,
 } from "./engine.js";
-import { DAYS, PROGRAMS, WARMUP, WARMUP_TUTORIAL, TUTORIAL_CLIPS, dayPlan, expressPlan, warmupPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, warmupMoveAt, DEFAULT_PROGRAM_ID } from "./program.js";
+import { DAYS, PROGRAMS, TUTORIAL_CLIPS, dayPlan, expressPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, DEFAULT_PROGRAM_ID } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
-import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, usesVideoDemo, holdPlayback, warmupVideoHolds, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
+import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, holdPlayback, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout, syncWorkouts } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
@@ -131,7 +134,6 @@ let guideAnimStep = 0;
 let panelAnimStep = 0;
 let cameraSetupOpen = false;
 const SIDE_GUIDE_HOLD_MS = DEMO_HOLD_MS;
-const WARMUP_VIDEO_MOVE_IDS = ["hinges", "shoulders", "sweeps", "pry"];
 const PORTRAIT_DISMISS_KEY = "kb-portrait-ok";
 audio.setMode(state.settings.audioMode);
 audio.setRepChime(state.settings.repChime !== false);
@@ -508,7 +510,7 @@ function currentHomePlan() {
 
 function renderHome() {
   const plan = currentHomePlan();
-  const minutes = estimateMinutes(plan, { warmup: false });
+  const minutes = estimateMinutes(plan);
   const goal = state.settings.sessionsPerWeek;
   const done = countWeek(state.logs);
   const rhythm = consecutiveRhythm(state.logs, goal);
@@ -564,14 +566,10 @@ function renderHome() {
       el("aside", { class: "rail" }, [
         renderCameraSetup(),
         el("div", { class: "home-actions" }, [
-          el("button", { class: "warmup-btn", type: "button", onClick: () => { audio.unlock(); start("warmup", false); } }, [
-            el("b", { text: "Warm-Up" }),
-            el("span", { text: "2 min · 4 moves" }),
-          ]),
-          el("button", { class: "start-btn", type: "button", onClick: () => { audio.unlock(); start("program", false); } }, [svgIcon("M8 5l12 7-12 7z", "#1A1C1E"), "Start Workout"]),
+          el("button", { class: "start-btn", type: "button", onClick: () => { audio.unlock(); start("program", false); } }, [svgIcon("M8 5l12 7-12 7z", "#1A1C1E"), "Full"]),
           el("button", { class: "express-btn", type: "button", onClick: () => { audio.unlock(); start("express", false); } }, [
-            el("b", { text: "10-Min Express" }),
-            el("span", { text: "Low-energy day" }),
+            el("b", { text: "Short" }),
+            el("span", { text: "10-Min Express" }),
           ]),
           progressionCard(phase),
         ]),
@@ -932,15 +930,12 @@ async function start(kind, forceDemo, exerciseId) {
   pose.stop();
   const plan = kind === "express"
     ? expressPlan(state.modifiers)
-    : kind === "warmup"
-      ? warmupPlan()
-      : kind === "single"
-        ? singleExercisePlan(exerciseId, state.modifiers)
-        : programPlan(selectedProgram, state.modifiers, selectedDay);
+    : kind === "single"
+      ? singleExercisePlan(exerciseId, state.modifiers)
+      : programPlan(selectedProgram, state.modifiers, selectedDay);
   session = {
     plan,
     express: kind === "express",
-    warmupOnly: kind === "warmup",
     single: kind === "single",
     amrap: !!plan.amrap,
     amrapLeft: plan.amrap ? (plan.durationSec || 1200) * 1000 : 0,
@@ -957,10 +952,6 @@ async function start(kind, forceDemo, exerciseId) {
     calibMemory: forceDemo ? { side: true, front: true } : createCalibMemory(),
     calibSuccessAt: 0,
     calibChimed: {},
-    warmupIndex: 0,
-    warmupLeft: WARMUP[0].seconds * 1000,
-    warmupGate: false,
-    warmupResume: false,
     restLeft: 0,
     workLeft: 0,
     celebrateLeft: 0,
@@ -1038,42 +1029,6 @@ function stanceCalibration(angle) {
   calib.step = "stance";
   calib.progress = 0;
   return calib;
-}
-
-function beginWarmup() {
-  session.warmupIndex = 0;
-  beginWarmupMove();
-}
-
-function beginWarmupMove() {
-  if (!session) return;
-  session.warmupGate = false;
-  session.warmupResume = false;
-  const move = warmupMoveAt(session.warmupIndex);
-  if (session.input === "camera" && needsAngleCalibration(session.calibMemory, move.cameraAngle === "front" ? "front" : "side")) {
-    session.warmupResume = true;
-    beginAngleCalibration(move.cameraAngle === "front" ? "front" : "side");
-    return;
-  }
-  session.phase = "warmup";
-  session.warmupLeft = move.seconds * 1000;
-  session.promptedFor = `warm-${session.warmupIndex}`;
-  pose.setOptions({ pattern: move.pattern, exerciseId: move.exerciseId, warmup: true, warmupMove: move.id });
-  audio.cue("warmup");
-}
-
-function advanceWarmupMove() {
-  if (!session) return;
-  if (session.warmupIndex + 1 < WARMUP.length) {
-    session.warmupIndex += 1;
-    session.warmupGate = true;
-    session.phase = "ready";
-    session.promptedFor = `warm-next-${session.warmupIndex}`;
-    audio.cue("prompt");
-    return;
-  }
-  if (session.warmupOnly) completeWorkout();
-  else beginReady();
 }
 
 function beginReady() {
@@ -1155,7 +1110,7 @@ function advanceAfterSet() {
       session.phase = "ready";
       session.promptedFor = "";
       session.sideSwitchAt = performance.now();
-      audio.cue("prompt");
+      audio.cue("side-switch");
       session.promptedFor = `side-${session.index}-${session.block}`;
       return;
     }
@@ -1265,12 +1220,11 @@ function completeWorkout() {
     id: session.id,
     date: localISODate(),
     weekKey: weekKey(new Date()),
-    program: session.warmupOnly ? "Warm-Up" : session.express ? "10-Min Express" : (session.plan.programId === "foundation" || !session.plan.programId ? `Day ${session.plan.id}` : session.plan.programName || session.plan.name),
-    programId: session.plan.programId || (session.warmupOnly ? "warmup" : session.express ? "express" : "foundation"),
+    program: session.express ? "10-Min Express" : (session.plan.programId === "foundation" || !session.plan.programId ? `Day ${session.plan.id}` : session.plan.programName || session.plan.name),
+    programId: session.plan.programId || (session.express ? "express" : "foundation"),
     programName: session.plan.programName || session.plan.name,
     roundsCompleted: session.amrap ? session.roundsCompleted : (session.plan.circuit ? (session.plan.rounds || 3) : undefined),
     express: !!session.express,
-    warmupOnly: !!session.warmupOnly,
     duration: Math.max(1, Math.round(session.elapsed / 1000)),
     totalReps: session.totalReps,
     totalClean: session.totalClean,
@@ -1289,7 +1243,6 @@ function completeWorkout() {
   };
   state.stats = applySessionToStats(state.stats, {
     express: !!session.express,
-    warmupOnly: !!session.warmupOnly,
     programId: session.plan.programId || "foundation",
     totalClean: session.totalClean,
     swingsClean: session.swingsClean,
@@ -1422,11 +1375,6 @@ function skipCalibration() {
   session.calibSuccessAt = 0;
   markCurrentAngleCalibrated();
   pose.setOptions({ calibration: session.calib.baseline || null });
-  if (session.warmupResume) {
-    session.warmupResume = false;
-    beginWarmupMove();
-    return;
-  }
   session.phase = session.guideSeenFor ? "ready" : "gate";
   session.promptedFor = session.phase;
   maybeAutoOpenGuide();
@@ -1438,11 +1386,6 @@ function finishCalibrationReady() {
   session.calibSuccessAt = 0;
   markCurrentAngleCalibrated();
   pose.setOptions({ calibration: session.calib.baseline || null });
-  if (session.warmupResume) {
-    session.warmupResume = false;
-    beginWarmupMove();
-    return;
-  }
   session.phase = session.guideSeenFor ? "ready" : "gate";
   session.promptedFor = session.phase;
   maybeAutoOpenGuide();
@@ -1450,9 +1393,7 @@ function finishCalibrationReady() {
 
 function tutorialClipPlan() {
   const spec = currentTutorial();
-  const key = session && (session.warmupOnly || session.phase === "warmup")
-    ? "warmup"
-    : (spec.exerciseId || (current() && current().id) || "deadlift");
+  const key = spec.exerciseId || (current() && current().id) || "deadlift";
   return TUTORIAL_CLIPS[key] || TUTORIAL_CLIPS.deadlift;
 }
 
@@ -1485,7 +1426,6 @@ function speakHelp() {
 
 function currentGuideKey() {
   if (!session) return "";
-  if (session.warmupOnly || session.phase === "warmup") return "warmup";
   return current().id;
 }
 
@@ -1513,15 +1453,13 @@ function presentHowTo() {
     session.calib = { step: "ready", frames: [], holdSince: null, baseline: session.calib.baseline || null, progress: 1 };
   }
   if (session.phase === "calibrate") session.phase = "gate";
-  if (session.warmupOnly) session.phase = "gate";
   else if (session.phase !== "ready" && session.phase !== "rest") session.phase = "ready";
   openGuide({ startAfter: true, speak: true });
 }
 
 function continueAfterGuide() {
   if (!session) return;
-  if (session.warmupOnly) beginWarmup();
-  else beginSet();
+  beginSet();
 }
 
 function onHand() {
@@ -1548,8 +1486,7 @@ function onHand() {
   if (session.phase === "gate") {
     presentHowTo();
   } else if (session.phase === "ready") {
-    if (session.warmupGate) beginWarmupMove();
-    else beginSet();
+    beginSet();
   } else if (session.phase === "rest") {
     session.phase = "ready";
     if (session.guideSeenFor !== currentGuideKey()) maybeAutoOpenGuide();
@@ -1563,7 +1500,7 @@ function gateOpen() {
     if (session.phase === "calibrate") return session.calib && session.calib.step === "ready";
     return true;
   }
-  if (session.phase === "work" || session.phase === "celebrate" || session.phase === "warmup") return false;
+  if (session.phase === "work" || session.phase === "celebrate") return false;
   if (session.phase === "calibrate") return session.calib && (session.calib.step === "stance" || session.calib.step === "ready");
   return session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || session.phase === "finish";
 }
@@ -1623,12 +1560,7 @@ function onFrame(poseFrame, now) {
     if (session.phase === "calibrate") session.frame = { paused: false, awaySince: null, backSince: null };
     else session.frame = framePause(session.frame, poseFrame.inFrame, now, frameAwayMs(session.phase, snap && snap.phase));
     if (session.calibDone && session.phase === "calibrate") {
-      if (session.warmupResume) {
-        session.warmupResume = false;
-        beginWarmupMove();
-      } else {
-        session.phase = session.guideSeenFor ? "ready" : "gate";
-      }
+      session.phase = session.guideSeenFor ? "ready" : "gate";
     }
     if (session.input === "camera" && session.phase === "calibrate" && !session.calibDone) {
       session.calib = updateCalibration(session.calib, { ...poseFrame, cameraAngle: (session.calib && session.calib.angle) || coachingCameraAngle() }, now);
@@ -1689,10 +1621,7 @@ function onFrame(poseFrame, now) {
           audio.cue("prompt");
         }
       }
-      if (session.phase === "warmup") {
-        session.warmupLeft -= dt;
-        if (session.warmupLeft <= 0) advanceWarmupMove();
-      } else if (session.phase === "rest") {
+      if (session.phase === "rest") {
         session.restLeft -= dt;
         if (session.restLeft <= 0) beginReady();
       } else if (session.phase === "celebrate") {
@@ -1774,7 +1703,7 @@ function renderLive() {
     video,
     canvas,
     stage: el("div", { class: "stage is-idle" }),
-    title: el("h1", { class: "live-title", text: "Warm-up" }),
+    title: el("h1", { class: "live-title", text: "Workout" }),
     status: el("div", { class: "status-pill", "data-status": "off" }, [
       el("span", { class: "dot" }),
       el("span", { class: "status-label", text: "Camera off" }),
@@ -1871,9 +1800,8 @@ function renderLive() {
     audio.unlock();
     if (!session) return;
     if (session.phase === "calibrate") skipCalibration();
-    else if (session.warmupOnly) completeWorkout();
     else beginReady();
-  } }, "Skip warm-up");
+  } }, "Skip");
   liveRefs.tap = tap;
   liveRefs.skip = skip;
   liveRefs.veil.append(
@@ -2033,20 +1961,18 @@ function stageExpanded() {
 function paint(poseFrame) {
   if (view !== "live" || !session || !liveRefs.stage) return;
   const exercise = current();
-  const warmup = session.warmupOnly || session.phase === "gate" || session.phase === "warmup" || session.phase === "calibrate";
+  const warmup = session.phase === "gate" || session.phase === "calibrate";
   const working = session.phase === "work" || session.phase === "celebrate";
   const foundationDay = session.plan && session.plan.programId === "foundation" && session.plan.id
     ? `Foundation · Day ${session.plan.id}`
     : "";
   liveRefs.title.textContent = session.phase === "calibrate"
     ? (foundationDay || "Camera setup")
-    : (session.phase === "warmup" || session.warmupGate)
-      ? WARMUP[session.warmupIndex].name
-      : warmup
-        ? (foundationDay || "Warm-up")
-        : session.amrap
-          ? `${exercise.name} · ${clock(session.amrapLeft)}`
-          : (foundationDay || exercise.name);
+    : warmup
+      ? (foundationDay || exercise.name)
+      : session.amrap
+        ? `${exercise.name} · ${clock(session.amrapLeft)}`
+        : (foundationDay || exercise.name);
   liveRefs.pause.textContent = session.pausedManual ? "Resume" : "Pause";
   liveRefs.pause.classList.toggle("is-on", !!session.pausedManual);
   const demo = session.input === "demo";
@@ -2089,17 +2015,15 @@ function paint(poseFrame) {
     liveRefs.stance.dataset.angle = angle;
     liveRefs.stance.className = `stance-pill is-${angle}`;
   }
-  const warmupActive = !!(session.warmupOnly || session.phase === "warmup" || session.phase === "gate" || session.phase === "calibrate");
   pose.setOptions({
     view: coachingCameraAngle(),
     cameraAngle: coachingCameraAngle(),
     handPrompt: handPromptActive(),
-    warmup: warmupActive,
-    warmupMove: warmupActive ? currentWarmupMove(session.phase === "warmup" ? 0 : (guideOpen ? guideAnimStep : panelAnimStep)).id : undefined,
+    warmup: false,
   });
 
   const inFrame = !poseFrame || poseFrame.inFrame !== false;
-  const stageOn = (working || session.phase === "warmup") && inFrame && (demo || pill.id === "locked");
+  const stageOn = working && inFrame && (demo || pill.id === "locked");
   liveRefs.stage.classList.toggle("is-good", stageOn && session.tone !== "bad");
   liveRefs.stage.classList.toggle("is-bad", stageOn && session.tone === "bad");
   liveRefs.stage.classList.toggle("is-idle", !stageOn);
@@ -2157,24 +2081,27 @@ function paint(poseFrame) {
   } else if (session.phase === "gate") {
     liveRefs.veilTitle.textContent = pill.id === "locked" || demo ? "Raise a hand to continue" : "Step into view";
     liveRefs.veilCopy.textContent = pill.id === "locked" || demo
-      ? (session.warmupOnly ? `Raise a hand to open the warm-up tutorial. ${currentStanceCopy()}` : `Raise a hand to open How to do it. ${currentStanceCopy()}`)
+      ? `Raise a hand to open How to do it. ${currentStanceCopy()}`
       : "Stand 4–6 ft away so head through knees stay in frame.";
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "ready") {
-    if (session.warmupGate) {
-      const nextMove = warmupMoveAt(session.warmupIndex);
-      liveRefs.veilTitle.textContent = nextMove.name;
-      liveRefs.veilCopy.textContent = "Raise a hand to continue";
+    if (exercise.perSide && session.block % 2 === 1) {
+      liveRefs.veilTitle.textContent = sideSwitchPrompt(exercise);
+      liveRefs.veilCopy.textContent = `${sideCueCopy(exercise, session.block)} · ${cameraStanceCopy(cameraAngleForExercise(exercise))}`;
+    } else if (exercise.perSide) {
+      liveRefs.veilTitle.textContent = `${sideHudLabel(exercise, session.block)} — raise a hand to continue`;
+      liveRefs.veilCopy.textContent = `${sideCueCopy(exercise, session.block)} · ${cameraStanceCopy(cameraAngleForExercise(exercise))}`;
     } else {
-      const side = exercise.perSide ? (session.block % 2 === 0 ? " — left side" : " — right side") : "";
-      liveRefs.veilTitle.textContent = `Raise a hand to continue${side}`;
+      liveRefs.veilTitle.textContent = "Raise a hand to continue";
       liveRefs.veilCopy.textContent = `${exercise.name} · ${cameraStanceCopy(cameraAngleForExercise(exercise))}`;
     }
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "rest") {
     liveRefs.veilTitle.textContent = "Rest";
     if (liveRefs.restClock) liveRefs.restClock.textContent = clock(session.restLeft);
-    liveRefs.veilCopy.textContent = "Raise hand to continue";
+    liveRefs.veilCopy.textContent = exercise.perSide && session.block % 2 === 0
+      ? `Next: Set ${liveSetIndex(exercise, session.block)} of ${exercise.sets} · LEFT hand`
+      : "Raise hand to continue";
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "finish") {
     liveRefs.veilTitle.textContent = "Workout complete";
@@ -2205,19 +2132,20 @@ function paint(poseFrame) {
   if (liveRefs.checkHud) liveRefs.checkHud.classList.toggle("is-hidden", !!showCameraCard || working);
   const expanded = stageExpanded();
   liveRefs.grid.classList.toggle("is-expanded", expanded);
-  liveRefs.formDots.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
-  if (liveRefs.repDock) liveRefs.repDock.classList.toggle("is-hidden", overlay || !(working || session.phase === "warmup"));
+  liveRefs.formDots.classList.toggle("is-hidden", overlay || !working);
+  if (liveRefs.repDock) {
+    const sideHud = !!(exercise && exercise.perSide && activeSideVisible());
+    liveRefs.repDock.classList.toggle("is-hidden", sideHud ? false : (overlay || !working));
+  }
   liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay || !liveRefs.pill.classList.contains("is-flash"));
   if (liveRefs.doNow) liveRefs.doNow.classList.toggle("is-hidden", true);
   paintVoiceHint();
   startPanelAnim();
   syncVoiceListen();
-  const checks = warmup
-    ? [{ id: "spine", label: "Easy pace" }, { id: "depth", label: "Head to knees in view" }, { id: "lockout", label: "Ready to start" }]
-    : exercise.checks;
+  const checks = exercise.checks;
   checks.forEach((check, index) => {
     const row = liveRefs.checkRows[index];
-    const status = warmup ? (pill.id === "locked" || demo ? "pass" : "pending") : ((session.checks && session.checks[check.id]) || "pending");
+    const status = (session.checks && session.checks[check.id]) || "pending";
     row.querySelector(".cam-check-label").textContent = checkLabel(check, status);
     row.className = `cam-check is-${status === "pass" ? "pass" : status === "fail" ? "fail" : "pending"}`;
     const dot = liveRefs.formDots.children[index];
@@ -2226,7 +2154,7 @@ function paint(poseFrame) {
     }
   });
   const upcoming = upNext();
-  liveRefs.upLine.textContent = `Next: ${upcoming.title} · ${upcoming.meta}`;
+  liveRefs.upLine.textContent = upcoming.line || `Next: ${upcoming.title} · ${upcoming.meta}`;
 }
 
 function inFramePreview(poseFrame) {
@@ -2322,27 +2250,30 @@ function paintCalibHud(poseFrame, visible) {
 
 function sideLabel(exercise) {
   if (!exercise.perSide) return "";
-  const side = session.block % 2 === 0 ? "Left" : "Right";
   const n = Math.floor(session.block / 2) + 1;
-  return `${side} side · ${String(n).padStart(2, "0")} / ${String(exercise.sets).padStart(2, "0")}`;
+  return `${sideHudLabel(exercise, session.block)} · ${String(n).padStart(2, "0")} / ${String(exercise.sets).padStart(2, "0")}`;
+}
+
+function activeSideVisible() {
+  if (!session) return false;
+  return session.phase === "ready" || session.phase === "work" || session.phase === "celebrate" || session.phase === "rest";
 }
 
 function paintProgressHud(exercise, snap, working, shown, target) {
   if (!liveRefs.repDock || !liveRefs.big) return;
-  const warmup = session.phase === "warmup";
-  const timed = warmup || !!(exercise && exercise.timed && working);
-  const secondsTotal = warmup ? WARMUP[session.warmupIndex].seconds : ((exercise && exercise.seconds) || 0);
-  const secondsLeft = warmup ? session.warmupLeft / 1000 : (session.workLeft || 0) / 1000;
+  const timed = !!(exercise && exercise.timed && working);
+  const secondsTotal = (exercise && exercise.seconds) || 0;
+  const secondsLeft = (session.workLeft || 0) / 1000;
   const reps = repHudModel({
-    shown: warmup ? 0 : shown,
-    target: warmup ? 1 : target,
+    shown,
+    target,
     timed,
     secondsLeft,
     secondsTotal,
   });
   const sets = setHudModel({
-    set: warmup ? session.warmupIndex + 1 : liveSetIndex(exercise, session.block),
-    sets: warmup ? WARMUP.length : ((exercise && exercise.sets) || 1),
+    set: liveSetIndex(exercise, session.block),
+    sets: (exercise && exercise.sets) || 1,
   });
   liveRefs.big.textContent = reps.label;
   if (liveRefs.of) liveRefs.of.textContent = timed ? "SEC" : "";
@@ -2353,20 +2284,19 @@ function paintProgressHud(exercise, snap, working, shown, target) {
     liveRefs.quality.classList.toggle("is-hidden", !working || timed);
   }
   if (liveRefs.sidePill) {
-    const label = !warmup && exercise && exercise.perSide ? sideHudLabel(exercise, session.block) : "";
+    const label = exercise && exercise.perSide ? sideHudLabel(exercise, session.block) : "";
     liveRefs.sidePill.textContent = label;
-    liveRefs.sidePill.classList.toggle("is-hidden", !label || !working);
-    liveRefs.sidePill.classList.toggle("is-right", label === "RIGHT");
+    liveRefs.sidePill.classList.toggle("is-hidden", !label || !activeSideVisible());
+    liveRefs.sidePill.classList.toggle("is-right", !!(label && /RIGHT/.test(label)));
     liveRefs.sidePill.classList.toggle("is-flip", !!(session.sideSwitchAt && performance.now() - session.sideSwitchAt < 900));
   }
   if (liveRefs.setLabel) {
-    liveRefs.setLabel.textContent = warmup
-      ? `${WARMUP[session.warmupIndex].name} · ${session.warmupIndex + 1}/${WARMUP.length}`
-      : session.amrap
-        ? `ROUND ${session.roundsCompleted + 1} · ${clock(session.amrapLeft)}`
-        : session.plan.circuit
-          ? `ROUND ${exercise.round || 1} OF ${session.plan.rounds || 3}`
-          : sets.label;
+    const side = exercise && exercise.perSide ? ` · ${sideHudLabel(exercise, session.block)}` : "";
+    liveRefs.setLabel.textContent = session.amrap
+      ? `ROUND ${session.roundsCompleted + 1} · ${clock(session.amrapLeft)}${side}`
+      : session.plan.circuit
+        ? `ROUND ${exercise.round || 1} OF ${session.plan.rounds || 3}${side}`
+        : `${sets.label}${side}`;
   }
   liveRefs.repDock.classList.toggle("is-timed", timed);
   if (liveRefs.holdRing) liveRefs.holdRing.style.setProperty("--p", String(Math.round((reps.ratio || 0) * 100)));
@@ -2390,50 +2320,36 @@ function liveDoNowCopy(exercise, snap) {
 
 function paintDoNow(exercise, snap, working) {
   if (!liveRefs.doNow) return;
-  if (session.phase === "warmup") {
-    const move = WARMUP[session.warmupIndex];
-    liveRefs.doNow.querySelector(".do-now-kicker").textContent = "DO NOW";
-    liveRefs.doNow.querySelector(".do-now-move").textContent = move.block || move.name;
-    liveRefs.doNow.querySelector(".do-now-copy").textContent = `${move.cue}  ·  ${clock(session.warmupLeft)}`;
-    liveRefs.doNow.querySelector(".do-now-side").textContent = "";
-    liveRefs.doNow.classList.add("is-warmup");
-    return;
-  }
   liveRefs.doNow.classList.remove("is-warmup");
   if (!working) return;
   liveRefs.doNow.querySelector(".do-now-kicker").textContent = "DO NOW";
   liveRefs.doNow.querySelector(".do-now-move").textContent = exercise.name;
   liveRefs.doNow.querySelector(".do-now-copy").textContent = liveDoNowCopy(exercise, snap);
-  const switching = exercise.perSide && session.block % 2 === 1 && snap.reps === 0 && snap.phase === "top";
-  liveRefs.doNow.querySelector(".do-now-side").textContent = switching ? "Switch hands → Right side" : sideLabel(exercise);
+  const timerStarted = !!(exercise.timed && session.workLeft < exercise.seconds * 1000);
+  const switching = exercise.perSide && session.block % 2 === 1 && !timerStarted && snap.reps === 0 && snap.phase === "top";
+  liveRefs.doNow.querySelector(".do-now-side").textContent = switching ? sideSwitchPrompt(exercise) : sideLabel(exercise);
 }
 
 function upNext() {
-  if (session.warmupOnly || session.phase === "warmup" || session.warmupGate) {
-    if (session.phase === "warmup") {
-      if (session.warmupIndex + 1 < WARMUP.length) {
-        const nextMove = warmupMoveAt(session.warmupIndex + 1);
-        return { title: nextMove.name, meta: `${nextMove.seconds}s` };
-      }
-      return session.warmupOnly
-        ? { title: "Summary", meta: "last move" }
-        : { title: current().name, meta: formatDose(current()).replace(" × ", "×") };
-    }
-    const move = warmupMoveAt(session.warmupIndex);
-    return { title: move.name, meta: `${move.seconds}s` };
-  }
-  if (session.phase === "gate" || session.phase === "warmup" || session.phase === "calibrate") {
+  if (session.phase === "gate" || session.phase === "calibrate") {
     const upcoming = current() || session.plan.exercises[0];
     return { title: upcoming.name, meta: formatDose(upcoming).replace(" × ", "×") };
   }
-  const next = session.plan.exercises[session.index + 1];
-  if (next) return { title: next.name, meta: formatDose(next).replace(" × ", "×") };
   const exercise = current();
+  if (exercise && exercise.perSide && session.block % 2 === 0 && (session.phase === "work" || session.phase === "celebrate" || session.phase === "ready")) {
+    return { line: sideUpNextCopy(exercise), title: exercise.name, meta: sideUpNextCopy(exercise) };
+  }
+  if (session.phase === "rest" && exercise && exercise.perSide && session.block % 2 === 0) {
+    return { line: `Next: Set ${liveSetIndex(exercise, session.block)} of ${exercise.sets} · LEFT hand`, title: exercise.name, meta: `Set ${liveSetIndex(exercise, session.block)} of ${exercise.sets} · LEFT hand` };
+  }
+  const next = session.plan.exercises[session.index + 1];
+  if (session.block + 1 >= blocksFor(exercise) && next) return { title: next.name, meta: formatDose(next).replace(" × ", "×") };
   if (session.block + 1 < blocksFor(exercise)) return { title: exercise.name, meta: "next set" };
   if (session.amrap && session.amrapLeft > 0) {
     const first = session.plan.exercises[0];
     return { title: first.name, meta: `Round ${session.roundsCompleted + 2}` };
   }
+  if (next) return { title: next.name, meta: formatDose(next).replace(" × ", "×") };
   return { title: "Summary", meta: "last set" };
 }
 
@@ -2445,37 +2361,39 @@ function clock(ms) {
 }
 
 function currentDemoId() {
-  if (!session || session.warmupOnly || session.phase === "warmup") return "warmup";
+  if (!session) return "deadlift";
   return demoIdForExercise(current());
 }
 
-function currentVideoDemoId(step = 0) {
+function currentVideoDemoId() {
   if (!session) return "";
-  const warmupish = session.warmupOnly || session.phase === "warmup" || session.warmupGate || currentDemoId() === "warmup";
-  if (warmupish) {
-    if (guideOpen) return warmupMoveAt(step || 0).id;
-    if (session.phase === "warmup" || session.warmupGate) return warmupMoveAt(session.warmupIndex).id;
-    return warmupMoveAt(step || 0).id;
-  }
   const exercise = current();
   return exercise && exercise.id ? exercise.id : "";
 }
 
+function currentVideoDemoSide() {
+  if (!session) return "";
+  const exercise = current();
+  if (!exercise || !exercise.perSide) return "";
+  return session.block % 2 === 0 ? "left" : "right";
+}
+
 function paintDemoViews(step, { animate = true, panelStep = panelAnimStep, play = null, guidePhase = 1 } = {}) {
   const exerciseId = currentDemoId();
-  const videoId = currentVideoDemoId(step);
+  const videoId = currentVideoDemoId();
+  const videoSide = currentVideoDemoSide();
   if (session && session.demoReadyFor !== exerciseId) {
     session.demoReadyFor = exerciseId;
     preloadExerciseFrames(exerciseId);
   }
   if (panelDemo) {
-    if (play) showLivePlayback(panelDemo, exerciseId, play, { animate, videoId });
-    else showLiveFrame(panelDemo, exerciseId, panelStep, { animate, videoId });
+    if (play) showLivePlayback(panelDemo, exerciseId, play, { animate, videoId, videoSide });
+    else showLiveFrame(panelDemo, exerciseId, panelStep, { animate, videoId, videoSide });
   }
-  if (guideDemo && guideOpen) showDemoStep(guideDemo, exerciseId, step, { animate, phase: guidePhase, videoId });
+  if (guideDemo && guideOpen) showDemoStep(guideDemo, exerciseId, step, { animate, phase: guidePhase, videoId, videoSide });
   if (liveDemo && session && session.input === "demo") {
-    if (play) showLivePlayback(liveDemo, exerciseId, play, { animate, videoId });
-    else showLiveFrame(liveDemo, exerciseId, panelStep, { animate, videoId });
+    if (play) showLivePlayback(liveDemo, exerciseId, play, { animate, videoId, videoSide });
+    else showLiveFrame(liveDemo, exerciseId, panelStep, { animate, videoId, videoSide });
   }
 }
 
@@ -2502,7 +2420,7 @@ function overlayTone(poseFrame) {
   if (!session) return "idle";
   if (session.previewTone) return session.previewTone;
   if (session.pausedManual || (session.frame && session.frame.paused) || guideOpen) return "idle";
-  if (session.phase !== "work" && session.phase !== "warmup" && session.phase !== "celebrate") return "idle";
+  if (session.phase !== "work" && session.phase !== "celebrate") return "idle";
   const fault = (session.previewFault) || (session.tone === "bad" ? session.primary : null);
   if (fault) return "bad";
   if (session.phase === "work" || session.phase === "celebrate") {
@@ -2511,7 +2429,6 @@ function overlayTone(poseFrame) {
     if ((inRep || poseIsMoving(poseFrame)) && session.tone !== "bad") return "good";
     return "idle";
   }
-  if (session.phase === "warmup" && poseFrame && poseFrame.inFrame !== false && poseIsMoving(poseFrame)) return "good";
   return "idle";
 }
 
@@ -2550,7 +2467,7 @@ function drawDemoSkeleton() {
   if (liveDemo && liveDemo.root) {
     liveDemo.root.classList.remove("is-hidden");
     const play = livePlayback(performance.now(), currentDemoId());
-    showLivePlayback(liveDemo, currentDemoId(), play, { animate: true, videoId: currentVideoDemoId(guideOpen ? guideAnimStep : panelAnimStep) });
+    showLivePlayback(liveDemo, currentDemoId(), play, { animate: true, videoId: currentVideoDemoId(), videoSide: currentVideoDemoSide() });
   }
 }
 
@@ -2701,25 +2618,8 @@ function paintFraming(poseFrame) {
   frameRefs.status.textContent = poseFrame && poseFrame.inFrame ? "Head to knees locked" : "Stand 4–6 ft away so head to knees fit";
 }
 
-function currentWarmupMove(step = guideAnimStep) {
-  if (session && (session.phase === "warmup" || session.warmupGate)) return warmupMoveAt(session.warmupIndex);
-  const move = WARMUP_TUTORIAL.moves[step] || WARMUP_TUTORIAL.moves[0];
-  const found = WARMUP.findIndex((item) => item.id === (move && move.warmupMove));
-  if (found >= 0) return warmupMoveAt(found);
-  return {
-    id: (move && move.warmupMove) || "hinges",
-    pattern: (move && move.pattern) || "hinge",
-    exerciseId: (move && move.exerciseId) || "deadlift",
-    cameraAngle: (move && move.cameraAngle) || "side",
-  };
-}
-
 function coachingCameraAngle() {
   if (!session) return "side";
-  if (session.warmupOnly || session.phase === "warmup" || session.warmupGate) {
-    const move = warmupMoveAt(session.warmupIndex);
-    return move.cameraAngle === "front" ? "front" : "side";
-  }
   return cameraAngleForExercise(current());
 }
 
@@ -2728,7 +2628,7 @@ function currentStanceCopy() {
 }
 
 function framingHint(spec) {
-  if (spec && spec.exerciseId === "plank" && !(session && (session.warmupOnly || session.phase === "warmup"))) {
+  if (spec && spec.exerciseId === "plank") {
     return "whole plank in frame";
   }
   return "4–6 ft · head to knees";
@@ -2744,16 +2644,6 @@ function stancePill() {
 }
 
 function currentTutorial() {
-  if (!session || session.warmupOnly || session.phase === "warmup") {
-    const move = currentWarmupMove();
-    return {
-      ...WARMUP_TUTORIAL,
-      cameraAngle: coachingCameraAngle(),
-      camera: `${currentStanceCopy()}. 4–6 ft away, head to knees in frame.`,
-      exerciseId: move.exerciseId || WARMUP_TUTORIAL.exerciseId,
-      pattern: move.pattern || WARMUP_TUTORIAL.pattern,
-    };
-  }
   const exercise = current();
   const tutorial = exercise.tutorial || {};
   const angle = cameraAngleForExercise(exercise);
@@ -2769,21 +2659,12 @@ function currentTutorial() {
   };
 }
 
-function warmupVideoFailed(moveId) {
-  return [guideDemo, panelDemo, liveDemo].some((view) => view && view.videoFailed && view.videoFailed.has(moveId));
-}
-
-function warmupVideosActive() {
-  if (!session || currentDemoId() !== "warmup") return false;
-  return WARMUP_VIDEO_MOVE_IDS.every((id) => usesVideoDemo(id) && !warmupVideoFailed(id));
-}
-
 function currentGuideHolds() {
-  return warmupVideosActive() ? warmupVideoHolds() : GUIDE_HOLD_MS;
+  return GUIDE_HOLD_MS;
 }
 
 function currentSideGuideHolds() {
-  return warmupVideosActive() ? warmupVideoHolds() : SIDE_GUIDE_HOLD_MS;
+  return SIDE_GUIDE_HOLD_MS;
 }
 
 function currentGuideHoldMs(step = guideAnimStep) {
@@ -2828,7 +2709,7 @@ function syncGuideChrome(step) {
 
 function paintGuideFigure() {
   if (!guideDemo) return;
-  showDemoStep(guideDemo, currentDemoId(), guideAnimStep, { animate: true, phase: 1, videoId: currentVideoDemoId(guideAnimStep) });
+  showDemoStep(guideDemo, currentDemoId(), guideAnimStep, { animate: true, phase: 1, videoId: currentVideoDemoId(), videoSide: currentVideoDemoSide() });
 }
 
 function stopGuideAnim() {
@@ -2844,7 +2725,7 @@ function stopPanelAnim() {
 function paintPanelFigure() {
   if (!panelDemo) return;
   const play = livePlayback(performance.now(), currentDemoId());
-  showLivePlayback(panelDemo, currentDemoId(), play, { animate: true, videoId: currentVideoDemoId(guideOpen ? guideAnimStep : panelAnimStep) });
+  showLivePlayback(panelDemo, currentDemoId(), play, { animate: true, videoId: currentVideoDemoId(), videoSide: currentVideoDemoSide() });
 }
 
 function startPanelAnim() {
@@ -2854,20 +2735,9 @@ function startPanelAnim() {
       panelRaf = 0;
       return;
     }
-    const warmupPinned = !guideOpen && (session.warmupOnly || session.phase === "warmup" || session.warmupGate);
-    const warmupVideoCycle = !warmupPinned && currentDemoId() === "warmup" && warmupVideosActive();
-    let play = null;
-    if (warmupPinned) {
-      panelAnimStep = session.warmupIndex;
-    } else if (warmupVideoCycle) {
-      const cycle = guidePlayback(now, currentSideGuideHolds());
-      panelAnimStep = cycle.step;
-    } else {
-      play = livePlayback(now, currentDemoId());
-      panelAnimStep = play.index;
-    }
-    if (!guideOpen && currentDemoId() === "warmup") guideAnimStep = warmupPinned ? session.warmupIndex : panelAnimStep;
-    paintDemoViews(guideOpen ? guideAnimStep : panelAnimStep, { animate: true, panelStep: panelAnimStep, play: warmupPinned || warmupVideoCycle ? null : play });
+    const play = livePlayback(now, currentDemoId());
+    panelAnimStep = play.index;
+    paintDemoViews(guideOpen ? guideAnimStep : panelAnimStep, { animate: true, panelStep: panelAnimStep, play });
     if (liveRefs.stance) {
       const stanceAngle = coachingCameraAngle();
       liveRefs.stance.textContent = currentStanceCopy();
@@ -3624,17 +3494,6 @@ window.__kb = {
   async startExpress() {
     await start("express", true);
   },
-  async startWarmup(demo = true) {
-    await start("warmup", demo);
-  },
-  skipWarmup() {
-    if (!session) return;
-    if (guideOpen) {
-      session.guideContinue = false;
-      closeGuide();
-    }
-    beginReady();
-  },
   setRestLeft(ms) {
     if (!session) return;
     if (guideOpen) {
@@ -3800,7 +3659,11 @@ window.__kb = {
       guideOpen: !!guideOpen,
       guideHoldMs: currentGuideHoldMs(),
       sideGuideHoldMs: currentSideGuideHoldMs(),
-      warmupVideoHolds: warmupVideosActive() ? warmupVideoHolds() : null,
+      demoVideoSrc: panelDemo && panelDemo.video ? (panelDemo.video.getAttribute("src") || "") : "",
+      liveDemoVideoSrc: liveDemo && liveDemo.video ? (liveDemo.video.getAttribute("src") || "") : "",
+      guideVideoSrc: guideDemo && guideDemo.video ? (guideDemo.video.getAttribute("src") || "") : "",
+      upLine: (document.querySelector(".up-line") || {}).textContent || "",
+      veilTitle: (document.querySelector(".veil-title") || {}).textContent || "",
       guideStep: (document.querySelector(".guide-step") || {}).textContent || "",
       guideSeenFor: session && session.guideSeenFor,
       panelStep: panelAnimStep,

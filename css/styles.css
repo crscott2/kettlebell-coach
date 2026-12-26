@@ -1906,8 +1906,9 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
 .set-label {
   font-size: 12px;
   font-weight: 760;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   color: #f3f6f8;
+  white-space: nowrap;
 }
 .set-pills {
   display: flex;
@@ -2006,8 +2007,9 @@ body[data-layout="phone"] .start-btn { position: sticky; bottom: 8px; z-index: 2
   color: #1A1C1E;
   font-size: 12px;
   font-weight: 780;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   line-height: 1.2;
+  white-space: nowrap;
 }
 .side-pill.is-hidden { display: none; }
 .side-pill.is-right { background: #10b981; color: #062016; }

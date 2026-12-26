@@ -37,11 +37,26 @@ export const VIDEO_DEMO_IDS = new Set([
   "curlPullover",
 ]);
 
+export const SIDE_VIDEO_IDS = new Set([
+  "row",
+  "march",
+  "kickback",
+  "woodchop",
+  "halo",
+]);
+
 export function usesVideoDemo(exerciseId) {
   return VIDEO_DEMO_IDS.has(exerciseId);
 }
 
-export function videoDemoSrc(exerciseId) {
+export function usesSideVideoDemo(exerciseId) {
+  return SIDE_VIDEO_IDS.has(exerciseId);
+}
+
+export function videoDemoSrc(exerciseId, side) {
+  if ((side === "left" || side === "right") && usesSideVideoDemo(exerciseId)) {
+    return `assets/videos/${exerciseId}-${side}.mp4`;
+  }
   return `assets/videos/${exerciseId}.mp4`;
 }
 
@@ -948,14 +963,21 @@ function bindDemoVideoErrors(view) {
   view.video.dataset.bound = "1";
   view.video.addEventListener("error", () => {
     const failedId = view.videoId;
+    const failedSide = view.videoSide;
     if (!view.videoFailed) view.videoFailed = new Set();
+    if (!view.videoSideFailed) view.videoSideFailed = new Set();
+    if ((failedSide === "left" || failedSide === "right") && failedId) {
+      view.videoSideFailed.add(`${failedId}:${failedSide}`);
+      showVideoDemo(view, failedId, "", view.videoFallback);
+      return;
+    }
     if (failedId) view.videoFailed.add(failedId);
     hideDemoVideo(view);
     if (typeof view.videoFallback === "function") view.videoFallback();
   });
 }
 
-function showVideoDemo(view, videoId, fallback) {
+function showVideoDemo(view, videoId, side, fallback) {
   if (!view.video) {
     view.video = createDemoVideo();
     const stack = view.root.querySelector(".demo-frame-stack");
@@ -964,8 +986,12 @@ function showVideoDemo(view, videoId, fallback) {
   }
   bindDemoVideoErrors(view);
   const video = view.video;
-  const src = videoDemoSrc(videoId);
+  const useSide = (side === "left" || side === "right")
+    && usesSideVideoDemo(videoId)
+    && !(view.videoSideFailed && view.videoSideFailed.has(`${videoId}:${side}`));
+  const src = videoDemoSrc(videoId, useSide ? side : "");
   view.videoId = videoId;
+  view.videoSide = useSide ? side : "";
   view.videoFallback = fallback;
   view.root.classList.add("is-video");
   view.root.classList.remove("is-anatomy");
@@ -982,11 +1008,13 @@ function showVideoDemo(view, videoId, fallback) {
   }
   playDemoVideo(video);
   view.exerciseId = videoId;
-  view.file = `video:${videoId}`;
+  view.file = useSide ? `video:${videoId}:${side}` : `video:${videoId}`;
   view.nextFile = "";
   view.root.dataset.exercise = videoId;
   view.root.dataset.frame = view.file;
   view.root.dataset.video = "1";
+  if (useSide) view.root.dataset.side = side;
+  else delete view.root.dataset.side;
   delete view.root.dataset.anatomy;
   return view;
 }
@@ -1032,7 +1060,9 @@ export function createDemoStage(options = {}) {
     anatomy,
     video,
     videoFailed: new Set(),
+    videoSideFailed: new Set(),
     videoId: "",
+    videoSide: "",
     videoFallback: null,
     front: "a",
     exerciseId: "",
@@ -1065,13 +1095,13 @@ function applyBlend(view, currentFile, nextFile, blend) {
   view.blend = amount;
 }
 
-export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = true, fadeMs, phase = 1, nextFile = "", blend = 0, u = null, videoId = "" } = {}) {
+export function showDemoFrame(view, exerciseId, file, overlayStep, { animate = true, fadeMs, phase = 1, nextFile = "", blend = 0, u = null, videoId = "", videoSide = "" } = {}) {
   if (!view || !view.root) return view;
   if (fadeMs != null) view.root.style.setProperty("--demo-fade", `${fadeMs}ms`);
   const clipId = videoId || "";
   if (clipId && usesVideoDemo(clipId) && !(view.videoFailed && view.videoFailed.has(clipId))) {
-    return showVideoDemo(view, clipId, () => {
-      showDemoFrame(view, exerciseId, file, overlayStep, { animate, fadeMs, phase, nextFile, blend, u, videoId: "" });
+    return showVideoDemo(view, clipId, videoSide, () => {
+      showDemoFrame(view, exerciseId, file, overlayStep, { animate, fadeMs, phase, nextFile, blend, u, videoId: "", videoSide: "" });
     });
   }
   hideDemoVideo(view);
