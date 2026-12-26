@@ -67,6 +67,16 @@ const TEMPO_FALLBACK = {
   },
 };
 
+const HINGE_CLIP = /hinge-|lock-01|brace-01/;
+const NON_HINGE_MOVES = new Set([
+  "overheadPress", "squat", "hornCurl", "handToHandCurl", "plank", "pushup",
+  "halo", "russianTwist", "trident", "woodchop", "thruster", "curlPullover", "march",
+]);
+const SIDE_PROMPT_IDS = new Set([
+  "prompt-04", "prompt-11", "start-left-hand", "switch-right-hand",
+  "switch-left-hand", "switch-halo-right", "switch-woodchop-right",
+]);
+
 export function clipFitsExercise(item, exerciseId) {
   if (!item) return false;
   const id = String(item.id || "");
@@ -75,39 +85,51 @@ export function clipFitsExercise(item, exerciseId) {
   if (id.includes("carry") && exerciseId !== "march") return false;
   if (id.includes("knee-03") && exerciseId !== "swing") return false;
   if (id.includes("lock-03") && exerciseId !== "swing") return false;
+  if (NON_HINGE_MOVES.has(exerciseId) && HINGE_CLIP.test(id)) return false;
+  if ((exerciseId === "squat" || exerciseId === "overheadPress" || exerciseId === "thruster") && id.includes("spine-02")) return false;
+  if (id.includes("spine-02") && exerciseId !== "row" && exerciseId !== "twoHandRow" && exerciseId !== "deadlift" && exerciseId !== "kickback") return false;
   return true;
 }
 
 function faultNeedles(fault, exerciseId) {
   if (fault === "spine") {
-    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank", "spine", "brace", "reset"];
-    if (exerciseId === "row" || exerciseId === "twoHandRow" || exerciseId === "kickback") return ["spine-02", "spine-05", "spine", "brace", "reset"];
-    if (exerciseId === "overheadPress" || exerciseId === "thruster") return ["spine-04", "spine-05", "lock-01", "brace"];
-    return ["spine-05", "spine-01", "spine", "brace", "reset"];
+    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank-01", "plank-02", "reset-01"];
+    if (exerciseId === "row" || exerciseId === "twoHandRow" || exerciseId === "kickback" || exerciseId === "deadlift") return ["spine-02", "spine-05", "spine-06", "reset-01"];
+    if (exerciseId === "overheadPress" || exerciseId === "thruster") return ["brace-02", "spine-06", "reset-01"];
+    if (exerciseId === "march") return ["carry-01", "brace-02"];
+    if (exerciseId === "halo" || exerciseId === "hornCurl" || exerciseId === "handToHandCurl" || exerciseId === "curlPullover") return ["brace-02", "reset-01", "spine-06"];
+    return ["spine-05", "spine-06", "reset-01"];
   }
   if (fault === "depth") {
-    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank", "reset-01"];
-    if (exerciseId === "squat" || exerciseId === "thruster") return ["hinge-02", "hinge-03", "knee-01", "knee-02", "brace-01"];
-    if (exerciseId === "row" || exerciseId === "twoHandRow") return ["spine-02", "hinge", "brace-01"];
-    if (exerciseId === "halo") return ["brace", "spine-04", "reset-01"];
-    if (exerciseId === "march") return ["carry", "spine-04", "brace-02"];
-    return ["hinge", "brace-01"];
+    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank-02", "reset-01"];
+    if (exerciseId === "squat" || exerciseId === "thruster") return ["knee-01", "knee-02", "reset-01"];
+    if (exerciseId === "row" || exerciseId === "twoHandRow") return ["spine-02", "hinge-01", "hinge-04"];
+    if (exerciseId === "deadlift") return ["hinge-01", "hinge-02", "hinge-03", "hinge-04"];
+    if (exerciseId === "halo") return ["brace-02", "reset-01"];
+    if (exerciseId === "march") return ["carry-01", "carry-02"];
+    if (exerciseId === "kickback") return ["spine-02", "reset-01"];
+    return ["reset-01", "brace-02"];
   }
   if (fault === "knees") {
     if (exerciseId === "march") return [];
     if (exerciseId === "swing") return ["knee-03", "knee-01", "hinge-01"];
-    if (exerciseId === "squat") return ["knee-02", "knee-01"];
-    return ["knee-01", "knee-02", "hinge-01"];
+    if (exerciseId === "squat" || exerciseId === "thruster") return ["knee-02", "knee-01"];
+    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank-01", "reset-01"];
+    if (NON_HINGE_MOVES.has(exerciseId)) return ["reset-01", "brace-02"];
+    return ["knee-01", "hinge-01"];
   }
   if (fault === "lockout") {
     if (exerciseId === "swing") return ["lock-03", "lock-01", "lock-02", "reset-02"];
-    return ["lock-01", "lock-02", "reset-02"];
+    if (exerciseId === "deadlift") return ["lock-01", "reset-02"];
+    if (exerciseId === "overheadPress" || exerciseId === "thruster") return ["brace-02", "reset-02"];
+    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank-01", "reset-01"];
+    return ["reset-02", "brace-02"];
   }
   if (fault === "level") {
-    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank", "reset-01"];
-    if (exerciseId === "march") return ["carry", "brace-02", "spine-04"];
-    if (exerciseId === "halo") return ["brace-02", "spine-04", "carry"];
-    return ["brace-02", "spine-04", "lock-02"];
+    if (exerciseId === "plank" || exerciseId === "pushup") return ["plank-02", "reset-01"];
+    if (exerciseId === "march") return ["carry-01", "brace-02"];
+    if (exerciseId === "halo") return ["brace-02", "reset-01"];
+    return ["brace-02", "reset-01"];
   }
   return [];
 }
@@ -466,7 +488,7 @@ export class AudioEngine {
 
   poolItems(category, filter) {
     let items = (this.manifest && this.manifest.categories && this.manifest.categories[category]) || [];
-    if (category === "prompts") items = items.filter((item) => item && item.id !== "prompt-11");
+    if (category === "prompts") items = items.filter((item) => item && !SIDE_PROMPT_IDS.has(item.id));
     if (!filter) return items;
     const filtered = items.filter(filter);
     return filtered.length ? filtered : [];
@@ -623,7 +645,10 @@ export class AudioEngine {
       const exerciseId = detail.exerciseId;
       if (fault === "knees" && exerciseId === "march") return;
       const filter = faultClipFilter(fault, exerciseId);
-      const clip = this.nextClip("form_corrections", filter, `form_corrections:${fault || "any"}:${exerciseId || "any"}`);
+      let clip = this.nextClip("form_corrections", filter, `form_corrections:${fault || "any"}:${exerciseId || "any"}`);
+      if (!clip && (exerciseId === "deadlift" || exerciseId === "row" || exerciseId === "twoHandRow") && (fault === "depth" || fault === "spine")) {
+        clip = this.clipById("warm-02");
+      }
       if (clip) this.playClip(clip, { preempt: true });
       return;
     }
@@ -682,8 +707,17 @@ export class AudioEngine {
     if (event === "side-switch") {
       this.chime("prompt");
       if (!this.allowed("prompts")) return;
-      const clip = this.clipById("prompt-11") || { id: "prompt-11", file: "prompts/prompt-11.mp3", text: "Switch sides, then a hand to start." };
+      const clipId = detail.clipId || "switch-right-hand";
+      const clip = this.clipById(clipId) || this.clipById("prompt-11") || { id: "prompt-11", file: "prompts/prompt-11.mp3", text: "Switch sides, then a hand to start." };
       this.playClip(clip, { preempt: true });
+      return;
+    }
+    if (event === "ready-hand") {
+      this.chime("prompt");
+      if (!this.allowed("prompts")) return;
+      const clip = detail.clipId ? this.clipById(detail.clipId) : null;
+      if (clip) this.playClip(clip, { preempt: true });
+      else this.playClip(this.nextClip("prompts"));
       return;
     }
     if (event === "calibrate") {
