@@ -66,7 +66,7 @@ import {
   checkLabel,
   POSE_EDGES,
 } from "./engine.js";
-import { DAYS, PROGRAMS, TUTORIAL_CLIPS, dayPlan, expressPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, DEFAULT_PROGRAM_ID } from "./program.js";
+import { DAYS, PROGRAMS, dayPlan, expressPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, DEFAULT_PROGRAM_ID, howtoClipId, sideSwitchClipId, leftHandReadyClipId } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
 import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, holdPlayback, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
@@ -536,7 +536,7 @@ function renderHome() {
         el("h1", { class: "title", text: foundation ? `Day ${plan.id}: ${plan.name}` : plan.name }),
         el("p", { class: "program-badge", text: plan.badge || "" }),
         plan.note ? el("p", { class: "program-note", text: plan.note }) : null,
-        el("p", { class: "sub", text: plan.amrap ? "20 min · AMRAP density" : `~${minutes} min · Full session` }),
+        el("p", { class: "sub", text: plan.amrap ? "20 min · As many clean rounds as you can" : `~${minutes} min · Full session` }),
         el("div", { class: "rhythm" }, [
           el("div", { class: "pips" }, Array.from({ length: goal }, (_, index) => el("span", { class: `pip${index < done ? " is-filled" : ""}` }))),
           el("span", {}, [
@@ -944,6 +944,7 @@ async function start(kind, forceDemo, exerciseId) {
     guideContinue: false,
     guideAutoOpened: false,
     guideSeenFor: "",
+    afterGuide: false,
     index: 0,
     block: 0,
     phase: forceDemo ? "gate" : "calibrate",
@@ -1039,9 +1040,19 @@ function beginReady() {
   }
   session.phase = "ready";
   session.promptedFor = "";
-  audio.cue("prompt");
+  playReadyPrompt();
   session.promptedFor = `ready-${session.index}-${session.block}`;
   maybeAutoOpenGuide();
+}
+
+function playReadyPrompt() {
+  const exercise = current();
+  const key = currentGuideKey();
+  const guideComing = !!(key && session.guideSeenFor !== key);
+  const clipId = guideComing ? "" : leftHandReadyClipId(exercise && exercise.id, session.block, { afterGuide: !!session.afterGuide });
+  session.afterGuide = false;
+  if (clipId) audio.cue("ready-hand", { clipId });
+  else if (!guideComing) audio.cue("prompt");
 }
 
 function beginSet() {
@@ -1110,7 +1121,7 @@ function advanceAfterSet() {
       session.phase = "ready";
       session.promptedFor = "";
       session.sideSwitchAt = performance.now();
-      audio.cue("side-switch");
+      audio.cue("side-switch", { clipId: sideSwitchClipId(exercise.id), exerciseId: exercise.id });
       session.promptedFor = `side-${session.index}-${session.block}`;
       return;
     }
@@ -1394,22 +1405,25 @@ function finishCalibrationReady() {
 function tutorialClipPlan() {
   const spec = currentTutorial();
   const key = spec.exerciseId || (current() && current().id) || "deadlift";
-  return TUTORIAL_CLIPS[key] || TUTORIAL_CLIPS.deadlift;
+  const clipId = howtoClipId(key);
+  const clip = audio.clipById(clipId);
+  return {
+    id: clipId,
+    text: (clip && clip.text) || (spec.steps && spec.steps.join(" ")) || spec.watch,
+  };
 }
 
 function tutorialSequence() {
   const plan = tutorialClipPlan();
-  const spec = currentTutorial();
-  return [
-    { id: plan.setup, text: plan.setupText || (spec.steps && spec.steps[0]) },
-    { id: plan.move, text: plan.moveText || (spec.steps && spec.steps[1]) },
-    { id: plan.watch, text: plan.watchText || spec.watch },
-  ];
+  return [{ id: plan.id, text: plan.text }];
 }
 
 function speakTutorial() {
   if (state.settings.audioMode === "chimes") return;
-  audio.playSequence(tutorialSequence());
+  const plan = tutorialClipPlan();
+  const clip = audio.clipById(plan.id);
+  if (clip) audio.playClip(clip, { preempt: true });
+  else audio.speakText(plan.text, { preempt: true });
 }
 
 function speakHelp() {
@@ -1418,10 +1432,7 @@ function speakHelp() {
     audio.chime("prompt");
     return;
   }
-  const plan = tutorialClipPlan();
-  const clip = audio.clipById(plan.help);
-  if (clip) audio.playClip(clip, { preempt: true });
-  else audio.speakText(plan.helpText || current().doNow || current().cues.good, { preempt: true });
+  speakTutorial();
 }
 
 function currentGuideKey() {
@@ -1459,6 +1470,7 @@ function presentHowTo() {
 
 function continueAfterGuide() {
   if (!session) return;
+  session.afterGuide = true;
   beginSet();
 }
 
@@ -2011,7 +2023,7 @@ function paint(poseFrame) {
   paintDoNow(exercise, snap, working);
   if (liveRefs.stance) {
     const angle = coachingCameraAngle();
-    liveRefs.stance.textContent = cameraStanceCopy(angle);
+    liveRefs.stance.textContent = liveCameraCopy(exercise, angle);
     liveRefs.stance.dataset.angle = angle;
     liveRefs.stance.className = `stance-pill is-${angle}`;
   }
@@ -2087,20 +2099,20 @@ function paint(poseFrame) {
   } else if (session.phase === "ready") {
     if (exercise.perSide && session.block % 2 === 1) {
       liveRefs.veilTitle.textContent = sideSwitchPrompt(exercise);
-      liveRefs.veilCopy.textContent = `${sideCueCopy(exercise, session.block)} · ${cameraStanceCopy(cameraAngleForExercise(exercise))}`;
+      liveRefs.veilCopy.textContent = `${sideCueCopy(exercise, session.block)} · ${liveCameraCopy(exercise)}`;
     } else if (exercise.perSide) {
       liveRefs.veilTitle.textContent = `${sideHudLabel(exercise, session.block)} — raise a hand to continue`;
-      liveRefs.veilCopy.textContent = `${sideCueCopy(exercise, session.block)} · ${cameraStanceCopy(cameraAngleForExercise(exercise))}`;
+      liveRefs.veilCopy.textContent = `${sideCueCopy(exercise, session.block)} · ${liveCameraCopy(exercise)}`;
     } else {
       liveRefs.veilTitle.textContent = "Raise a hand to continue";
-      liveRefs.veilCopy.textContent = `${exercise.name} · ${cameraStanceCopy(cameraAngleForExercise(exercise))}`;
+      liveRefs.veilCopy.textContent = `${exercise.name} · ${liveCameraCopy(exercise)}`;
     }
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "rest") {
     liveRefs.veilTitle.textContent = "Rest";
     if (liveRefs.restClock) liveRefs.restClock.textContent = clock(session.restLeft);
     liveRefs.veilCopy.textContent = exercise.perSide && session.block % 2 === 0
-      ? `Next: Set ${liveSetIndex(exercise, session.block)} of ${exercise.sets} · LEFT hand`
+      ? restNextCopy(exercise)
       : "Raise hand to continue";
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "finish") {
@@ -2138,7 +2150,7 @@ function paint(poseFrame) {
     liveRefs.repDock.classList.toggle("is-hidden", sideHud ? false : (overlay || !working));
   }
   liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay || !liveRefs.pill.classList.contains("is-flash"));
-  if (liveRefs.doNow) liveRefs.doNow.classList.toggle("is-hidden", true);
+  if (liveRefs.doNow) liveRefs.doNow.classList.toggle("is-hidden", !working);
   paintVoiceHint();
   startPanelAnim();
   syncVoiceListen();
@@ -2146,7 +2158,7 @@ function paint(poseFrame) {
   checks.forEach((check, index) => {
     const row = liveRefs.checkRows[index];
     const status = (session.checks && session.checks[check.id]) || "pending";
-    row.querySelector(".cam-check-label").textContent = checkLabel(check, status);
+    row.querySelector(".cam-check-label").textContent = checkLabel(check, status, exercise.id);
     row.className = `cam-check is-${status === "pass" ? "pass" : status === "fail" ? "fail" : "pending"}`;
     const dot = liveRefs.formDots.children[index];
     if (dot) {
@@ -2340,7 +2352,8 @@ function upNext() {
     return { line: sideUpNextCopy(exercise), title: exercise.name, meta: sideUpNextCopy(exercise) };
   }
   if (session.phase === "rest" && exercise && exercise.perSide && session.block % 2 === 0) {
-    return { line: `Next: Set ${liveSetIndex(exercise, session.block)} of ${exercise.sets} · LEFT hand`, title: exercise.name, meta: `Set ${liveSetIndex(exercise, session.block)} of ${exercise.sets} · LEFT hand` };
+    const nextCopy = restNextCopy(exercise);
+    return { line: nextCopy, title: exercise.name, meta: nextCopy.replace(/^Next: /, "") };
   }
   const next = session.plan.exercises[session.index + 1];
   if (session.block + 1 >= blocksFor(exercise) && next) return { title: next.name, meta: formatDose(next).replace(" × ", "×") };
@@ -2624,12 +2637,18 @@ function coachingCameraAngle() {
 }
 
 function currentStanceCopy() {
-  return cameraStanceCopy(coachingCameraAngle());
+  return liveCameraCopy(current(), coachingCameraAngle());
 }
 
 function framingHint(spec) {
-  if (spec && spec.exerciseId === "plank") {
-    return "whole plank in frame";
+  if (spec && (spec.exerciseId === "plank" || spec.exerciseId === "pushup")) {
+    return "whole body in view";
+  }
+  if (spec && (spec.exerciseId === "trident" || spec.exerciseId === "russianTwist")) {
+    return "seated, whole body in view";
+  }
+  if (spec && spec.exerciseId === "woodchop") {
+    return "kneeling, whole body in view";
   }
   return "4–6 ft · head to knees";
 }
@@ -2639,8 +2658,21 @@ function stancePill() {
   return el("p", {
     class: `stance-pill is-${angle}`,
     "data-angle": angle,
-    text: cameraStanceCopy(angle),
+    text: liveCameraCopy(current(), angle),
   });
+}
+
+function liveCameraCopy(exercise, angle = cameraAngleForExercise(exercise)) {
+  if (exercise && exercise.tutorial && exercise.tutorial.camera) {
+    return String(exercise.tutorial.camera).split(".")[0];
+  }
+  return cameraStanceCopy(angle);
+}
+
+function restNextCopy(exercise) {
+  const set = liveSetIndex(exercise, session.block);
+  const side = sideHudLabel(exercise, 0);
+  return `Next: Set ${set} of ${exercise.sets} · ${side}`;
 }
 
 function currentTutorial() {
@@ -2700,7 +2732,7 @@ function syncGuideChrome(step) {
   if (guideRefs.step) guideRefs.step.textContent = guideStepLabel(spec, step);
   if (guideRefs.steps) guideRefs.steps.forEach((item, index) => item.classList.toggle("is-on", index === step));
   if (guideRefs.stance) {
-    guideRefs.stance.textContent = cameraStanceCopy(stanceAngle);
+    guideRefs.stance.textContent = liveCameraCopy(current(), stanceAngle);
     guideRefs.stance.dataset.angle = stanceAngle;
     guideRefs.stance.className = `stance-pill is-${stanceAngle}`;
   }

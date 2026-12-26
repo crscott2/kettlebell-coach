@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.13.0";
-export const CACHE_NAME = "kb-coach-v35";
+export const VERSION = "1.14.0";
+export const CACHE_NAME = "kb-coach-v36";
 export const TEMPO_CUE_TTL_MS = 3500;
 
 const PATTERN_EXERCISE = {
@@ -362,11 +362,42 @@ export function classifyTempo(repMs, exerciseId) {
 }
 
 export function faultFlashCopy(fault, tempo, exerciseId) {
-  if (fault === "spine") return "Flatten back";
-  if (fault === "depth") return "Hips back";
-  if (fault === "knees") return "Knees out";
-  if (fault === "level") return "Stay level";
-  if (fault === "lockout") return "Stand tall";
+  const id = exerciseId || "";
+  if (fault === "spine") {
+    if (id === "plank" || id === "pushup") return "Keep hips steady";
+    if (id === "overheadPress" || id === "thruster") return "Press straight up";
+    if (id === "hornCurl" || id === "handToHandCurl") return "Keep elbows tucked";
+    if (id === "squat") return "Keep chest up";
+    if (id === "halo" || id === "march" || id === "woodchop" || id === "curlPullover") return "Stay tall";
+    if (id === "trident" || id === "russianTwist") return "Sit tall";
+    return "Keep back flat";
+  }
+  if (fault === "depth") {
+    if (id === "squat" || id === "thruster") return "Sit lower";
+    if (id === "plank" || id === "pushup") return "Reach farther";
+    if (id === "row" || id === "twoHandRow") return "Pull to your hip";
+    if (id === "overheadPress") return "Press straight up";
+    if (id === "hornCurl" || id === "handToHandCurl") return "Curl higher";
+    if (id === "halo") return "Circle closer";
+    if (id === "deadlift") return "Push hips back";
+    return "Finish the move";
+  }
+  if (fault === "knees") {
+    if (id === "squat" || id === "thruster") return "Knees follow toes";
+    if (id === "plank" || id === "pushup") return "Keep hips steady";
+    return "Soft knees";
+  }
+  if (fault === "level") {
+    if (id === "plank" || id === "pushup") return "Keep hips steady";
+    if (id === "march" || id === "halo") return "Stay level";
+    return "Stay even";
+  }
+  if (fault === "lockout") {
+    if (id === "overheadPress" || id === "thruster") return "Press straight up";
+    if (id === "hornCurl" || id === "handToHandCurl") return "Lower slowly";
+    if (id === "plank" || id === "pushup") return "Press all the way up";
+    return "Stand tall";
+  }
   if (tempo === "too_fast") return "Slow down";
   if (tempo === "too_slow") return exerciseId === "swing" ? "Snap hips" : "Keep pace";
   return "";
@@ -434,11 +465,11 @@ export function encouragementMoment(shown, target) {
 }
 
 export function bannerCopy({ fault, phase, remaining, timed, secondsLeft, tempo, exerciseId }) {
-  if (fault === "spine") return "Reset posture — flatten back before next rep";
-  if (fault === "depth") return "Get the depth — hips back before you stand";
-  if (fault === "knees") return "Line the knees up before the next rep";
-  if (fault === "level") return "Level the shoulders — stay tall";
-  if (fault === "lockout") return "Finish tall before the next rep";
+  if (fault === "spine") return faultFlashCopy("spine", null, exerciseId);
+  if (fault === "depth") return faultFlashCopy("depth", null, exerciseId);
+  if (fault === "knees") return faultFlashCopy("knees", null, exerciseId);
+  if (fault === "level") return faultFlashCopy("level", null, exerciseId);
+  if (fault === "lockout") return faultFlashCopy("lockout", null, exerciseId);
   if (tempo === "too_fast") return exerciseId === "swing" ? "Let the bell float — don't rush" : "Slow it down — control the rep";
   if (tempo === "too_slow") return exerciseId === "swing" ? "Snap the hips faster" : "Keep a steady pace";
   if (timed) {
@@ -451,9 +482,9 @@ export function bannerCopy({ fault, phase, remaining, timed, secondsLeft, tempo,
     const word = remaining === 1 ? "REP" : "REPS";
     return `LOCKED IN — ${remaining} ${word} LEFT, FINISH STRONG!`;
   }
-  if (phase === "locked") return "Locked in — stay long through the crown";
+  if (phase === "locked") return "Locked in — same shape each rep";
   if (phase === "groove") return "In the groove — same shape each rep";
-  return "Smooth start — set your hinge";
+  return "Smooth start — set your position";
 }
 
 export function angleFor(pattern, pose) {
@@ -496,14 +527,18 @@ export function bellWeightLb(settings) {
 }
 
 export const FORM_LEAK_COPY = {
-  spine: "Keep a flatter back through the hinge and pull",
-  depth: "Hit full depth before you stand or finish the rep",
-  knees: "Keep the knees tracking out over the midfoot",
-  lockout: "Finish each rep standing tall with the ribs down",
-  level: "Stay square and level — don't lean into the bell",
+  spine: "Keep your back flat on the lifts and pulls",
+  depth: "Finish the full move before you stand or reset",
+  knees: "Let your knees follow your toes",
+  lockout: "Finish each rep standing tall",
+  level: "Stay even — don't lean into the kettlebell",
 };
 
-export function formLeakCopy(fault) {
+export function formLeakCopy(fault, exerciseId) {
+  if (exerciseId) {
+    const flash = faultFlashCopy(fault, null, exerciseId);
+    if (flash) return flash;
+  }
   return FORM_LEAK_COPY[fault] || "Clean up the shape before the next set";
 }
 
@@ -585,6 +620,17 @@ export function buildFormRecap({ cleanPct = 0, formLog } = {}) {
   const topFault = ranked.length ? ranked[0][0] : null;
   const rows = Object.values(log.exercises || {}).filter((row) => row && row.reps > 0);
   let cleanest = null;
+  let leakExerciseId = null;
+  if (topFault) {
+    let best = 0;
+    for (const row of rows) {
+      const count = row.faults && row.faults[topFault] ? row.faults[topFault] : 0;
+      if (count > best) {
+        best = count;
+        leakExerciseId = row.id;
+      }
+    }
+  }
   for (const row of rows) {
     const pct = row.reps ? row.clean / row.reps : 0;
     if (!cleanest || pct > cleanest.pct || (pct === cleanest.pct && row.reps > cleanest.reps)) {
@@ -601,7 +647,7 @@ export function buildFormRecap({ cleanPct = 0, formLog } = {}) {
   return {
     formScore: Math.max(0, Math.min(100, Math.round(Number(cleanPct) || 0))),
     cleanestExercise: cleanest ? cleanest.name : null,
-    topFormLeak: topFault ? formLeakCopy(topFault) : "Clean session — no major form leaks",
+    topFormLeak: topFault ? formLeakCopy(topFault, leakExerciseId) : "Clean session — no major form leaks",
     topFault,
     faultCounts: { ...faults },
     exerciseSummary,
@@ -2414,11 +2460,15 @@ export function mergeRemoteList(list, entryOrEntries) {
   return { ok: true, list: next };
 }
 
-export function checkLabel(check, status) {
-  if (status === "fail" && check.id === "spine") return "Neutral spine — rounding";
-  if (status === "fail" && check.id === "depth") return `${check.label} — short`;
-  if (status === "fail" && check.id === "knees") return `${check.label} — drifting`;
-  if (status === "fail" && check.id === "level") return `${check.label} — leaning`;
+export function checkLabel(check, status, exerciseId) {
+  if (status === "fail") {
+    const flash = faultFlashCopy(check.id, null, exerciseId);
+    if (flash) return flash;
+    if (check.id === "spine") return "Keep back flat";
+    if (check.id === "depth") return `${check.label} — not yet`;
+    if (check.id === "knees") return `${check.label} — drifting`;
+    if (check.id === "level") return `${check.label} — leaning`;
+  }
   return check.label;
 }
 

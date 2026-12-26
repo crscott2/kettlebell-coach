@@ -160,7 +160,36 @@ export const CATEGORIES = {
     { id: "mile-phase", milestone: "phase_2", text: "Volume phase. Same positions, a little more work." },
     { id: "mile-run", milestone: "clean_run_10", text: "Ten clean reps in a row. String them together." },
   ],
+  howto: [
+    { id: "howto-deadlift", text: "Alright, let's start with the Kettlebell Deadlift! Stand with the kettlebell on the floor between your feet. Keep your back flat, push your hips back like you're closing a car door, grab the handle with both hands, and stand straight up. Strong and steady, you've got this!" },
+    { id: "howto-squat", text: "Goblet Squat time, let's go! Hold the kettlebell at your chest with both hands on the sides of the handle. Stand with your feet shoulder-width apart, sit your hips straight down like sitting in a chair, and stand back up. Nice and smooth!" },
+    { id: "howto-row", text: "One-Arm Bent-Over Row, here we go! Start with the kettlebell in your left hand. Step your right foot forward, rest your right forearm on your thigh, keep your back flat, and pull the kettlebell straight up toward your hip. Strong pull, you've got this!" },
+    { id: "howto-overheadPress", text: "Two-Hand Overhead Press, let's reach for the sky! Hold the kettlebell at your chest with both hands on the sides of the handle. Keep your stomach tight, press the kettlebell straight up overhead until your arms are straight, then lower it back to your chest with control. You're doing great!" },
+    { id: "howto-march", text: "Suitcase Carry March, nice and easy! Start with the kettlebell hanging by your side in your left hand. Stand tall without leaning, and march slowly in place, lifting one knee at a time. Stay tall and proud!" },
+    { id: "howto-halo", text: "Time for the Halo, nice and smooth! Hold the kettlebell upside down at your chest with both hands on the sides of the handle. Keep your head still and slowly circle the kettlebell around your head, starting toward your left. Slow and steady wins here!" },
+    { id: "howto-plank", text: "Plank Pull-Through, let's get strong! Get into a push-up plank with the kettlebell on the floor just outside your hand. Keep your hips steady, reach underneath with your opposite hand, and drag the kettlebell across to the other side. Alternate hands each rep. You've got this!" },
+    { id: "howto-twoHandRow", text: "Two-Hand Bent-Over Row, here we go! Hold the kettlebell handle with both hands. Push your hips back so your torso leans forward with a flat back, and pull the kettlebell straight up to your belly, squeezing your shoulder blades together. Nice strong pull!" },
+    { id: "howto-pushup", text: "Close-Grip Push-Up, let's do this! Place both hands firmly on the sides of the kettlebell on the floor and step back into a straight plank. Lower your chest toward the kettlebell with your elbows close to your sides, then press back up. Drop to your knees if you need an easier option. Every rep counts!" },
+    { id: "howto-hornCurl", text: "Kettlebell Curl, let's build those arms! Stand tall holding the sides of the handle with both hands, bell hanging down in front of you. Keep your elbows tucked at your sides and curl the kettlebell up to your chest without swinging your body. Smooth and strong!" },
+    { id: "howto-thruster", text: "Kettlebell Thruster, this one's a power move! Hold the kettlebell at your chest with both hands on the sides of the handle. Squat down, then stand up smoothly and use that momentum to press the kettlebell straight overhead. Let's go, you've got this!" },
+    { id: "howto-trident", text: "Iron Trident, this one's fun! Sit on the floor with your legs open in a wide V and the kettlebell on the floor in front of you. Lift both legs together up and over the kettlebell to one side, then back to the middle, then over to the other side. Nice and controlled!" },
+    { id: "howto-russianTwist", text: "Russian Twist, let's twist it out! Sit on the floor with your knees bent and heels resting lightly on the ground. Lean back slightly with a straight back, hold the kettlebell at your chest with both hands, and rotate your torso slowly from side to side. Slow and steady, you're doing great!" },
+    { id: "howto-woodchop", text: "Kneeling Woodchop, here we go! Kneel tall with both knees on the floor, holding the kettlebell with both hands. Start high over your left shoulder, then sweep it diagonally down across your body to your right hip, and return under control. Smooth and strong!" },
+    { id: "howto-handToHandCurl", text: "Hand-to-Hand Curl, let's go! Stand tall holding the kettlebell in one hand. Curl it up toward your shoulder, pass it smoothly to your other hand in front of your chest, and lower it down. Keep alternating hands. Nice and easy does it!" },
+    { id: "howto-kickback", text: "Single-Arm Triceps Kickback, let's fire up those arms! Start with the kettlebell in your left hand. Lean forward with a flat back, rest your right hand on your thigh, bend your left elbow to your side, and straighten your arm straight back without swinging your shoulder. You've got this!" },
+    { id: "howto-curlPullover", text: "Curl Pullover, here we go! Stand tall holding the sides of the handle with both hands. Curl the kettlebell up to your chest, lift it smoothly up and just behind your head with bent elbows, then bring it back over and lower it down. Smooth all the way, nice work!" },
+  ],
 };
+
+const SIDE_PROMPTS = [
+  { id: "start-left-hand", text: "Let's go! Start with the kettlebell in your left hand, then raise a hand when you're ready." },
+  { id: "switch-right-hand", text: "Nice work! Switch hands. Move the kettlebell to your right hand, then raise a hand to start." },
+  { id: "switch-left-hand", text: "Great job! Next set starts with the kettlebell in your left hand." },
+  { id: "switch-halo-right", text: "Nice and smooth! Switch direction. Circle the kettlebell toward your right, then raise a hand to start." },
+  { id: "switch-woodchop-right", text: "Great work! Switch sides. Start high over your right shoulder, then raise a hand to start." },
+];
+
+CATEGORIES.prompts.push(...SIDE_PROMPTS);
 
 export function allClips() {
   const clips = [];
@@ -174,17 +203,18 @@ export function validateCatalog() {
   const errors = [];
   const clips = allClips();
   const ids = new Set();
-  if (clips.length < 120 || clips.length > 150) {
-    errors.push(`Expected 120–150 clips, found ${clips.length}`);
+  if (clips.length < 160 || clips.length > 170) {
+    errors.push(`Expected 160–170 clips, found ${clips.length}`);
   }
   for (const clip of clips) {
     if (!clip.id || !clip.text) errors.push(`Missing id or text in ${clip.category}`);
     if (ids.has(clip.id)) errors.push(`Duplicate id ${clip.id}`);
     ids.add(clip.id);
-    if (clip.text.length > 140) errors.push(`${clip.id} is too long (${clip.text.length})`);
+    const maxLen = clip.category === "howto" ? 360 : 140;
+    if (clip.text.length > maxLen) errors.push(`${clip.id} is too long (${clip.text.length})`);
     if (/20\s?lb|road to june/i.test(clip.text)) errors.push(`${clip.id} has banned copy`);
   }
-  const required = ["rep_counts", "form_corrections", "encouragement", "rest_finish", "warmup", "prompts", "banter", "milestones"];
+  const required = ["rep_counts", "form_corrections", "encouragement", "rest_finish", "warmup", "prompts", "banter", "milestones", "howto"];
   for (const key of required) {
     if (!CATEGORIES[key] || !CATEGORIES[key].length) errors.push(`Missing category ${key}`);
   }
@@ -206,7 +236,7 @@ export function buildManifest(previous) {
       const next = {
         id: item.id,
         text: item.text,
-        file: prevFiles.get(item.id) || null,
+        file: prevFiles.get(item.id) || `${category}/${item.id}.mp3`,
       };
       if (item.phase) next.phase = item.phase;
       if (item.rep) next.rep = item.rep;
