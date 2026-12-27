@@ -5,6 +5,7 @@
  */
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
+import { VERSION } from "./engine.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const YELLOW = "#FFD600";
@@ -54,10 +55,10 @@ export function usesSideVideoDemo(exerciseId) {
 }
 
 export function videoDemoSrc(exerciseId, side) {
-  if ((side === "left" || side === "right") && usesSideVideoDemo(exerciseId)) {
-    return `assets/videos/${exerciseId}-${side}.mp4`;
-  }
-  return `assets/videos/${exerciseId}.mp4`;
+  const file = (side === "left" || side === "right") && usesSideVideoDemo(exerciseId)
+    ? `assets/videos/${exerciseId}-${side}.mp4`
+    : `assets/videos/${exerciseId}.mp4`;
+  return `${file}?v=${VERSION}`;
 }
 
 export const ANATOMICAL_DEMOS = new Set([
@@ -265,7 +266,7 @@ export const DEMO_SEQUENCES = {
   handToHandCurl: [
     { file: "", title: "Stand Tall", anatomy: true, u: 0 },
     { file: "", title: "Curl One Side", anatomy: true, u: 0.25 },
-    { file: "", title: "Lower & Pass", anatomy: true, u: 0.5 },
+    { file: "", title: "Pass at Chest Height", anatomy: true, u: 0.5 },
     { file: "", title: "Curl the Other Side", anatomy: true, u: 0.75 },
   ],
   kickback: [
