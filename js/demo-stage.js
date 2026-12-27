@@ -918,9 +918,8 @@ function setImage(img, file) {
   img.dataset.file = file;
 }
 
-function createDemoVideo() {
-  const video = document.createElement("video");
-  video.className = "demo-video";
+function armDemoVideo(video) {
+  if (!video) return video;
   video.muted = true;
   video.defaultMuted = true;
   video.loop = true;
@@ -928,25 +927,54 @@ function createDemoVideo() {
   video.playsInline = true;
   video.controls = false;
   video.disablePictureInPicture = true;
-  video.preload = "metadata";
+  video.preload = "auto";
   video.setAttribute("muted", "");
   video.setAttribute("playsinline", "");
   video.setAttribute("webkit-playsinline", "");
   video.setAttribute("autoplay", "");
   video.setAttribute("loop", "");
-  video.setAttribute("preload", "metadata");
+  video.setAttribute("preload", "auto");
   video.setAttribute("disablepictureinpicture", "");
+  return video;
+}
+
+function createDemoVideo() {
+  const video = document.createElement("video");
+  video.className = "demo-video";
   video.setAttribute("aria-hidden", "true");
   video.setAttribute("tabindex", "-1");
+  armDemoVideo(video);
+  bindDemoVideoPlayback(video);
   return video;
 }
 
 function playDemoVideo(video) {
   if (!video) return;
-  video.muted = true;
-  video.defaultMuted = true;
+  armDemoVideo(video);
   const attempt = video.play();
   if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
+}
+
+function bindDemoVideoPlayback(video) {
+  if (!video || video.dataset.playBound === "1") return;
+  video.dataset.playBound = "1";
+  const resume = () => {
+    if (!video.classList.contains("is-on")) return;
+    playDemoVideo(video);
+  };
+  video.addEventListener("loadeddata", resume);
+  video.addEventListener("canplay", resume);
+  video.addEventListener("pause", () => {
+    if (!video.classList.contains("is-on") || video.ended) return;
+    playDemoVideo(video);
+  });
+}
+
+export function resumeDemoVideo(view) {
+  if (!view || !view.video) return;
+  if (view.root && view.root.classList.contains("is-video")) view.video.classList.add("is-on");
+  if (!view.video.classList.contains("is-on")) return;
+  playDemoVideo(view.video);
 }
 
 function hideDemoVideo(view) {
@@ -985,7 +1013,9 @@ function showVideoDemo(view, videoId, side, fallback) {
     else view.root.append(view.video);
   }
   bindDemoVideoErrors(view);
+  bindDemoVideoPlayback(view.video);
   const video = view.video;
+  armDemoVideo(video);
   const useSide = (side === "left" || side === "right")
     && usesSideVideoDemo(videoId)
     && !(view.videoSideFailed && view.videoSideFailed.has(`${videoId}:${side}`));

@@ -4,8 +4,9 @@
  * Shuffle bags persist in localStorage so a line is not repeated until the pool is done.
  *
  * iOS Safari blocks HTMLAudioElement.play() unless a single reusable element was
- * started synchronously inside a user tap. Unlock that element (and AudioContext)
- * on Start / Voice / Got it, then swap .src for every later coaching cue.
+ * started synchronously inside a user tap. Unlock that element and AudioContext
+ * on Start / Voice / Got it. Coaching MP3s play through AudioContext so a silent
+ * guide <video> can start immediately without iOS pausing it for HTML audio.
  */
 
 import { createBagStore } from "./engine.js";
@@ -245,6 +246,10 @@ export class AudioEngine {
     this.seqToken = 0;
     this.repChime = true;
     this.silentUrl = clipUrl("silent.wav");
+    this.clipSource = null;
+    this.clipGain = null;
+    this.clipBuffers = new Map();
+    this.clipUrlPlaying = "";
   }
 
   async load() {
@@ -410,6 +415,8 @@ export class AudioEngine {
 
   haltPlayback() {
     this.playToken += 1;
+    this.stopClipSource();
+    this.clipUrlPlaying = "";
     if (this.player) {
       this.player.pause();
       try {
@@ -420,6 +427,32 @@ export class AudioEngine {
     }
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     this.speaking = false;
+  }
+
+  stopClipSource() {
+    const source = this.clipSource;
+    this.clipSource = null;
+    if (source) {
+      try {
+        source.onended = null;
+        source.stop();
+      } catch {
+        /* already stopped */
+      }
+      try {
+        source.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (this.clipGain) {
+      try {
+        this.clipGain.disconnect();
+      } catch {
+        /* ignore */
+      }
+      this.clipGain = null;
+    }
   }
 
   stopSpeech() {
@@ -548,6 +581,18 @@ export class AudioEngine {
     }
   }
 
+  async decodeClip(url) {
+    if (this.clipBuffers.has(url)) return this.clipBuffers.get(url);
+    const ctx = this.context();
+    if (!ctx) return null;
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const raw = await response.arrayBuffer();
+    const buffer = await ctx.decodeAudioData(raw.slice(0));
+    this.clipBuffers.set(url, buffer);
+    return buffer;
+  }
+
   async playViaContext(url, token) {
     const ctx = this.context();
     if (!ctx) return false;
@@ -558,23 +603,50 @@ export class AudioEngine {
         return false;
       }
     }
+    if (ctx.state === "suspended") return false;
     try {
-      const response = await fetch(url);
-      if (!response.ok) return false;
-      const raw = await response.arrayBuffer();
-      const buffer = await ctx.decodeAudioData(raw.slice(0));
+      const buffer = await this.decodeClip(url);
+      if (!buffer) return false;
       if (token !== this.playToken) return true;
+      this.stopClipSource();
       const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.92;
       source.buffer = buffer;
-      source.connect(ctx.destination);
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      this.clipSource = source;
+      this.clipGain = gain;
+      this.clipUrlPlaying = url;
       this.speaking = true;
       source.onended = () => {
-        if (token === this.playToken) this.speaking = false;
+        if (this.clipSource === source) this.clipSource = null;
+        if (token === this.playToken) {
+          this.speaking = false;
+          this.clipUrlPlaying = "";
+        }
       };
       source.start(0);
       return true;
     } catch {
       return false;
+    }
+  }
+
+  playViaElement(clip, url, token) {
+    const audio = this.ensurePlayer();
+    audio.muted = false;
+    audio.volume = 0.92;
+    audio.src = url;
+    this.clipUrlPlaying = url;
+    this.speaking = true;
+    const pending = audio.play();
+    if (pending && typeof pending.then === "function") {
+      pending.catch(async () => {
+        if (token !== this.playToken) return;
+        this.speaking = false;
+        this.speakText(clip.text, { preempt: true });
+      });
     }
   }
 
@@ -584,22 +656,21 @@ export class AudioEngine {
     if (clip.file) {
       this.haltPlayback();
       const token = this.playToken;
-      const audio = this.ensurePlayer();
       const url = clipUrl(clip.file);
-      audio.muted = false;
-      audio.volume = 0.92;
-      audio.src = url;
       this.speaking = true;
-      const pending = audio.play();
-      if (pending && typeof pending.then === "function") {
-        pending.catch(async () => {
-          if (token !== this.playToken) return;
-          const played = await this.playViaContext(url, token);
+      this.clipUrlPlaying = url;
+      const ctx = this.context();
+      if (ctx) {
+        this.playViaContext(url, token).then((played) => {
           if (played || token !== this.playToken) return;
-          this.speaking = false;
-          this.speakText(clip.text, { preempt: true });
+          this.playViaElement(clip, url, token);
+        }).catch(() => {
+          if (token !== this.playToken) return;
+          this.playViaElement(clip, url, token);
         });
+        return;
       }
+      this.playViaElement(clip, url, token);
       return;
     }
     this.speakText(clip.text, { preempt });
