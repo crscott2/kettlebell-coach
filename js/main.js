@@ -69,7 +69,7 @@ import {
 import { DAYS, PROGRAMS, dayPlan, expressPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, DEFAULT_PROGRAM_ID, howtoClipId, sideSwitchClipId, leftHandReadyClipId } from "./program.js";
 import { AudioEngine } from "./audio.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
-import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, holdPlayback, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
+import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, holdPlayback, resumeDemoVideo, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout, syncWorkouts } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
@@ -499,7 +499,11 @@ function render() {
   else if (view === "framing") root.replaceChildren(renderFraming());
   else if (view === "summary") root.replaceChildren(renderSummary());
   if (modalOpen) root.append(renderSettings());
-  if (guideOpen) root.append(renderGuide());
+  if (guideOpen) {
+    root.append(renderGuide());
+    startGuideAnim();
+    resumeGuideVideo();
+  }
   if (view === "live" && session) paint(session.lastPose || (session.input === "demo" ? demoPose(0, { pattern: current().pattern, exerciseId: current().id, form: session.formMode }) : null));
   barPositions();
 }
@@ -2744,6 +2748,11 @@ function paintGuideFigure() {
   showDemoStep(guideDemo, currentDemoId(), guideAnimStep, { animate: true, phase: 1, videoId: currentVideoDemoId(), videoSide: currentVideoDemoSide() });
 }
 
+function resumeGuideVideo() {
+  if (!guideOpen) return;
+  resumeDemoVideo(guideDemo);
+}
+
 function stopGuideAnim() {
   if (guideRaf) cancelAnimationFrame(guideRaf);
   guideRaf = 0;
@@ -2793,9 +2802,10 @@ function startGuideAnim() {
     paintDemoViews(step, { animate: true, panelStep: panelAnimStep, guidePhase: play.phase });
     syncGuideChrome(step);
     paintGuideProgress(play.phase);
+    resumeGuideVideo();
     guideRaf = requestAnimationFrame(tick);
   };
-  guideRaf = requestAnimationFrame(tick);
+  tick(started);
 }
 
 function renderGuide() {
@@ -2845,7 +2855,6 @@ function renderGuide() {
       if (session && session.input === "demo") closeGuide();
     },
   }, [sheet]);
-  startGuideAnim();
   return scrim;
 }
 
@@ -2858,8 +2867,14 @@ function openGuide(options = {}) {
   const existing = root.querySelector(".guide-modal");
   if (existing) existing.remove();
   root.append(renderGuide());
+  startGuideAnim();
   paint(session.lastPose);
-  if (options.speak) speakTutorial();
+  resumeGuideVideo();
+  if (options.speak) {
+    speakTutorial();
+    resumeGuideVideo();
+    requestAnimationFrame(() => resumeGuideVideo());
+  }
 }
 
 function closeGuide() {
@@ -3496,6 +3511,11 @@ document.addEventListener("pointerdown", () => {
   lockLandscape();
   if (!audio.unlocked) audio.unlock();
 }, { capture: true });
+document.addEventListener("play", (event) => {
+  if (!guideOpen) return;
+  const target = event.target;
+  if (target && target.tagName === "AUDIO") resumeGuideVideo();
+}, true);
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (guideOpen) closeGuide();
@@ -3673,7 +3693,7 @@ window.__kb = {
       calibMemory: session && session.calibMemory ? { ...session.calibMemory } : null,
       calibHud: !!(document.querySelector(".calib-hud") && !document.querySelector(".calib-hud").classList.contains("is-hidden")),
       audioSpeaking: !!audio.speaking,
-      audioSrc: audio.player ? String(audio.player.src || "") : "",
+      audioSrc: audio.clipUrlPlaying || (audio.player ? String(audio.player.src || "") : ""),
       voiceListening: !!voiceListening,
       voiceWanted: !!voiceWanted,
       voiceActive: !!voiceRec,
