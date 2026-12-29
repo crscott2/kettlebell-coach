@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v38. App version v1.14.2. Demo MP4s load at runtime so install stays fast. */
-const CACHE = "kb-coach-v38";
+/* KB Coach service worker. Cache name kb-coach-v39. App version v1.15.0. Demo MP4s load at runtime so install stays fast. */
+const CACHE = "kb-coach-v39";
 const ASSETS = [
   "./",
   "./index.html",
@@ -16,6 +16,7 @@ const ASSETS = [
   "./js/overlay.js",
   "./js/sync.js",
   "./js/storage.js",
+  "./js/workout-progress.js",
   "./vendor/three.module.js",
   "./vendor/three.core.js",
   "./vendor/addons/loaders/GLTFLoader.js",

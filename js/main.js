@@ -68,6 +68,7 @@ import {
 } from "./engine.js";
 import { DAYS, PROGRAMS, dayPlan, expressPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, DEFAULT_PROGRAM_ID, howtoClipId, sideSwitchClipId, leftHandReadyClipId } from "./program.js";
 import { AudioEngine } from "./audio.js";
+import { blocksFor, advanceAfterSet as advanceWorkoutCursor } from "./workout-progress.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
 import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, holdPlayback, resumeDemoVideo, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
@@ -819,8 +820,10 @@ function current() {
   return session.plan.exercises[session.index];
 }
 
-function blocksFor(exercise) {
-  return exercise.perSide ? exercise.sets * 2 : exercise.sets;
+function activeTrackingSide() {
+  const exercise = current();
+  if (!exercise || !exercise.perSide || exercise.id === "halo") return null;
+  return session.block % 2 === 0 ? "left" : "right";
 }
 
 function onPoseStatus(status) {
@@ -1004,11 +1007,14 @@ async function start(kind, forceDemo, exerciseId) {
     formLog: emptyFormLog(),
     sideSwitchAt: 0,
     demoReadyFor: "",
+    visitedBlocks: [],
+    advancing: false,
   };
   summary = null;
   view = "live";
   render();
-  pose.setOptions({ pattern: current().pattern, exerciseId: current().id, form: "good", out: false, hand: false, speed: 0.9, frozen: false, pin: null, calibration: null, calm: true });
+  audio.setExercise(current().id);
+  pose.setOptions({ pattern: current().pattern, exerciseId: current().id, form: "good", out: false, hand: false, speed: 0.9, frozen: false, pin: null, calibration: null, calm: true, activeSide: activeTrackingSide() });
   try {
     if (session.input === "demo") {
       pose.startDemo();
@@ -1080,7 +1086,8 @@ function beginSet() {
   session.counter.reset();
   session.tempoCue = null;
   session.tempoCueAt = 0;
-  pose.setOptions({ pattern: exercise.pattern, exerciseId: exercise.id, form: session.formMode, frozen: session.frozen });
+  audio.flushForTransition(exercise.id);
+  pose.setOptions({ pattern: exercise.pattern, exerciseId: exercise.id, form: session.formMode, frozen: session.frozen, activeSide: activeTrackingSide() });
 }
 
 function rememberTempoVerdict(result, now = performance.now()) {
@@ -1104,77 +1111,81 @@ function maybeBanter() {
   if (session.banterPlayed || state.settings.audioMode !== "full") return;
   if (Math.random() < 0.34) {
     session.banterPlayed = true;
-    audio.cue("banter");
+    audio.cue("banter", { exerciseId: current() && current().id });
   }
 }
 
 function enterCelebrate() {
   const exercise = current();
   if (session.setReps > 0 && session.setClean === session.setReps) session.perfectSets += 1;
+  audio.flushForTransition(exercise && exercise.id);
   audio.cue("set-end");
   session.phase = "celebrate";
   session.celebrateLeft = 650;
+  session.advancing = false;
 }
 
 function advanceAfterSet() {
+  if (!session || session.advancing) return;
+  session.advancing = true;
   const exercise = current();
-  if (session.block + 1 < blocksFor(exercise)) {
-    session.block += 1;
-    session.counter.reset();
-    if (exercise.perSide && session.block % 2 === 1) {
-      session.phase = "ready";
-      session.promptedFor = "";
-      session.sideSwitchAt = performance.now();
-      audio.cue("side-switch", { clipId: sideSwitchClipId(exercise.id), exerciseId: exercise.id });
-      session.promptedFor = `side-${session.index}-${session.block}`;
-      return;
-    }
-    session.phase = "rest";
-    session.restLeft = exercise.rest * 1000;
-    audio.cue("rest");
-    maybeBanter();
+  if (!exercise) {
+    session.advancing = false;
     return;
   }
-  if (session.amrap) {
-    if (session.amrapLeft <= 0) {
-      session.phase = "finish";
-      session.promptedFor = "";
-      audio.cue("prompt");
-      return;
-    }
-    const previousRest = exercise.rest;
-    if (session.index + 1 < session.plan.exercises.length) {
-      session.index += 1;
-    } else {
-      session.roundsCompleted += 1;
-      session.index = 0;
-    }
-    session.block = 0;
+  const nextCursor = advanceWorkoutCursor({
+    plan: session.plan,
+    index: session.index,
+    block: session.block,
+    phase: session.phase,
+    roundsCompleted: session.roundsCompleted || 0,
+    finished: false,
+    visited: session.visitedBlocks || [],
+  }, { amrapExpired: !!(session.amrap && session.amrapLeft <= 0) });
+  session.visitedBlocks = nextCursor.visited;
+  if (nextCursor.ignored) {
+    session.advancing = false;
+    return;
+  }
+  audio.flushForTransition(exercise.id);
+  if (nextCursor.phase === "finish") {
+    session.phase = "finish";
+    session.promptedFor = "";
+    audio.cue("prompt");
+    session.advancing = false;
+    return;
+  }
+  const exerciseChanged = nextCursor.index !== session.index;
+  session.index = nextCursor.index;
+  session.block = nextCursor.block;
+  session.roundsCompleted = nextCursor.roundsCompleted || 0;
+  session.counter.reset();
+  if (exerciseChanged) {
     const next = current();
     session.counter = createRepCounter(next.pattern, next.id);
-    pose.setOptions({ pattern: next.pattern, exerciseId: next.id, form: session.formMode });
-    session.phase = "rest";
-    session.restLeft = Math.max(6, previousRest || 8) * 1000;
-    audio.cue("rest");
-    maybeBanter();
+    pose.setOptions({ pattern: next.pattern, exerciseId: next.id, form: session.formMode, activeSide: activeTrackingSide() });
+    audio.setExercise(next.id);
+  } else {
+    pose.setOptions({ pattern: exercise.pattern, exerciseId: exercise.id, activeSide: activeTrackingSide() });
+  }
+  if (nextCursor.sideSwitch) {
+    session.phase = "ready";
+    session.promptedFor = "";
+    session.sideSwitchAt = performance.now();
+    audio.cue("side-switch", { clipId: sideSwitchClipId(exercise.id), exerciseId: exercise.id });
+    session.promptedFor = `side-${session.index}-${session.block}`;
+    session.advancing = false;
     return;
   }
-  if (session.index + 1 < session.plan.exercises.length) {
-    const previousRest = exercise.rest;
-    session.index += 1;
-    session.block = 0;
-    const next = current();
-    session.counter = createRepCounter(next.pattern, next.id);
-    pose.setOptions({ pattern: next.pattern, exerciseId: next.id, form: session.formMode });
-    session.phase = "rest";
-    session.restLeft = Math.max(previousRest, next.rest) * 1000;
-    audio.cue("rest");
-    maybeBanter();
-    return;
-  }
-  session.phase = "finish";
-  session.promptedFor = "";
-  audio.cue("prompt");
+  session.phase = "rest";
+  const upcoming = current();
+  session.restLeft = exerciseChanged
+    ? Math.max(exercise.rest, upcoming && upcoming.rest ? upcoming.rest : exercise.rest) * 1000
+    : exercise.rest * 1000;
+  if (session.amrap) session.restLeft = Math.max(6, exercise.rest || 8) * 1000;
+  audio.cue("rest");
+  maybeBanter();
+  session.advancing = false;
 }
 
 function onCounted(result) {
@@ -1642,7 +1653,7 @@ function onFrame(poseFrame, now) {
         if (session.restLeft <= 0) beginReady();
       } else if (session.phase === "celebrate") {
         session.celebrateLeft -= dt;
-        if (session.celebrateLeft <= 0) advanceAfterSet();
+        if (session.celebrateLeft <= 0 && !session.advancing) advanceAfterSet();
       } else if (session.phase === "work") {
         syncForm(poseFrame, now);
         session.samples += 1;
@@ -2036,6 +2047,9 @@ function paint(poseFrame) {
     cameraAngle: coachingCameraAngle(),
     handPrompt: handPromptActive(),
     warmup: false,
+    pattern: exercise.pattern,
+    exerciseId: exercise.id,
+    activeSide: activeTrackingSide(),
   });
 
   const inFrame = !poseFrame || poseFrame.inFrame !== false;

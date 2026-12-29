@@ -1,10 +1,10 @@
 {
   "name": "kettlebell-coach",
   "private": true,
-  "version": "1.14.2",
+  "version": "1.15.0",
   "type": "module",
   "scripts": {
-    "check": "node scripts/self-check.mjs",
+    "check": "node scripts/self-check.mjs && node scripts/live-check.mjs",
     "ara": "node scripts/generate-ara-clips.mjs"
   }
 }
