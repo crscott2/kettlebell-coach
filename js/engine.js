@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.14.2";
-export const CACHE_NAME = "kb-coach-v38";
+export const VERSION = "1.15.0";
+export const CACHE_NAME = "kb-coach-v39";
 export const TEMPO_CUE_TTL_MS = 3500;
 
 const PATTERN_EXERCISE = {
@@ -716,8 +716,8 @@ export function assessForm(pose, pattern, ctx = {}) {
                   : (tuned.depthCutHipAngle ?? 120);
   const lockCut = pattern === "squat" || pattern === "thruster"
     ? (baseline && Number.isFinite(baseline.kneeAngle) ? Math.min(tuned.lockCutKneeAngle ?? 158, baseline.kneeAngle - 8) : (tuned.lockCutKneeAngle ?? 158))
-    : pattern === "row"
-      ? (tuned.lockCutElbowAngle ?? 150)
+      : pattern === "row"
+      ? Math.min(tuned.lockCutElbowAngle ?? 142, 142)
       : pattern === "plank"
         ? (tuned.resetCountElbowAbove ?? 165)
         : pattern === "pushup" || pattern === "curl" || pattern === "pullover" || pattern === "kickback" || pattern === "trident"
@@ -811,7 +811,7 @@ export function assessForm(pose, pattern, ctx = {}) {
   return { ...checks, primary, angle, torso: Math.round(pose.torsoFromHorizontal || 0) };
 }
 
-export function createFaultTracker({ persistMs = 450, persistFrames = 6, kneesPersistMs = 600, kneesPersistFrames = 8, spinePersistMs = 1000, spinePersistFrames = 12 } = {}) {
+export function createFaultTracker({ persistMs = 900, persistFrames = 12, kneesPersistMs = 1100, kneesPersistFrames = 14, spinePersistMs = 1500, spinePersistFrames = 18 } = {}) {
   let badFrames = 0;
   let since = null;
   let primary = null;
@@ -866,6 +866,9 @@ export function createRepCounter(pattern, exerciseId) {
   let kneeLift = false;
   let haloPrev = null;
   let haloAccum = 0;
+  let haloPeak = 0;
+  let haloQuads = new Set();
+  let haloSide = null;
   let crossArmed = false;
   let swingLocked = false;
   let lockedAt = 0;
@@ -942,22 +945,46 @@ export function createRepCounter(pattern, exerciseId) {
     }
 
     if (pattern === "halo") {
-      const ang = pose.haloAngle || 0;
-      if (haloPrev == null) haloPrev = ang;
-      const d = Math.atan2(Math.sin(ang - haloPrev), Math.cos(ang - haloPrev));
-      haloAccum += d;
-      haloPrev = ang;
-      if (Math.abs(d) > 0.02 || Math.abs(haloAccum) > 0.08) markRepStart(t);
+      const leftVis = Number.isFinite(pose.haloWristVisLeft) ? pose.haloWristVisLeft : (Number.isFinite(pose.haloWristVis) ? pose.haloWristVis : 1);
+      const rightVis = Number.isFinite(pose.haloWristVisRight) ? pose.haloWristVisRight : leftVis;
+      if (!haloSide) haloSide = leftVis >= rightVis ? "left" : "right";
+      if (haloSide === "left" && leftVis < 0.2 && rightVis >= 0.28) haloSide = "right";
+      if (haloSide === "right" && rightVis < 0.2 && leftVis >= 0.28) haloSide = "left";
+      const wristVis = haloSide === "right" ? rightVis : leftVis;
+      const ang = haloSide === "right" && Number.isFinite(pose.haloAngleRight)
+        ? pose.haloAngleRight
+        : (haloSide === "left" && Number.isFinite(pose.haloAngleLeft) ? pose.haloAngleLeft : (Number.isFinite(pose.haloAngle) ? pose.haloAngle : 0));
+      const height = Number.isFinite(pose.haloWristHeight) ? pose.haloWristHeight : (Number(pose.wristHeight) || 0);
+      haloPeak = Math.max(haloPeak, height, Number(pose.wristHeightLeft) || 0, Number(pose.wristHeightRight) || 0);
+      if (wristVis >= 0.2) {
+        if (haloPrev == null) haloPrev = ang;
+        else {
+          const d = Math.atan2(Math.sin(ang - haloPrev), Math.cos(ang - haloPrev));
+          if (Math.abs(d) <= 1.2) {
+            haloAccum += d;
+            haloPrev = ang;
+            haloQuads.add(Math.floor(((ang + Math.PI) / (Math.PI / 2))) % 4);
+          } else {
+            haloPrev = ang;
+          }
+        }
+        if (Math.abs(haloAccum) > 0.28 || haloQuads.size >= 2) markRepStart(t);
+      }
       const haloTune = thresholdBag(pattern, exerciseId);
-      const haloNeed = haloTune.haloAccumRadToCount ?? 5.2;
-      const haloWrist = haloTune.wristHeightMin ?? 0.6;
-      if (Math.abs(haloAccum) > haloNeed && t - lastCountAt >= 500 && pose.wristHeight > haloWrist) {
+      const haloNeed = Math.min(haloTune.haloAccumRadToCount ?? 4.4, 4.6);
+      const haloWrist = Math.min(haloTune.wristHeightMin ?? 0.5, 0.55);
+      const circled = Math.abs(haloAccum) > haloNeed || (haloQuads.size >= 4 && Math.abs(haloAccum) > 3.3);
+      if (circled && t - lastCountAt >= 500 && haloPeak > haloWrist) {
         const hadSafetyFault = dirty || faults.spine === "fail";
         clean = !hadSafetyFault;
         note(clean);
         counted = true;
         lastCountAt = t;
         haloAccum = 0;
+        haloPrev = ang;
+        haloPeak = 0;
+        haloQuads = new Set();
+        haloSide = null;
         finishTempo(t, hadSafetyFault);
         dirty = false;
       }
@@ -1137,7 +1164,9 @@ export function createRepCounter(pattern, exerciseId) {
       : pattern === "curl" || pattern === "pullover" ? 80
       : pattern === "legraise" ? 120
       : (tuned.depthCutHipAngle ?? 120);
-    const lock = pattern === "row" || pattern === "pushup" || pattern === "curl" || pattern === "pullover"
+    const lock = pattern === "row"
+      ? Math.min(tuned.lockCutElbowAngle ?? 142, 142)
+      : pattern === "pushup" || pattern === "curl" || pattern === "pullover"
       ? (tuned.lockCutElbowAngle ?? 150)
       : pattern === "squat"
         ? (baseline && Number.isFinite(baseline.kneeAngle) ? Math.min(tuned.lockCutKneeAngle ?? 158, baseline.kneeAngle - 8) : (tuned.lockCutKneeAngle ?? 158))
@@ -1231,6 +1260,9 @@ export function createRepCounter(pattern, exerciseId) {
     kneeLift = false;
     haloPrev = null;
     haloAccum = 0;
+    haloPeak = 0;
+    haloQuads = new Set();
+    haloSide = null;
     crossArmed = false;
     swingLocked = false;
     lockedAt = 0;
@@ -1325,6 +1357,8 @@ function curvePose(tMs, options, curve) {
     wristHeight: read("wristHeight", 0.1),
     wristHeightLeft: read("wristHeight", 0.1),
     wristHeightRight: read("wristHeight", 0.1),
+    haloWristHeight: read("wristHeight", 0.1),
+    haloWristVis: 0.98,
     elbowAngleLeft: read("elbowAngleWorking", read("elbowAngle", 168)),
     elbowAngleRight: read("elbowAngleWorking", read("elbowAngle", 168)),
     handRaised: !!options.hand,
@@ -1447,6 +1481,8 @@ export function demoPose(tMs, options = {}) {
     wristHeight,
     wristHeightLeft: wristHeight,
     wristHeightRight: wristHeight,
+    haloWristHeight: wristHeight,
+    haloWristVis: 0.98,
     elbowAngleLeft: elbow,
     elbowAngleRight: elbow,
     handRaised: !!options.hand,
@@ -1583,11 +1619,14 @@ function wristIsRaised(wrist, shoulder, elbow, nose, ear) {
 }
 
 function poseOptions(calibrationOrOptions, maybeOptions) {
-  if (calibrationOrOptions && typeof calibrationOrOptions === "object" && (calibrationOrOptions.cameraAngle || calibrationOrOptions.preferredSide || "calibration" in calibrationOrOptions || "handPrompt" in calibrationOrOptions)) {
+  if (calibrationOrOptions && typeof calibrationOrOptions === "object" && (calibrationOrOptions.cameraAngle || calibrationOrOptions.preferredSide || calibrationOrOptions.activeSide || calibrationOrOptions.pattern || "calibration" in calibrationOrOptions || "handPrompt" in calibrationOrOptions)) {
     return {
       calibration: calibrationOrOptions.calibration || null,
       cameraAngle: calibrationOrOptions.cameraAngle === "front" ? "front" : "side",
-      preferredSide: calibrationOrOptions.preferredSide || null,
+      preferredSide: calibrationOrOptions.preferredSide || calibrationOrOptions.activeSide || null,
+      activeSide: calibrationOrOptions.activeSide || null,
+      pattern: calibrationOrOptions.pattern || null,
+      exerciseId: calibrationOrOptions.exerciseId || null,
       handPrompt: calibrationOrOptions.handPrompt !== false,
     };
   }
@@ -1595,7 +1634,10 @@ function poseOptions(calibrationOrOptions, maybeOptions) {
   return {
     calibration: calibrationOrOptions || extra.calibration || null,
     cameraAngle: extra.cameraAngle === "front" ? "front" : (extra.cameraAngle === "side" ? "side" : "side"),
-    preferredSide: extra.preferredSide || null,
+    preferredSide: extra.preferredSide || extra.activeSide || null,
+    activeSide: extra.activeSide || null,
+    pattern: extra.pattern || null,
+    exerciseId: extra.exerciseId || null,
     handPrompt: extra.handPrompt !== false,
   };
 }
@@ -1610,7 +1652,8 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
   landmarks = completeLowerBody(landmarks);
   const g = (i) => landmarks[i] || { x: 0, y: 0, visibility: 0 };
   const vis = (p) => p.visibility ?? p.presence ?? 0;
-  const side = pickWorkingSide(landmarks, parsed.preferredSide);
+  const lockedSide = parsed.activeSide === "left" || parsed.activeSide === "right" ? parsed.activeSide : null;
+  const side = lockedSide || pickWorkingSide(landmarks, parsed.preferredSide);
   const shoulder = side === "left" ? g(11) : g(12);
   const elbow = side === "left" ? g(13) : g(14);
   const wrist = side === "left" ? g(15) : g(16);
@@ -1637,7 +1680,10 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
   const elbowAngle = jointAngle(shoulder, elbow, wrist);
   const elbowLeft = jointAngle(lShoulder, g(13), g(15));
   const elbowRight = jointAngle(rShoulder, g(14), g(16));
-  const elbowAngleWorking = cameraAngle === "side" ? elbowAngle : Math.min(elbowLeft, elbowRight);
+  const pullPattern = parsed.pattern === "row" || parsed.pattern === "plank" || parsed.pattern === "pushup" || parsed.exerciseId === "row" || parsed.exerciseId === "twoHandRow" || parsed.exerciseId === "plank" || parsed.exerciseId === "pushup";
+  const elbowAngleWorking = pullPattern
+    ? Math.min(elbowLeft, elbowRight)
+    : (cameraAngle === "side" ? elbowAngle : Math.min(elbowLeft, elbowRight));
   const spineAngle = jointAngle(ear, shoulder, hip);
   const midPoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   const spineAngleMidline = cameraAngle === "side"
@@ -1723,7 +1769,29 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
   const handRaised = !!(parsed.handPrompt && raised && upright && inFrame);
   const keyVis = [nose, shoulder, hip, knee].filter((p) => vis(p) > 0.4).length;
   const visibility = clamp(keyVis / 4, 0, 1);
-  const haloAngle = Math.atan2(wrist.y - nose.y, wrist.x - nose.x);
+  const leftWristVis = vis(leftWrist);
+  const rightWristVis = vis(rightWrist);
+  const haloHeadGuess = {
+    x: headPoint.x,
+    y: headPoint.y * 0.62 + shoulderMid.y * 0.38,
+  };
+  const wristReach = (point) => Math.hypot((point.x || 0) - haloHeadGuess.x, (point.y || 0) - haloHeadGuess.y);
+  let haloWrist = wrist;
+  if (leftWristVis >= 0.22 && rightWristVis >= 0.22) {
+    // Hands sit on opposite sides of the handle, so the midpoint stays near the
+    // head and barely orbits. Track the wrist that is actually circling.
+    haloWrist = wristReach(leftWrist) >= wristReach(rightWrist) ? leftWrist : rightWrist;
+  } else if (rightWristVis > leftWristVis + 0.08) {
+    haloWrist = rightWrist;
+  } else if (leftWristVis >= 0.18) {
+    haloWrist = leftWrist;
+  }
+  const haloHead = haloHeadGuess;
+  const haloAngle = Math.atan2(haloWrist.y - haloHead.y, haloWrist.x - haloHead.x);
+  const haloAngleLeft = Math.atan2(leftWrist.y - haloHead.y, leftWrist.x - haloHead.x);
+  const haloAngleRight = Math.atan2(rightWrist.y - haloHead.y, rightWrist.x - haloHead.x);
+  const haloWristHeight = clamp((hipMid.y - haloWrist.y) / (Math.abs(shoulderMid.y - hipMid.y) || 0.2), 0, 1.4);
+  const haloWristVis = Math.max(leftWristVis, rightWristVis);
   const bodyLocked = !!(inFrame && coverage.torso);
   const jointVis = {
     spine: Math.min(vis(ear), vis(shoulder), vis(hip)),
@@ -1757,6 +1825,12 @@ export function poseFromLandmarks(landmarks, calibration = null, options = {}) {
     source: "camera",
     landmarks,
     haloAngle,
+    haloAngleLeft,
+    haloAngleRight,
+    haloWristHeight,
+    haloWristVis,
+    haloWristVisLeft: leftWristVis,
+    haloWristVisRight: rightWristVis,
     twistAngle: ((lShoulder.x + rShoulder.x) / 2) - ((lHip.x + rHip.x) / 2),
     wristSpan: Math.abs(g(15).x - g(16).x),
     framing: parts,

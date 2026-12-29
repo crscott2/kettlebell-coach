@@ -99,6 +99,7 @@ export function createPoseController(onFrame, onStatus) {
     calibration: null,
     cameraAngle: "side",
     handPrompt: false,
+    activeSide: null,
   };
   let running = false;
   let raf = 0;
@@ -559,10 +560,14 @@ export function createPoseController(onFrame, onStatus) {
           const result = landmarker.detectForVideo(video, now);
           const rawLandmarks = result && result.landmarks && result.landmarks[0];
           const landmarks = completeLowerBody(landmarkSmoother.apply(rawLandmarks, now));
-          lastWorkingSide = pickWorkingSide(landmarks, lastWorkingSide);
+          const activeSide = options.activeSide === "left" || options.activeSide === "right" ? options.activeSide : null;
+          lastWorkingSide = activeSide || pickWorkingSide(landmarks, lastWorkingSide);
           pose = poseFromLandmarks(landmarks, options.calibration || null, {
             cameraAngle: options.cameraAngle || options.view || "side",
             preferredSide: lastWorkingSide,
+            activeSide,
+            pattern: options.pattern,
+            exerciseId: options.exerciseId,
             handPrompt: options.handPrompt === true,
           });
           lastWorkingSide = pose.workingSide || lastWorkingSide;
