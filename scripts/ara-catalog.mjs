@@ -35,30 +35,30 @@ export const CATEGORIES = {
     ...rep(20, "Twenty", [{ id: "rep-20b", rep: 20, text: "Twenty. That'll do." }]),
   ],
   form_corrections: [
-    { id: "form-spine-01", text: "Neutral spine. Keep the chest proud." },
-    { id: "form-spine-02", text: "Flatten the back before you pull." },
-    { id: "form-spine-03", text: "Long neck. Don't chase the bell with your chin." },
-    { id: "form-spine-04", text: "Ribs down, crown up." },
-    { id: "form-spine-05", text: "You're rounding. Pause and stack the ribs." },
-    { id: "form-spine-06", text: "Eyes a few feet ahead, not in your lap." },
-    { id: "form-hinge-01", text: "Hips back. The knees are just along for the ride." },
-    { id: "form-hinge-02", text: "Sit deeper into the hinge, then stand." },
-    { id: "form-hinge-03", text: "That hinge was short. Reach the hips back." },
+    { id: "form-spine-01", text: "Chest up, stay long." },
+    { id: "form-spine-02", text: "Flat back, then pull." },
+    { id: "form-spine-03", text: "Keep your neck long." },
+    { id: "form-spine-04", text: "Stand tall and proud." },
+    { id: "form-spine-05", text: "Pause. Flatten your back." },
+    { id: "form-spine-06", text: "Eyes forward, not down." },
+    { id: "form-hinge-01", text: "Push your hips back." },
+    { id: "form-hinge-02", text: "Hips back, then stand." },
+    { id: "form-hinge-03", text: "Reach hips farther back." },
     { id: "form-hinge-04", text: "Bell close on the way down." },
-    { id: "form-knee-01", text: "Soft knees at the bottom. Don't dive forward." },
-    { id: "form-knee-02", text: "Knees track over the midfoot." },
-    { id: "form-knee-03", text: "That's a squat hiding in a swing. Hinge instead." },
-    { id: "form-lock-01", text: "Stand all the way up. Glutes finish the rep." },
-    { id: "form-lock-02", text: "Lockout means tall, not a lean back." },
-    { id: "form-lock-03", text: "Float the bell with the hips, not the arms." },
-    { id: "form-brace-01", text: "Brace before you move. Then hinge." },
+    { id: "form-knee-01", text: "Soft knees, chest up." },
+    { id: "form-knee-02", text: "Knees follow your toes." },
+    { id: "form-knee-03", text: "Hinge, don't squat." },
+    { id: "form-lock-01", text: "Stand all the way up." },
+    { id: "form-lock-02", text: "Finish tall, don't lean." },
+    { id: "form-lock-03", text: "Let the hips lift it." },
+    { id: "form-brace-01", text: "Brace, then move." },
     { id: "form-brace-02", text: "Shoulders away from the ears." },
-    { id: "form-carry-01", text: "Level shoulders. Don't lean into the carry." },
-    { id: "form-carry-02", text: "Switch the grip. Same tall trunk." },
-    { id: "form-plank-01", text: "Plank line from crown to heel." },
-    { id: "form-plank-02", text: "Hips quiet. Let the arms do the reaching." },
-    { id: "form-reset-01", text: "Reset. One clean breath, then the next rep." },
-    { id: "form-reset-02", text: "Finish tall. Then we go again." },
+    { id: "form-carry-01", text: "Shoulders level, stand tall." },
+    { id: "form-carry-02", text: "Switch hands, stay tall." },
+    { id: "form-plank-01", text: "Make one long line." },
+    { id: "form-plank-02", text: "Keep those hips quiet." },
+    { id: "form-reset-01", text: "Reset, then next rep." },
+    { id: "form-reset-02", text: "Finish tall. Nice." },
   ],
   encouragement: [
     { id: "enc-warm-01", phase: "warm", text: "Ease in. Groove before grind." },
@@ -178,6 +178,10 @@ export const CATEGORIES = {
     { id: "howto-handToHandCurl", text: "Hand-to-Hand Curl, let's go! Stand tall holding the kettlebell in one hand. Curl it up toward your shoulder, pass it smoothly to your other hand in front of your chest, and lower it down. Keep alternating hands. Nice and easy does it!" },
     { id: "howto-kickback", text: "Single-Arm Triceps Kickback, let's fire up those arms! Start with the kettlebell in your left hand. Lean forward with a flat back, rest your right hand on your thigh, bend your left elbow to your side, and straighten your arm straight back without swinging your shoulder. You've got this!" },
     { id: "howto-curlPullover", text: "Curl Pullover, here we go! Stand tall holding the sides of the handle with both hands. Curl the kettlebell up to your chest, lift it smoothly up and just behind your head with bent elbows, then bring it back over and lower it down. Smooth all the way, nice work!" },
+    { id: "howto-gobletReverseLunge", text: "Goblet reverse lunge! Hold the bell tight at your chest by the horns. Step one foot straight back, drop your back knee toward the floor with a tall chest, then drive back up to standing. Alternate sides smoothly." },
+    { id: "howto-floorPress", text: "Kettlebell floor press! Lie flat on your back with knees bent and feet planted. Hold the bell by the horns over your chest, elbows resting gently on the floor, then press straight up to lockout and lower with control." },
+    { id: "howto-cleanAndPress", text: "Single-arm clean and press! Start on your left hand. Hinge slightly, zip the bell smoothly up into the front rack with a straight wrist, then press straight overhead to lockout. Lower back to the rack, then hinge down cleanly. Switch hands halfway." },
+    { id: "howto-turkishGetUp", text: "Turkish get-up! Lie back with one arm locked straight toward the ceiling. Roll onto your elbow, press to a tall hand, sweep your back leg under to half-kneeling, and stand up tall — eyes on the bell the whole way. Reverse smoothly back down." },
   ],
 };
 
@@ -203,8 +207,8 @@ export function validateCatalog() {
   const errors = [];
   const clips = allClips();
   const ids = new Set();
-  if (clips.length < 160 || clips.length > 170) {
-    errors.push(`Expected 160–170 clips, found ${clips.length}`);
+  if (clips.length < 160 || clips.length > 180) {
+    errors.push(`Expected 160–180 clips, found ${clips.length}`);
   }
   for (const clip of clips) {
     if (!clip.id || !clip.text) errors.push(`Missing id or text in ${clip.category}`);

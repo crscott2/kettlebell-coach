@@ -74,14 +74,15 @@ const HINGE_CLIP = /hinge-|lock-01|brace-01/;
 const NON_HINGE_MOVES = new Set([
   "overheadPress", "squat", "hornCurl", "handToHandCurl", "plank", "pushup",
   "halo", "russianTwist", "trident", "woodchop", "thruster", "curlPullover", "march",
+  "gobletReverseLunge", "floorPress", "turkishGetUp",
 ]);
 const SIDE_PROMPT_IDS = new Set([
   "prompt-04", "prompt-11", "start-left-hand", "switch-right-hand",
   "switch-left-hand", "switch-halo-right", "switch-woodchop-right",
 ]);
 const MOVE_MARKERS = [
-  { ids: ["deadlift", "row", "twoHandRow", "kickback"], re: /\b(deadlifts?|hinge|car door)\b/i },
-  { ids: ["squat", "thruster"], re: /\b(squats?|goblet)\b/i },
+  { ids: ["deadlift", "row", "twoHandRow", "kickback", "cleanAndPress"], re: /\b(deadlifts?|hinge|car door)\b/i },
+  { ids: ["squat", "thruster", "gobletReverseLunge"], re: /\b(squats?|goblet)\b/i },
   { ids: ["row", "twoHandRow"], re: /\b(bent-over row|one-arm row|two-hand(?:ed)? row|\brows?\b)/i },
   { ids: ["overheadPress", "thruster"], re: /\b(overhead press|press the kettlebell|two-hand overhead)\b/i },
   { ids: ["march"], re: /\b(march(?:ing)?|suitcase|carry)\b/i },
@@ -94,6 +95,10 @@ const MOVE_MARKERS = [
   { ids: ["woodchop"], re: /\b(woodchop(?:pers)?)\b/i },
   { ids: ["kickback"], re: /\b(kickbacks?)\b/i },
   { ids: ["thruster"], re: /\b(thrusters?)\b/i },
+  { ids: ["gobletReverseLunge"], re: /\b(reverse lunge|lunges?)\b/i },
+  { ids: ["floorPress"], re: /\b(floor press)\b/i },
+  { ids: ["cleanAndPress"], re: /\b(clean and press|clean & press)\b/i },
+  { ids: ["turkishGetUp"], re: /\b(turkish get-?up|get-ups?)\b/i },
 ];
 
 export function clipTalksAboutOtherMove(item, exerciseId) {
@@ -136,14 +141,14 @@ function faultNeedles(fault, exerciseId) {
   if (fault === "spine") {
     if (exerciseId === "plank" || exerciseId === "pushup") return ["plank-01", "plank-02", "reset-01"];
     if (exerciseId === "row" || exerciseId === "twoHandRow" || exerciseId === "kickback" || exerciseId === "deadlift") return ["spine-02", "spine-05", "spine-06", "reset-01"];
-    if (exerciseId === "overheadPress" || exerciseId === "thruster") return ["brace-02", "spine-06", "reset-01"];
+    if (exerciseId === "overheadPress" || exerciseId === "thruster" || exerciseId === "cleanAndPress" || exerciseId === "floorPress") return ["brace-02", "spine-06", "reset-01"];
     if (exerciseId === "march") return ["carry-01", "brace-02"];
     if (exerciseId === "halo" || exerciseId === "hornCurl" || exerciseId === "handToHandCurl" || exerciseId === "curlPullover") return ["brace-02", "reset-01", "spine-06"];
     return ["spine-05", "spine-06", "reset-01"];
   }
   if (fault === "depth") {
     if (exerciseId === "plank" || exerciseId === "pushup") return ["plank-02", "reset-01"];
-    if (exerciseId === "squat" || exerciseId === "thruster") return ["knee-01", "knee-02", "reset-01"];
+    if (exerciseId === "squat" || exerciseId === "thruster" || exerciseId === "gobletReverseLunge") return ["knee-01", "knee-02", "reset-01"];
     if (exerciseId === "row" || exerciseId === "twoHandRow") return ["spine-02", "hinge-01", "hinge-04"];
     if (exerciseId === "deadlift") return ["hinge-01", "hinge-02", "hinge-03", "hinge-04"];
     if (exerciseId === "halo") return ["brace-02", "reset-01"];
@@ -154,7 +159,7 @@ function faultNeedles(fault, exerciseId) {
   if (fault === "knees") {
     if (exerciseId === "march") return [];
     if (exerciseId === "swing") return ["knee-03", "knee-01", "hinge-01"];
-    if (exerciseId === "squat" || exerciseId === "thruster") return ["knee-02", "knee-01"];
+    if (exerciseId === "squat" || exerciseId === "thruster" || exerciseId === "gobletReverseLunge") return ["knee-02", "knee-01"];
     if (exerciseId === "plank" || exerciseId === "pushup") return ["plank-01", "reset-01"];
     if (NON_HINGE_MOVES.has(exerciseId)) return ["reset-01", "brace-02"];
     return ["knee-01", "hinge-01"];
@@ -162,7 +167,7 @@ function faultNeedles(fault, exerciseId) {
   if (fault === "lockout") {
     if (exerciseId === "swing") return ["lock-03", "lock-01", "lock-02", "reset-02"];
     if (exerciseId === "deadlift") return ["lock-01", "reset-02"];
-    if (exerciseId === "overheadPress" || exerciseId === "thruster") return ["brace-02", "reset-02"];
+    if (exerciseId === "overheadPress" || exerciseId === "thruster" || exerciseId === "cleanAndPress" || exerciseId === "floorPress" || exerciseId === "turkishGetUp") return ["brace-02", "reset-02"];
     if (exerciseId === "plank" || exerciseId === "pushup") return ["plank-01", "reset-01"];
     return ["reset-02", "brace-02"];
   }
@@ -311,7 +316,7 @@ export class AudioEngine {
   }
 
   setMode(mode) {
-    this.mode = mode === "short" || mode === "chimes" ? mode : "full";
+    this.mode = mode === "short" || mode === "chimes" || mode === "muted" ? mode : "full";
   }
 
   setRepChime(on) {
@@ -419,6 +424,7 @@ export class AudioEngine {
   }
 
   chime(kind) {
+    if (this.mode === "muted") return;
     const ctx = this.context();
     if (!ctx) return;
     if (ctx.state === "suspended") ctx.resume().catch(() => {});
@@ -753,7 +759,7 @@ export class AudioEngine {
   }
 
   allowed(category) {
-    if (this.mode === "chimes") return false;
+    if (this.mode === "chimes" || this.mode === "muted") return false;
     if (this.mode === "short" && !SHORT_OK.has(category)) return false;
     return true;
   }
@@ -798,7 +804,7 @@ export class AudioEngine {
       }
       this.tempoAt = now;
       this.chime("prompt");
-      if (this.mode === "chimes") return;
+      if (this.mode === "chimes" || this.mode === "muted") return;
       const tempo = detail.tempo;
       const clip = this.nextClip("form_corrections", tempoClipFilter(tempo, exerciseId), `tempo:${tempo || "any"}:${exerciseId || "any"}`)
         || this.nextClip("encouragement", (item) => tempoClipFilter(tempo, exerciseId)(item) && clipFitsExercise(item, exerciseId), `tempo-enc:${tempo || "any"}:${exerciseId || "any"}`);

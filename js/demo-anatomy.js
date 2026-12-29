@@ -661,6 +661,10 @@ function jointsFor(exerciseId, u, options = {}) {
   if (id === "woodchop") return woodchopJoints(u);
   if (id === "kickback") return kickbackJoints(u);
   if (id === "curlPullover") return curlPulloverJoints(u);
+  if (id === "gobletReverseLunge") return squatJoints(u);
+  if (id === "floorPress") return pushupJoints(u, false);
+  if (id === "cleanAndPress") return thrusterJoints(u);
+  if (id === "turkishGetUp") return plankJoints(u);
   return deadliftJoints(u);
 }
 

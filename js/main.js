@@ -8,6 +8,8 @@ import {
   programWeek,
   countWeek,
   consecutiveRhythm,
+  workoutStreak,
+  fourWeekCalendar,
   applyDifficulty,
   describeAdjustment,
   momentumPhase,
@@ -66,9 +68,9 @@ import {
   checkLabel,
   POSE_EDGES,
 } from "./engine.js";
-import { DAYS, PROGRAMS, dayPlan, expressPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, DEFAULT_PROGRAM_ID, howtoClipId, sideSwitchClipId, leftHandReadyClipId } from "./program.js";
+import { DAYS, PROGRAMS, EXERCISES, dayPlan, expressPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, DEFAULT_PROGRAM_ID, howtoClipId, sideSwitchClipId, leftHandReadyClipId, PRACTICE_IDS, SOFT_LOCK_COPY, isSoftLocked, recommendedFoundationDay } from "./program.js";
 import { AudioEngine } from "./audio.js";
-import { blocksFor, advanceAfterSet as advanceWorkoutCursor } from "./workout-progress.js";
+import { blocksFor, advanceAfterSet as advanceWorkoutCursor, skipExercise as skipWorkoutExercise } from "./workout-progress.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
 import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, holdPlayback, resumeDemoVideo, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
@@ -134,6 +136,11 @@ let portraitDismissed = false;
 let guideAnimStep = 0;
 let panelAnimStep = 0;
 let cameraSetupOpen = false;
+let homeStep = "picker";
+let previewKind = "foundation";
+let practiceExerciseId = "";
+let progressOpen = false;
+let restPreviewDemo = null;
 const SIDE_GUIDE_HOLD_MS = DEMO_HOLD_MS;
 const PORTRAIT_DISMISS_KEY = "kb-portrait-ok";
 audio.setMode(state.settings.audioMode);
@@ -240,13 +247,19 @@ function mountRotateOverlay() {
     class: "rotate-overlay",
     role: "dialog",
     "aria-modal": "true",
-    "aria-label": "Rotate iPhone to Landscape",
+    "aria-label": "Rotate Your Phone",
     "aria-hidden": "true",
   }, [
     el("div", { class: "rotate-card" }, [
+      el("div", { class: "rotate-brand" }, [
+        el("img", { class: "rotate-logo", src: `assets/icon-192.png?v=${VERSION}`, alt: "", width: "88", height: "88" }),
+        el("h1", { class: "rotate-wordmark", text: "KB Coach" }),
+        el("p", { class: "rotate-kicker", text: "KETTLEBELL COACH" }),
+      ]),
       icon,
-      el("h2", { class: "rotate-title", text: "Rotate iPhone to Landscape" }),
-      el("p", { class: "rotate-copy", text: "Turn sideways for full-screen coaching & Apple TV mirroring" }),
+      el("h2", { class: "rotate-title", text: "Rotate Your Phone" }),
+      el("p", { class: "rotate-copy", text: "Turn to landscape to train." }),
+      el("p", { class: "rotate-foot", text: "Train on your phone or mirror to Apple TV" }),
       el("button", {
         class: "rotate-continue",
         type: "button",
@@ -348,6 +361,7 @@ function leaveLive() {
   panelDemo = null;
   session = null;
   view = "home";
+  homeStep = "picker";
   releaseScreenAwake();
   render();
 }
@@ -484,7 +498,16 @@ function releaseScreenAwake() {
 
 function weekChip() {
   const week = programWeek(state.startedOn);
-  return el("div", { class: "pill", text: `Strength Program · Week ${week}` });
+  return el("button", {
+    class: "pill week-pill",
+    type: "button",
+    "aria-label": `Week ${week} progress`,
+    onClick: () => {
+      audio.unlock();
+      progressOpen = true;
+      render();
+    },
+  }, `Week ${week}`);
 }
 
 function render() {
@@ -500,6 +523,7 @@ function render() {
   else if (view === "framing") root.replaceChildren(renderFraming());
   else if (view === "summary") root.replaceChildren(renderSummary());
   if (modalOpen) root.append(renderSettings());
+  if (progressOpen) root.append(renderProgressDrawer());
   if (guideOpen) {
     root.append(renderGuide());
     startGuideAnim();
@@ -510,75 +534,236 @@ function render() {
 }
 
 function currentHomePlan() {
+  if (previewKind === "express") return expressPlan(state.modifiers);
+  if (previewKind === "practice") return singleExercisePlan(practiceExerciseId || "deadlift", state.modifiers);
   return programPlan(selectedProgram, state.modifiers, selectedDay);
 }
 
-function renderHome() {
-  const plan = currentHomePlan();
+function workoutCards() {
+  const nextDay = recommendedFoundationDay(state.stats.daySessions);
+  return [
+    { id: "foundation", title: "Foundation", sub: `Foundation · Day ${nextDay}`, video: "deadlift", programId: "foundation" },
+    { id: "express", title: "10-Min Express", sub: "10-Min Express", video: "squat", programId: "express" },
+    { id: "complex", title: "KB Complex", sub: "KB Complex", video: "thruster", programId: "complex" },
+    { id: "core", title: "Core Circuit", sub: "Core Circuit", video: "halo", programId: "core" },
+    { id: "arms", title: "Big Arms", sub: "Big Arms", video: "hornCurl", programId: "arms" },
+    { id: "practice", title: "Practice One Exercise", sub: "Practice One Exercise", video: "plank", programId: "practice" },
+  ];
+}
+
+function orderedWorkoutCards() {
+  const cards = workoutCards();
+  const next = cards[0];
+  return [next, ...cards.filter((card) => card.id !== next.id)];
+}
+
+function openPreview(kind) {
+  previewKind = kind;
+  if (kind === "foundation") {
+    selectedProgram = "foundation";
+    selectedDay = recommendedFoundationDay(state.stats.daySessions);
+  } else if (kind === "express") {
+    selectedProgram = "foundation";
+  } else if (kind === "practice") {
+    homeStep = "practice";
+    render();
+    return;
+  } else {
+    selectedProgram = kind;
+  }
+  homeStep = "preview";
+  render();
+}
+
+function cameraReadyChip() {
+  const ready = state.settings.demo || poseStatus.streamActive || poseStatus.trackerReady;
+  return el("div", { class: `camera-ready${ready ? " is-on" : ""}` }, [
+    el("span", { class: "camera-ready-dot" }),
+    el("span", { text: ready ? "Camera Ready" : "Camera Setup" }),
+  ]);
+}
+
+function renderWorkoutPicker() {
+  const nextDay = recommendedFoundationDay(state.stats.daySessions);
+  return el("div", { class: "shell home-shell" }, [
+    el("header", { class: "topbar home-top" }, [
+      el("p", { class: "home-kicker", text: "Choose a workout" }),
+      el("div", { class: "top-actions" }, [weekChip(), settingsButton()]),
+    ]),
+    el("div", { class: "workout-grid", role: "list" }, orderedWorkoutCards().map((card, index) => {
+      const upNext = index === 0;
+      const locked = isSoftLocked({ programId: card.programId, stats: state.stats });
+      const node = el("button", {
+        class: `workout-card${upNext ? " is-up-next" : ""}${locked ? " is-soft-lock" : ""}`,
+        type: "button",
+        "data-workout": card.id,
+        onClick: () => {
+          audio.unlock();
+          openPreview(card.id);
+        },
+      }, [
+        upNext ? el("span", { class: "up-next-badge", text: "UP NEXT" }) : null,
+        el("span", { class: "workout-card-title", text: upNext && card.id === "foundation" ? `Foundation · Day ${nextDay}` : card.title }),
+        el("video", {
+          class: "workout-card-video",
+          src: `assets/videos/${card.video}.mp4?v=${VERSION}`,
+          muted: true,
+          loop: true,
+          playsinline: true,
+          autoplay: true,
+        }),
+        locked ? el("span", { class: "soft-lock-copy", text: SOFT_LOCK_COPY }) : null,
+      ]);
+      const video = node.querySelector("video");
+      if (video) {
+        video.muted = true;
+        video.playsInline = true;
+        video.play().catch(() => {});
+      }
+      return node;
+    })),
+  ]);
+}
+
+function previewPlan() {
+  if (previewKind === "express") return expressPlan(state.modifiers);
+  if (previewKind === "practice") return singleExercisePlan(practiceExerciseId || "deadlift", state.modifiers);
+  return programPlan(previewKind === "foundation" ? "foundation" : previewKind, state.modifiers, selectedDay);
+}
+
+function renderSessionPreview() {
+  const plan = previewPlan();
   const minutes = estimateMinutes(plan);
-  const goal = state.settings.sessionsPerWeek;
-  const done = countWeek(state.logs);
-  const rhythm = consecutiveRhythm(state.logs, goal);
-  const phase = phaseIndex(state.stats.daySessions);
-  const homeExercises = plan.homeExercises || plan.exercises;
-  const foundation = selectedProgram === "foundation";
-  return el("div", { class: "shell" }, [
-    el("header", { class: "topbar" }, [brand(), el("div", { class: "top-actions" }, [weekChip(), tvButton(), settingsButton()])]),
-    el("div", { class: "home" }, [
-      el("section", { class: "session" }, [
-        el("div", { class: "kicker-row" }, [
-          el("p", { class: "kicker", text: "Today's session" }),
-        ]),
-        el("div", { class: "program-switch", role: "tablist", "aria-label": "Program" }, PROGRAMS.map((program) => el("button", {
-          class: `program-btn${program.id === selectedProgram ? " is-selected" : ""}`,
+  const exercises = plan.homeExercises || plan.exercises;
+  const foundation = previewKind === "foundation";
+  const title = foundation ? "Foundation" : previewKind === "express" ? "10-Min Express" : previewKind === "practice" ? (EXERCISES[practiceExerciseId] && EXERCISES[practiceExerciseId].name) || "Practice" : plan.programName || plan.name;
+  return el("div", { class: "shell home-shell" }, [
+    el("header", { class: "topbar home-top" }, [
+      el("button", {
+        class: "back-workouts",
+        type: "button",
+        onClick: () => {
+          homeStep = previewKind === "practice" ? "practice" : "picker";
+          render();
+        },
+      }, "‹ Workouts"),
+      foundation ? el("div", { class: "day-switch", role: "tablist", "aria-label": "Foundation day" }, DAYS.map((day) => {
+        const suggested = suggestedDayId(state.stats.daySessions);
+        const selected = day.id === selectedDay;
+        return el("button", {
+          class: `day-btn${selected ? " is-selected" : ""}${day.id === suggested ? " is-suggested" : ""}`,
           type: "button",
-          "data-program": program.id,
+          "aria-pressed": selected ? "true" : "false",
           onClick: () => {
-            selectedProgram = program.id;
+            selectedDay = day.id;
             render();
           },
-        }, program.short))),
-        el("h1", { class: "title", text: foundation ? `Day ${plan.id}: ${plan.name}` : plan.name }),
-        el("p", { class: "program-badge", text: plan.badge || "" }),
-        plan.note ? el("p", { class: "program-note", text: plan.note }) : null,
-        el("p", { class: "sub", text: plan.amrap ? "20 min · As many clean rounds as you can" : `~${minutes} min · Full session` }),
-        el("div", { class: "rhythm" }, [
-          el("div", { class: "pips" }, Array.from({ length: goal }, (_, index) => el("span", { class: `pip${index < done ? " is-filled" : ""}` }))),
-          el("span", {}, [
-            el("b", { text: `${Math.min(done, goal)} of ${goal}` }),
-            " this week",
-          ]),
-          el("span", { class: "hint", text: rhythm > 0 ? `Rhythm held ${rhythm} week${rhythm === 1 ? "" : "s"}` : "Any days count" }),
-        ]),
-        foundation ? el("div", { class: "day-switch", role: "tablist", "aria-label": "Foundation day" }, DAYS.map((day) => {
-          const suggested = suggestedDayId(state.stats.daySessions);
-          const selected = day.id === selectedDay;
-          return el("button", {
-            class: `day-btn${selected ? " is-selected" : ""}${day.id === suggested ? " is-suggested" : ""}`,
-            type: "button",
-            "aria-pressed": selected ? "true" : "false",
-            onClick: () => {
-              selectedDay = day.id;
-              render();
-            },
-          }, [
-            el("span", { class: "day-btn-label", text: `Day ${day.id}` }),
-            day.id === suggested ? el("span", { class: "day-suggested", text: "Suggested" }) : null,
-          ]);
-        })) : null,
-        el("ol", { class: "exercises" }, homeExercises.map((exercise, index) => homeExerciseRow(exercise, index))),
+        }, [
+          el("span", { class: "day-btn-label", text: `Day ${day.id}` }),
+          day.id === suggested ? el("span", { class: "day-suggested", text: "Suggested" }) : null,
+        ]);
+      })) : el("div"),
+      el("div", { class: "top-actions" }, [weekChip(), settingsButton()]),
+    ]),
+    el("div", { class: "preview-layout" }, [
+      el("section", { class: "preview-main" }, [
+        el("h1", { class: "title", text: title }),
+        el("p", { class: "sub", text: plan.amrap ? "20 min · As many clean rounds as you can" : (plan.name || "") }),
+        el("ol", { class: "exercises preview-exercises" }, exercises.map((exercise, index) => homeExerciseRow(exercise, index))),
       ]),
-      el("aside", { class: "rail" }, [
-        renderCameraSetup(),
-        el("div", { class: "home-actions" }, [
-          el("button", { class: "start-btn", type: "button", onClick: () => { audio.unlock(); start("program", false); } }, [svgIcon("M8 5l12 7-12 7z", "#1A1C1E"), "Full"]),
-          el("button", { class: "express-btn", type: "button", onClick: () => { audio.unlock(); start("express", false); } }, [
-            el("b", { text: "Short" }),
-            el("span", { text: "10-Min Express" }),
-          ]),
-          progressionCard(phase),
-        ]),
+      el("aside", { class: "preview-rail" }, [
+        el("video", {
+          class: "preview-hero-video",
+          src: `assets/videos/${(exercises[0] && exercises[0].id) || "deadlift"}.mp4?v=${VERSION}`,
+          muted: true,
+          loop: true,
+          playsinline: true,
+          autoplay: true,
+        }),
+        el("p", { class: "preview-meta", text: `${exercises.length} exercise${exercises.length === 1 ? "" : "s"} · ~${minutes} min` }),
+        cameraReadyChip(),
+        el("button", {
+          class: "start-btn start-workout-btn",
+          type: "button",
+          onClick: () => {
+            audio.unlock();
+            if (previewKind === "express") start("express", false);
+            else if (previewKind === "practice") start("single", false, practiceExerciseId);
+            else start("program", false);
+          },
+        }, [svgIcon("M8 5l12 7-12 7z", "#1A1C1E"), "START WORKOUT"]),
       ]),
+    ]),
+  ]);
+}
+
+function renderPracticePicker() {
+  return el("div", { class: "shell home-shell" }, [
+    el("header", { class: "topbar home-top" }, [
+      el("button", {
+        class: "back-workouts",
+        type: "button",
+        onClick: () => {
+          homeStep = "picker";
+          render();
+        },
+      }, "‹ Workouts"),
+      el("p", { class: "home-kicker", text: "Practice One Exercise" }),
+      el("div", { class: "top-actions" }, [weekChip(), settingsButton()]),
+    ]),
+    el("div", { class: "practice-grid" }, PRACTICE_IDS.map((id) => {
+      const exercise = EXERCISES[id];
+      const locked = isSoftLocked({ exerciseId: id, stats: state.stats });
+      return el("button", {
+        class: `practice-card${locked ? " is-soft-lock" : ""}`,
+        type: "button",
+        "data-exercise": id,
+        onClick: () => {
+          audio.unlock();
+          practiceExerciseId = id;
+          previewKind = "practice";
+          homeStep = "preview";
+          render();
+        },
+      }, [
+        el("span", { class: "workout-card-title", text: exercise.name }),
+        locked ? el("span", { class: "soft-lock-copy", text: SOFT_LOCK_COPY }) : null,
+      ]);
+    })),
+  ]);
+}
+
+function renderHome() {
+  if (homeStep === "practice") return renderPracticePicker();
+  if (homeStep === "preview") return renderSessionPreview();
+  return renderWorkoutPicker();
+}
+
+function renderProgressDrawer() {
+  const week = programWeek(state.startedOn);
+  const streak = workoutStreak(state.logs);
+  const weeks = fourWeekCalendar(state.logs);
+  const labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  return el("div", { class: "progress-modal", onClick: (event) => { if (event.target.classList.contains("progress-modal")) { progressOpen = false; render(); } } }, [
+    el("div", { class: "card progress-drawer", role: "dialog", "aria-modal": "true", "aria-label": "Progress" }, [
+      el("div", { class: "progress-head" }, [
+        el("div", {}, [
+          el("p", { class: "kicker", text: `WEEK ${week} · PROGRESS` }),
+          el("h2", { class: "title", text: "Your training rhythm" }),
+        ]),
+        el("button", { class: "ghost-btn", type: "button", onClick: () => { progressOpen = false; render(); } }, "Close"),
+      ]),
+      el("div", { class: "streak-banner" }, [
+        el("b", { text: `${streak}-workout streak` }),
+        el("span", { text: "Keep the rhythm going" }),
+      ]),
+      el("div", { class: "cal-head" }, labels.map((label) => el("span", { text: label }))),
+      el("div", { class: "cal-grid" }, weeks.flatMap((row) => row.map((cell) => el("i", {
+        class: `cal-dot${cell.done ? " is-done" : ""}${cell.today ? " is-today" : ""}${cell.future ? " is-future" : ""}`,
+        title: cell.date,
+      })))),
+      el("p", { class: "help", text: "Completed workouts light up on the days you trained." }),
+      progressionCard(phaseIndex(state.stats.daySessions)),
     ]),
   ]);
 }
@@ -1030,9 +1215,20 @@ async function start(kind, forceDemo, exerciseId) {
 }
 
 function audioModeLabel(mode = state.settings.audioMode) {
-  if (mode === "short") return "Short";
-  if (mode === "chimes") return "Muted";
-  return "Voice";
+  if (mode === "chimes") return "Beeps Only";
+  if (mode === "muted") return "Muted";
+  if (mode === "short") return "Ara + Beeps";
+  return "Ara + Beeps";
+}
+
+function cycleAudioMode() {
+  const order = ["full", "chimes", "muted"];
+  const currentMode = order.includes(state.settings.audioMode) ? state.settings.audioMode : "full";
+  const next = order[(order.indexOf(currentMode) + 1) % order.length];
+  state.settings.audioMode = next;
+  audio.setMode(next);
+  persist();
+  return next;
 }
 
 function stanceCalibration(angle) {
@@ -1123,6 +1319,55 @@ function enterCelebrate() {
   session.phase = "celebrate";
   session.celebrateLeft = 650;
   session.advancing = false;
+}
+
+function skipCurrentExercise() {
+  if (!session || session.advancing) return;
+  if (session.phase !== "work" && session.phase !== "ready" && session.phase !== "rest") return;
+  const exercise = current();
+  if (!exercise) return;
+  session.advancing = true;
+  const nextCursor = skipWorkoutExercise({
+    plan: session.plan,
+    index: session.index,
+    block: session.block,
+    phase: "work",
+    roundsCompleted: session.roundsCompleted || 0,
+    finished: false,
+    visited: session.visitedBlocks || [],
+  });
+  session.visitedBlocks = nextCursor.visited;
+  audio.flushForTransition(exercise.id);
+  if (nextCursor.ignored) {
+    session.advancing = false;
+    return;
+  }
+  if (nextCursor.phase === "finish") {
+    session.phase = "finish";
+    session.promptedFor = "";
+    session.advancing = false;
+    paint(session.lastPose);
+    return;
+  }
+  const exerciseChanged = nextCursor.index !== session.index;
+  session.index = nextCursor.index;
+  session.block = nextCursor.block;
+  session.roundsCompleted = nextCursor.roundsCompleted || 0;
+  session.counter.reset();
+  if (exerciseChanged) {
+    const next = current();
+    session.counter = createRepCounter(next.pattern, next.id);
+    pose.setOptions({ pattern: next.pattern, exerciseId: next.id, form: session.formMode, activeSide: activeTrackingSide() });
+    audio.setExercise(next.id);
+  }
+  session.phase = nextCursor.sideSwitch ? "ready" : "rest";
+  if (session.phase === "rest") {
+    const upcoming = current();
+    session.restLeft = Math.max(exercise.rest, upcoming && upcoming.rest ? upcoming.rest : exercise.rest) * 1000;
+    audio.cue("rest");
+  }
+  session.advancing = false;
+  paint(session.lastPose);
 }
 
 function advanceAfterSet() {
@@ -1230,6 +1475,7 @@ function completeWorkout() {
   if (!session || session.saved) return;
   session.saved = true;
   session.phase = "done";
+  if (guideOpen) closeGuide();
   stopVoiceListen();
   stopPanelAnim();
   const cleanPct = cleanPercent();
@@ -1264,6 +1510,8 @@ function completeWorkout() {
     cleanestExercise: recap.cleanestExercise,
     topFormLeak: recap.topFormLeak,
     exerciseSummary: recap.exerciseSummary,
+    exerciseCount: (session.plan.homeExercises || session.plan.exercises || []).length,
+    exercisesCompleted: (session.plan.homeExercises || session.plan.exercises || []).length,
     faultCounts: recap.faultCounts,
     bellWeightLb: loadLb,
   };
@@ -1434,7 +1682,7 @@ function tutorialSequence() {
 }
 
 function speakTutorial() {
-  if (state.settings.audioMode === "chimes") return;
+  if (state.settings.audioMode === "chimes" || state.settings.audioMode === "muted") return;
   const plan = tutorialClipPlan();
   const clip = audio.clipById(plan.id);
   if (clip) audio.playClip(clip, { preempt: true });
@@ -1443,7 +1691,7 @@ function speakTutorial() {
 
 function speakHelp() {
   if (!session) return;
-  if (state.settings.audioMode === "chimes") {
+  if (state.settings.audioMode === "chimes" || state.settings.audioMode === "muted") {
     audio.chime("prompt");
     return;
   }
@@ -1742,6 +1990,8 @@ function renderLive() {
       el("span", { class: "voice-label", text: "\"help\" · \"done\"" }),
     ]),
     pause: el("button", { class: "pause-btn", type: "button", text: "Pause" }),
+    skipExercise: el("button", { class: "skip-exercise-btn", type: "button", text: "Skip" }),
+    audioToggle: el("button", { class: "audio-toggle-pill", type: "button", text: audioModeLabel() }),
     formDots: el("div", { class: "form-dots", "aria-label": "Form checks" }, [0, 1, 2].map(() => el("i"))),
     big: el("div", { class: "big-num", text: "0 / 10" }),
     of: el("div", { class: "big-of", text: "" }),
@@ -1757,6 +2007,11 @@ function renderLive() {
     veilCopy: el("p", { class: "veil-copy", text: "Stand 4–6 ft away with head to knees in frame." }),
     restClock: el("div", { class: "rest-clock is-hidden", text: "0:40" }),
     restStance: el("div", { class: "rest-stance", text: "NEXT · SIDE VIEW" }),
+    restUpNext: el("div", { class: "rest-up-next is-hidden" }, [
+      el("p", { class: "rest-up-kicker", text: "Up Next" }),
+      el("p", { class: "rest-up-title", text: "" }),
+      el("video", { class: "rest-up-video", muted: true, loop: true, playsinline: true, autoplay: true }),
+    ]),
     handMeter: el("div", { class: "hand-meter", "aria-hidden": "true" }, [
       el("div", { class: "hand-ring" }, [el("div", { class: "hand-ring-fill" })]),
       el("div", { class: "hand-meter-label", text: "Raise a hand to continue" }),
@@ -1808,6 +2063,15 @@ function renderLive() {
   };
   liveRefs.pauseTitle = liveRefs.pauseVeil.querySelector("h2");
   bindTap(liveRefs.exit, () => leaveLive());
+  liveRefs.skipExercise.addEventListener("click", () => {
+    audio.unlock();
+    skipCurrentExercise();
+  });
+  liveRefs.audioToggle.addEventListener("click", () => {
+    audio.unlock();
+    cycleAudioMode();
+    liveRefs.audioToggle.textContent = audioModeLabel();
+  });
   liveRefs.pause.addEventListener("click", () => {
     audio.unlock();
     if (!session) return;
@@ -1836,6 +2100,7 @@ function renderLive() {
       liveRefs.veilTitle,
       liveRefs.restClock,
       liveRefs.restStance,
+      liveRefs.restUpNext,
       liveRefs.veilCopy,
       liveRefs.frameChips,
       liveRefs.handMeter,
@@ -1935,6 +2200,8 @@ function renderLive() {
         liveRefs.voiceHint,
       ]),
       el("div", { class: "top-actions" }, [
+        liveRefs.audioToggle,
+        liveRefs.skipExercise,
         liveRefs.status,
         liveRefs.pause,
       ]),
@@ -2099,6 +2366,23 @@ function paint(poseFrame) {
     liveRefs.restStance.classList.toggle("is-on", preview);
     liveRefs.restStance.textContent = restStanceBadge(cameraAngleForExercise(exercise));
   }
+  if (liveRefs.restUpNext) {
+    const upcoming = restUpcomingExercise();
+    liveRefs.restUpNext.classList.toggle("is-hidden", !(showVeil && resting && upcoming));
+    if (showVeil && resting && upcoming) {
+      const title = liveRefs.restUpNext.querySelector(".rest-up-title");
+      const video = liveRefs.restUpNext.querySelector("video");
+      if (title) title.textContent = `Up Next: ${upcoming.name} · ${formatDose(upcoming)}`;
+      if (video) {
+        const src = `assets/videos/${upcoming.id}.mp4?v=${VERSION}`;
+        if (video.getAttribute("src") !== src) video.setAttribute("src", src);
+        video.muted = true;
+        video.play().catch(() => {});
+      }
+    }
+  }
+  if (liveRefs.skipExercise) liveRefs.skipExercise.classList.toggle("is-hidden", session.phase !== "work");
+  if (liveRefs.audioToggle) liveRefs.audioToggle.textContent = audioModeLabel();
   paintHandMeter(liveRefs.handMeter, showVeil && !resting);
   paintFramingChips(poseFrame);
   paintCalibHud(poseFrame, showCalibrate && !showCameraCard);
@@ -2514,6 +2798,8 @@ function drawLiveStage(poseFrame) {
 function renderSummary() {
   if (!summary) return renderHome();
   const mins = Math.max(1, Math.round(summary.duration / 60));
+  const clock = `${Math.floor(summary.duration / 60)}:${String(summary.duration % 60).padStart(2, "0")}`;
+  const streak = workoutStreak(state.logs);
   const sync = summary.sync || { status: "idle" };
   const syncText = {
     idle: "Not synced yet",
@@ -2523,49 +2809,29 @@ function renderSummary() {
     synced: "Synced to GitHub",
     error: sync.error || "Sync failed",
   }[sync.status] || "Not synced yet";
-  return el("div", { class: "shell" }, [
-    el("header", { class: "topbar" }, [brand(), el("div", { class: "top-actions" }, [weekChip(), settingsButton()])]),
-    el("div", { class: "summary-grid" }, [
-      el("section", { class: "card score-card" }, [
-        el("p", { class: "kicker", text: "Session complete" }),
-        el("h1", { class: "title", text: summary.programName || summary.program }),
-        summary.roundsCompleted != null ? el("p", { class: "sub", text: `${summary.roundsCompleted} round${summary.roundsCompleted === 1 ? "" : "s"} completed` }) : null,
-        el("div", { class: "score-num" }, [String(summary.formScore ?? summary.cleanPct), el("span", { text: "% form" })]),
-        el("div", { class: "form-recap" }, [
-          el("div", { class: "form-recap-row" }, [
-            el("span", { class: "form-recap-kicker", text: "Cleanest" }),
-            el("b", { text: summary.cleanestExercise || "No counted reps yet" }),
-          ]),
-          el("div", { class: "form-recap-row" }, [
-            el("span", { class: "form-recap-kicker", text: "Watch next" }),
-            el("b", { text: summary.topFormLeak || "Clean session — no major form leaks" }),
-          ]),
-        ]),
-        el("div", { class: "stat-grid" }, [
-          stat(String(summary.totalReps), "Reps"),
-          stat(`${mins}m`, "Duration"),
-          stat(summary.roundsCompleted != null ? String(summary.roundsCompleted) : String(summary.weeklyCount), summary.roundsCompleted != null ? "Rounds" : "This week"),
-        ]),
-        el("ul", { class: "pr-list" }, (summary.prs.length ? summary.prs : ["Solid session. No new marks — the work still counts."]).map((item) => el("li", { text: item }))),
-        summary.newMilestones && summary.newMilestones.length
-          ? el("div", { class: "miles" }, summary.newMilestones.map((item) => el("span", { text: `Unlocked · ${item.label}` })))
-          : null,
+  return el("div", { class: "shell finish-shell" }, [
+    el("section", { class: "finish-recap" }, [
+      el("p", { class: "kicker", text: "Workout Complete" }),
+      el("div", { class: "finish-check", text: "✓" }),
+      el("h1", { class: "title", text: "Workout Complete" }),
+      el("div", { class: "streak-badge", text: `${streak}-workout streak` }),
+      el("div", { class: "finish-stats" }, [
+        stat(String(summary.totalReps), "Total reps"),
+        stat(clock, "Total time"),
+        stat(`${summary.exercisesCompleted || (summary.exerciseSummary && summary.exerciseSummary.length) || 0} / ${summary.exerciseCount || (summary.exerciseSummary && summary.exerciseSummary.length) || 0}`, "Exercises"),
       ]),
-      el("section", { class: "card done-card" }, [
-        el("p", { class: "kicker", text: "How was that?" }),
-        el("h2", { class: "title", text: "One tap tunes the next session" }),
-        el("div", { class: "choice-row" }, [
-          choice("easy", "Too easy"),
-          choice("right", "Just right"),
-          choice("tough", "Tough"),
-        ]),
-        summary.difficulty ? el("p", { class: "sub", text: describeAdjustment(summary.difficulty, state.modifiers) }) : el("p", { class: "sub", text: "Too easy adds reps. Tough adds rest. Just right stays put." }),
-        el("div", { class: `sync-badge${sync.status === "synced" ? " is-ok" : sync.status === "error" ? " is-bad" : ""}`, text: syncText }),
-        el("div", { class: "row-actions" }, [
-          el("button", { class: "ghost-btn", type: "button", onClick: () => copySummary(summary) }, "Copy Summary for Ara"),
-          el("button", { class: "ghost-btn", type: "button", onClick: () => pushSummary({ manual: true }) }, "Sync now"),
-          el("button", { class: "start-btn", type: "button", onClick: () => { if (!summary.difficulty) pushSummary(); releaseScreenAwake(); view = "home"; session = null; render(); } }, "Done"),
-        ]),
+      el("p", { class: "kicker", text: "How did that feel?" }),
+      el("div", { class: "choice-row effort-row" }, [
+        choice("easy", "Easy"),
+        choice("right", "Just Right"),
+        choice("tough", "Hard"),
+      ]),
+      summary.difficulty ? el("p", { class: "sub", text: describeAdjustment(summary.difficulty, state.modifiers) }) : el("p", { class: "sub", text: "One tap saves how the session felt." }),
+      el("div", { class: `sync-badge${sync.status === "synced" ? " is-ok" : sync.status === "error" ? " is-bad" : ""}`, text: syncText }),
+      el("div", { class: "row-actions" }, [
+        el("button", { class: "ghost-btn", type: "button", onClick: () => copySummary(summary) }, "Copy Summary for Ara"),
+        el("button", { class: "ghost-btn", type: "button", onClick: () => pushSummary({ manual: true }) }, "Sync now"),
+        el("button", { class: "start-btn", type: "button", onClick: () => { if (!summary.difficulty) pushSummary(); releaseScreenAwake(); view = "home"; homeStep = "picker"; session = null; render(); } }, "Done"),
       ]),
     ]),
   ]);
@@ -2691,6 +2957,11 @@ function restNextCopy(exercise) {
   const set = liveSetIndex(exercise, session.block);
   const side = sideHudLabel(exercise, 0);
   return `Next: Set ${set} of ${exercise.sets} · ${side}`;
+}
+
+function restUpcomingExercise() {
+  if (!session) return null;
+  return current();
 }
 
 function currentTutorial() {
@@ -3163,20 +3434,26 @@ function renderSettings() {
         ".",
       ]),
     ]),
+    settingsCard("Training", [
+      tvButton(),
+      fullScreenTvButton(),
+      progressionCard(phaseIndex(state.stats.daySessions)),
+      el("p", { class: "help", text: "TV Mirror Mode and progression live in Settings or Week N." }),
+    ]),
     settingsCard("Audio", [
-      el("div", { class: "seg" }, ["full", "short", "chimes"].map((mode) => el("button", {
-        class: `ghost-btn${state.settings.audioMode === mode ? " is-on" : ""}`,
+      el("div", { class: "seg" }, ["full", "chimes", "muted"].map((mode) => el("button", {
+        class: `ghost-btn${state.settings.audioMode === mode || (mode === "full" && state.settings.audioMode === "short") ? " is-on" : ""}`,
         type: "button",
         onClick: () => {
           audio.unlock();
           state.settings.audioMode = mode;
           audio.setMode(mode);
           persist();
-          if (mode !== "chimes") audio.preview();
+          if (mode !== "chimes" && mode !== "muted") audio.preview();
           closeSettings();
           openSettings();
         },
-      }, { full: "Full Coach", short: "Short Cues", chimes: "Chimes Only" }[mode]))),
+      }, { full: "Ara + Beeps", chimes: "Beeps Only", muted: "Muted" }[mode]))),
       el("button", {
         class: `ghost-btn rep-chime-toggle${state.settings.repChime !== false ? " is-on" : ""}`,
         type: "button",
@@ -3197,7 +3474,7 @@ function renderSettings() {
         type: "button",
         onClick: () => {
           audio.unlock();
-          if (state.settings.audioMode === "chimes") {
+          if (state.settings.audioMode === "chimes" || state.settings.audioMode === "muted") {
             state.settings.audioMode = "full";
             audio.setMode("full");
             persist();

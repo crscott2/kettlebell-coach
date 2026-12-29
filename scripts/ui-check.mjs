@@ -1,0 +1,155 @@
+import fs from "node:fs";
+import path from "node:path";
+import puppeteer from "puppeteer-core";
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const outDir = "/opt/cursor/artifacts";
+fs.mkdirSync(outDir, { recursive: true });
+
+const chrome = ["/usr/bin/google-chrome", "/usr/local/bin/google-chrome", "/usr/bin/google-chrome-stable"].find((file) => fs.existsSync(file));
+if (!chrome) {
+  console.error("Chrome is required for ui-check");
+  process.exit(1);
+}
+
+let failed = 0;
+function check(name, cond) {
+  if (!cond) {
+    failed += 1;
+    console.error(`FAIL ${name}`);
+  } else {
+    console.log(`ok ${name}`);
+  }
+}
+
+const browser = await puppeteer.launch({
+  executablePath: chrome,
+  headless: "new",
+  args: ["--no-sandbox", "--disable-gpu", "--autoplay-policy=no-user-gesture-required"],
+});
+
+async function openPage(viewport) {
+  const page = await browser.newPage();
+  await page.setViewport(viewport);
+  page.on("pageerror", (error) => {
+    failed += 1;
+    console.error(`FAIL pageerror ${error.message}`);
+  });
+  await page.goto("http://127.0.0.1:4173/", { waitUntil: "networkidle0" });
+  await page.waitForSelector("#app");
+  return page;
+}
+
+const portrait = await openPage({ width: 390, height: 844, isMobile: true, hasTouch: true });
+await portrait.waitForSelector(".rotate-overlay.is-on", { timeout: 5000 });
+const portraitText = await portrait.$eval(".rotate-overlay", (node) => node.innerText);
+check("portrait rotate branding", portraitText.includes("KB Coach") && portraitText.includes("Rotate Your Phone") && portraitText.includes("Turn to landscape to train."));
+await portrait.screenshot({ path: path.join(outDir, "kb-portrait-rotate.png") });
+await portrait.close();
+
+const page = await openPage({ width: 932, height: 430, isMobile: true, hasTouch: true });
+await page.evaluate(() => {
+  try { sessionStorage.setItem("kb-portrait-ok", "1"); } catch { /* ignore */ }
+});
+await page.reload({ waitUntil: "networkidle0" });
+await page.waitForSelector(".workout-card");
+const picker = await page.evaluate(() => {
+  const cards = [...document.querySelectorAll(".workout-card")].map((card) => card.innerText);
+  const up = document.querySelector(".workout-card.is-up-next");
+  const lock = document.querySelector('.workout-card[data-workout="complex"]');
+  return {
+    cards,
+    upText: up ? up.innerText : "",
+    lockText: lock ? lock.innerText : "",
+    week: document.querySelector(".week-pill") && document.querySelector(".week-pill").innerText,
+    gear: !!document.querySelector(".icon-btn"),
+    brandingOnHome: !!document.querySelector(".home-shell .brand"),
+  };
+});
+check("landscape picker has six workouts", picker.cards.length === 6);
+check("up next highlight", /UP NEXT/.test(picker.upText) && /Foundation/.test(picker.upText) && /Day A/.test(picker.upText));
+check("kb complex soft lock", /Unlocks after 6 Foundation workouts/.test(picker.lockText) && /Tap to try anyway/.test(picker.lockText));
+check("week pill and gear only chrome", /Week/.test(picker.week || "") && picker.gear && !picker.brandingOnHome);
+await page.screenshot({ path: path.join(outDir, "kb-landscape-picker.png") });
+
+await page.click('.workout-card[data-workout="foundation"]');
+await page.waitForSelector(".start-workout-btn");
+const preview = await page.evaluate(() => document.body.innerText);
+check("session preview", preview.includes("START WORKOUT") && preview.includes("Day A") && preview.includes("Day B") && preview.includes("Day C") && /Camera/.test(preview));
+await page.screenshot({ path: path.join(outDir, "kb-session-preview.png") });
+
+await page.click(".start-workout-btn");
+await page.waitForSelector(".live-grid", { timeout: 8000 });
+await page.waitForFunction(() => window.__kb && typeof window.__kb.startDay === "function");
+await new Promise((resolve) => setTimeout(resolve, 400));
+await page.evaluate(async () => {
+  await window.__kb.startDay("B");
+});
+await page.waitForSelector(".skip-exercise-btn");
+await page.waitForFunction(() => document.body.innerText.includes("Demo mode") || document.body.innerText.includes("How to do it") || document.body.innerText.includes("Raise a hand"));
+const hud = await page.evaluate(() => ({
+  skip: !!document.querySelector(".skip-exercise-btn"),
+  audio: document.querySelector(".audio-toggle-pill") && document.querySelector(".audio-toggle-pill").innerText,
+}));
+check("live skip and audio toggle", hud.skip && /Ara \+ Beeps|Beeps Only|Muted/.test(hud.audio || ""));
+await page.click(".audio-toggle-pill");
+const audioAfter = await page.$eval(".audio-toggle-pill", (node) => node.innerText);
+check("audio toggle cycles", audioAfter === "Beeps Only" || audioAfter === "Muted" || audioAfter === "Ara + Beeps");
+
+await page.evaluate(() => {
+  if (window.__kb.closeGuide) window.__kb.closeGuide();
+  window.__kb.setRestLeft(20000);
+});
+await page.waitForSelector(".veil.is-rest", { timeout: 4000 }).catch(() => {});
+const restState = await page.evaluate(() => ({
+  text: document.body.innerText,
+  restHidden: document.querySelector(".rest-up-next") && document.querySelector(".rest-up-next").classList.contains("is-hidden"),
+  veilRest: !!document.querySelector(".veil.is-rest"),
+  title: document.querySelector(".rest-up-title") && document.querySelector(".rest-up-title").textContent,
+}));
+check("rest up next preview", /Up Next/.test(restState.text) && /rest/i.test(restState.text) && restState.veilRest && restState.restHidden === false);
+await page.screenshot({ path: path.join(outDir, "kb-rest-up-next.png") });
+
+await page.evaluate(() => window.__kb.finish());
+await page.waitForSelector(".finish-recap", { timeout: 5000 });
+const recap = await page.evaluate(() => document.body.innerText);
+check("finish recap", recap.includes("Workout Complete") && recap.includes("Easy") && recap.includes("Just Right") && recap.includes("Hard") && /streak/.test(recap));
+await page.screenshot({ path: path.join(outDir, "kb-finish-recap.png") });
+await page.click(".choice");
+await page.evaluate(() => {
+  const done = [...document.querySelectorAll("button")].find((btn) => btn.textContent.trim() === "Done");
+  if (done) done.click();
+});
+await page.waitForSelector(".workout-card");
+await page.click(".week-pill");
+await page.waitForSelector(".progress-drawer");
+const progress = await page.evaluate(() => ({
+  text: document.body.innerText,
+  dots: document.querySelectorAll(".cal-dot").length,
+}));
+check("progress drawer calendar", /PROGRESS/.test(progress.text) && /streak/.test(progress.text) && progress.dots === 28);
+await page.screenshot({ path: path.join(outDir, "kb-progress-drawer.png") });
+
+await page.evaluate(() => {
+  const close = [...document.querySelectorAll("button")].find((btn) => btn.textContent.trim() === "Close");
+  if (close) close.click();
+});
+await page.click('.workout-card[data-workout="practice"]');
+await page.waitForSelector(".practice-card");
+const practice = await page.evaluate(() => ({
+  count: document.querySelectorAll(".practice-card").length,
+  locked: [...document.querySelectorAll(".practice-card.is-soft-lock")].map((card) => card.innerText),
+}));
+check("practice lists 21 exercises", practice.count === 21);
+check("practice soft locks tgu and clean", practice.locked.some((text) => /Turkish Get-Up/.test(text)) && practice.locked.some((text) => /Clean/.test(text)));
+
+const errors = await page.evaluate(() => window.__kb.errors());
+check("no runtime errors", !errors.length);
+if (errors.length) console.error(errors.join("\n"));
+
+await browser.close();
+if (failed) {
+  console.error(`${failed} ui checks failed`);
+  process.exit(1);
+}
+console.log("ok ui checks, version 1.16.0");

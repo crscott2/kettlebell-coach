@@ -296,26 +296,26 @@ export const EXERCISES = {
     },
     tutorial: {
       camera: "Put the phone to your side so your whole body is in view.",
-      titles: ["Get in a Plank", "Reach Under", "Pull Across", "Switch Hands"],
+      titles: ["Get in a Plank", "Reach Under", "Pull Across", "Pull Back the Other Way"],
       steps: [
         "Stance: Get into a push-up plank with your hands under your shoulders and your body in one long line from head to heels. The kettlebell starts on the floor just outside your hand.",
-        "Reach: Keep your hips steady. Reach underneath with the opposite hand and grab the handle.",
-        "Pull: Drag the kettlebell across to the other side.",
-        "Reset: Put that hand back down and hold the plank still. Alternate hands each rep. Drop to your knees if you want an easier option.",
+        "Reach: Keep your hips steady. Reach underneath your torso with the opposite hand, under the supporting arm, and grab the handle.",
+        "Pull: Pull the kettlebell underneath your torso to the other side.",
+        "Reset: Put that hand back down, then pull the kettlebell back the other way. Alternate hands each rep. Drop to your knees if you want an easier option.",
       ],
-      watch: "Hips hiking up or sagging while you pull the kettlebell through.",
+      watch: "Hips hiking up or sagging while you pull the kettlebell underneath your body.",
     },
     cues: {
-      good: "Long line — pull through without rocking",
+      good: "Long line — pull under, then pull back",
       spine: "Keep your body in one long line",
-      depth: "Reach all the way through",
+      depth: "Reach all the way under",
       knees: "Drop to your knees if you want an easier option",
       lockout: "Reset the plank between pulls",
       level: "Keep your hips steady",
     },
-    howto: ["Plank, bell just outside your hand", "Reach under and grab", "Pull the bell across", "Alternate hands each rep"],
-    doNow: "Hold a long plank, pull the bell through, keep hips steady",
-    phases: { down: "Pull the bell through", bottom: "Reach all the way through", up: "Reset the plank", top: "Hold a long plank, pull the bell through, keep hips steady" },
+    howto: ["Plank, bell just outside your hand", "Reach under the supporting arm", "Pull the bell under your torso", "Pull it back the other way"],
+    doNow: "Hold a long plank, pull the bell under your torso, then pull it back",
+    phases: { down: "Pull the bell under your torso", bottom: "Reach all the way under", up: "Reset the plank", top: "Hold a long plank, pull the bell under your torso, then pull it back" },
   },
   twoHandRow: {
     id: "twoHandRow",
@@ -767,6 +767,186 @@ export const EXERCISES = {
     doNow: "Curl the bell up, lift just behind your head, then lower",
     phases: { down: "Curl the bell up", bottom: "Curl, then lift behind", up: "Lower with control", top: "Curl the bell up, lift just behind your head, then lower" },
   },
+  gobletReverseLunge: {
+    id: "gobletReverseLunge",
+    name: "Goblet Reverse Lunge",
+    detail: "Hold the kettlebell at your chest, step one foot back, then stand tall and switch sides",
+    pattern: "lunge",
+    cameraAngle: "side",
+    demoId: "gobletReverseLunge",
+    sets: 3,
+    reps: 8,
+    seconds: 0,
+    rest: 40,
+    perSide: false,
+    timed: false,
+    checks: [
+      { id: "spine", label: "Chest stays up" },
+      { id: "depth", label: "Back knee drops" },
+      { id: "knees", label: "Front knee follows toes" },
+    ],
+    guide: {
+      a: { kicker: "1. STEP BACK", tag: "Hold at your chest, step back", image: "hinge" },
+      b: { kicker: "2. STAND", tag: "Drive up tall, then switch", image: "lock" },
+    },
+    tutorial: {
+      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      titles: ["Hold at Your Chest", "Step One Foot Back", "Drop the Back Knee", "Stand and Switch"],
+      steps: [
+        "Grip: Hold both sides of the handle at your chest. Stand tall with your feet together.",
+        "Step: Step one foot straight back. Keep your chest up.",
+        "Lower: Drop the back knee toward the floor. Let the front knee follow your toes.",
+        "Stand: Push through the front foot and stand tall. Alternate sides each rep.",
+      ],
+      watch: "Leaning forward or letting the front knee cave in.",
+    },
+    cues: {
+      good: "Chest up — step back, then stand tall",
+      spine: "Keep your chest up",
+      depth: "Drop the back knee a little lower",
+      knees: "Let the front knee follow your toes",
+      lockout: "Stand all the way up",
+      level: "Keep your hips facing forward",
+    },
+    howto: ["Hold at your chest", "Step one foot back", "Drop the back knee", "Stand tall and switch sides"],
+    doNow: "Hold the bell at your chest, step back, then stand tall",
+    phases: { down: "Step one foot back", bottom: "Drop the back knee", up: "Stand tall", top: "Hold the bell at your chest, step back, then stand tall" },
+  },
+  floorPress: {
+    id: "floorPress",
+    name: "Kettlebell Floor Press",
+    detail: "Lie on your back, hold the kettlebell over your chest, press up, then lower with control",
+    pattern: "floorPress",
+    cameraAngle: "side",
+    demoId: "floorPress",
+    sets: 3,
+    reps: 8,
+    seconds: 0,
+    rest: 40,
+    perSide: false,
+    timed: false,
+    checks: [
+      { id: "spine", label: "Back stays on the floor" },
+      { id: "depth", label: "Elbows touch down" },
+      { id: "lockout", label: "Arms straight up" },
+    ],
+    guide: {
+      a: { kicker: "1. LOWER", tag: "Elbows rest on the floor", image: "hinge" },
+      b: { kicker: "2. PRESS", tag: "Press straight up", image: "lock" },
+    },
+    tutorial: {
+      camera: "Put the phone to your side so your whole body is in view.",
+      titles: ["Lie Down, Knees Bent", "Hold Over Your Chest", "Press Straight Up", "Lower with Control"],
+      steps: [
+        "Stance: Lie on your back with knees bent and feet flat on the floor.",
+        "Grip: Hold both sides of the handle over your chest. Rest your elbows gently on the floor.",
+        "Press: Press the kettlebell straight up until your arms are straight.",
+        "Lower: Lower with control until your elbows touch the floor again.",
+      ],
+      watch: "Bouncing the elbows or arching off the floor to finish the press.",
+    },
+    cues: {
+      good: "Press straight up, then lower with control",
+      spine: "Keep your back on the floor",
+      depth: "Let your elbows touch the floor",
+      knees: "Keep your feet planted",
+      lockout: "Press until your arms are straight",
+      level: "Press evenly with both arms",
+    },
+    howto: ["Lie down, knees bent", "Hold over your chest", "Press straight up", "Lower with control"],
+    doNow: "Lie on your back, press the bell up, then lower",
+    phases: { down: "Lower until elbows touch", bottom: "Elbows on the floor", up: "Press straight up", lock: "Arms straight up", top: "Lie on your back, press the bell up, then lower" },
+  },
+  cleanAndPress: {
+    id: "cleanAndPress",
+    name: "Single-Arm Clean & Press",
+    detail: "Clean the kettlebell to your shoulder, press it overhead, then lower. Start on your left, then switch to your right for each set",
+    pattern: "cleanPress",
+    cameraAngle: "side",
+    demoId: "cleanAndPress",
+    sets: 3,
+    reps: 5,
+    seconds: 0,
+    rest: 40,
+    perSide: true,
+    timed: false,
+    checks: [
+      { id: "spine", label: "Stand tall" },
+      { id: "depth", label: "Clean to your shoulder" },
+      { id: "lockout", label: "Arm straight up" },
+    ],
+    guide: {
+      a: { kicker: "1. CLEAN", tag: "Bring the bell to your shoulder", image: "hinge" },
+      b: { kicker: "2. PRESS", tag: "Press straight overhead", image: "lock" },
+    },
+    tutorial: {
+      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      titles: ["Left Hand Setup", "Clean to Your Shoulder", "Press Overhead", "Lower, Then Switch"],
+      steps: [
+        "Grip: Hold the kettlebell in your left hand. Soften your knees and keep your back flat.",
+        "Clean: Bring the kettlebell up to your left shoulder in one smooth path. Keep your wrist straight.",
+        "Press: Press the kettlebell straight overhead until your arm is straight. Don't lean back.",
+        "Lower: Lower to your shoulder, then down. Start on your left, then switch to your right for each set.",
+      ],
+      watch: "Banging the kettlebell on your wrist or leaning back to finish the press.",
+    },
+    cues: {
+      good: "Clean to your shoulder, then press overhead",
+      spine: "Stand tall — don't lean back",
+      depth: "Finish the clean at your shoulder",
+      knees: "Soft knees, then stand tall",
+      lockout: "Press until your arm is straight",
+      level: "Keep the bell close on the way up",
+    },
+    howto: ["Left hand, bell hanging", "Clean to your shoulder", "Press straight overhead", "Start on your left, then switch to your right for each set"],
+    doNow: "Clean the bell to your shoulder, press overhead, then lower",
+    phases: { down: "Clean the bell up", bottom: "Bell at your shoulder", up: "Press straight overhead", lock: "Arm straight overhead", top: "Clean the bell to your shoulder, press overhead, then lower" },
+  },
+  turkishGetUp: {
+    id: "turkishGetUp",
+    name: "Turkish Get-Up",
+    detail: "Lie down with the kettlebell overhead, stand up tall, then reverse back down. Start on your left, then switch to your right for each set",
+    pattern: "getup",
+    cameraAngle: "side",
+    demoId: "turkishGetUp",
+    sets: 2,
+    reps: 3,
+    seconds: 0,
+    rest: 45,
+    perSide: true,
+    timed: false,
+    checks: [
+      { id: "spine", label: "Eyes stay on the bell" },
+      { id: "depth", label: "Stand all the way up" },
+      { id: "lockout", label: "Arm stays straight up" },
+    ],
+    guide: {
+      a: { kicker: "1. LIE DOWN", tag: "Arm straight up, eyes on the bell", image: "hinge" },
+      b: { kicker: "2. STAND", tag: "Stand tall, then reverse down", image: "lock" },
+    },
+    tutorial: {
+      camera: "Put the phone to your side so your whole body is in view.",
+      titles: ["Lie Down, Arm Up", "Roll to Your Elbow", "Sweep and Kneel", "Stand, Then Reverse"],
+      steps: [
+        "Start: Lie on your back. Hold the kettlebell in your left hand with that arm straight up. Bend your left knee.",
+        "Roll: Roll onto your right elbow, then press up to your right hand. Keep looking at the kettlebell.",
+        "Sweep: Lift your hips, sweep your right leg under, and come to a tall kneel.",
+        "Stand: Stand up tall, then reverse the same path back down. Start on your left, then switch to your right for each set.",
+      ],
+      watch: "Letting the kettlebell drift or looking away from it.",
+    },
+    cues: {
+      good: "Eyes on the bell — stand tall, then reverse down",
+      spine: "Keep looking at the kettlebell",
+      depth: "Stand all the way up",
+      knees: "Move slowly and stay steady",
+      lockout: "Keep that arm straight up",
+      level: "Don't rush the reverse",
+    },
+    howto: ["Lie down, arm straight up", "Roll to your elbow, then hand", "Sweep and kneel", "Start on your left, then switch to your right for each set"],
+    doNow: "Keep the bell overhead, stand up tall, then reverse down",
+    phases: { down: "Stand up tall", bottom: "Stand tall, arm up", up: "Reverse back down", top: "Keep the bell overhead, stand up tall, then reverse down" },
+  },
 };
 
 export const CAMERA_STANCE = {
@@ -894,6 +1074,31 @@ export const PROGRAMS = [
 ];
 
 export const DEFAULT_PROGRAM_ID = "foundation";
+export const FOUNDATION_UNLOCK_COUNT = 6;
+export const SOFT_LOCK_COPY = "Unlocks after 6 Foundation workouts · Tap to try anyway";
+export const PRACTICE_IDS = [
+  "deadlift", "squat", "row", "overheadPress", "march", "halo", "plank",
+  "twoHandRow", "pushup", "hornCurl", "thruster", "trident", "russianTwist",
+  "woodchop", "handToHandCurl", "kickback", "curlPullover",
+  "gobletReverseLunge", "floorPress", "cleanAndPress", "turkishGetUp",
+];
+export const SOFT_LOCK_EXERCISES = new Set(["turkishGetUp", "cleanAndPress"]);
+export const SOFT_LOCK_PROGRAMS = new Set(["complex"]);
+
+export function foundationWorkoutCount(stats) {
+  return Math.max(0, Number(stats && stats.daySessions) || 0);
+}
+
+export function isSoftLocked({ programId, exerciseId, stats } = {}) {
+  if (foundationWorkoutCount(stats) >= FOUNDATION_UNLOCK_COUNT) return false;
+  if (programId && SOFT_LOCK_PROGRAMS.has(programId)) return true;
+  if (exerciseId && SOFT_LOCK_EXERCISES.has(exerciseId)) return true;
+  return false;
+}
+
+export function recommendedFoundationDay(daySessions) {
+  return suggestedDayId(daySessions);
+}
 
 const COMPLEX_IDS = ["twoHandRow", "squat", "pushup", "hornCurl", "thruster"];
 const CORE_IDS = ["trident", "russianTwist", "halo", "woodchop"];
@@ -1018,12 +1223,12 @@ export function howtoClipId(exerciseId) {
 export function sideSwitchClipId(exerciseId) {
   if (exerciseId === "halo") return "switch-halo-right";
   if (exerciseId === "woodchop") return "switch-woodchop-right";
-  if (exerciseId === "row" || exerciseId === "march" || exerciseId === "kickback") return "switch-right-hand";
+  if (exerciseId === "row" || exerciseId === "march" || exerciseId === "kickback" || exerciseId === "cleanAndPress" || exerciseId === "turkishGetUp") return "switch-right-hand";
   return "prompt-11";
 }
 
 export function leftHandReadyClipId(exerciseId, block, { afterGuide = false } = {}) {
-  if (exerciseId !== "row" && exerciseId !== "march" && exerciseId !== "kickback") return "";
+  if (exerciseId !== "row" && exerciseId !== "march" && exerciseId !== "kickback" && exerciseId !== "cleanAndPress" && exerciseId !== "turkishGetUp") return "";
   const sideBlock = Number(block) || 0;
   if (sideBlock % 2 === 1) return "";
   const setIndex = Math.floor(sideBlock / 2);

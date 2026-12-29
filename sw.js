@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v39. App version v1.15.0. Demo MP4s load at runtime so install stays fast. */
-const CACHE = "kb-coach-v39";
+/* KB Coach service worker. Cache name kb-coach-v40. App version v1.16.0. Demo MP4s load at runtime so install stays fast. */
+const CACHE = "kb-coach-v40";
 const ASSETS = [
   "./",
   "./index.html",
