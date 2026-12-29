@@ -109,6 +109,22 @@ export function advanceAfterSet(cursor, { amrapExpired = false } = {}) {
   return next;
 }
 
+export function skipExercise(cursor) {
+  if (!cursor || cursor.finished || cursor.phase === "finish") {
+    return snapshot(cursor || createWorkoutCursor({ exercises: [] }), { ignored: true });
+  }
+  const exercise = currentExercise(cursor);
+  if (!exercise) return snapshot(cursor, { ignored: true });
+  const lastBlock = Math.max(0, blocksFor(exercise) - 1);
+  const primed = snapshot(cursor, {
+    block: lastBlock,
+    phase: "work",
+    skipped: true,
+  });
+  const next = advanceAfterSet(primed);
+  return snapshot(next, { skipped: true, sideSwitch: false });
+}
+
 export function walkPlan(plan, { skipRest = false, finishEarlyAt = null } = {}) {
   let cursor = createWorkoutCursor(plan);
   const seen = [];

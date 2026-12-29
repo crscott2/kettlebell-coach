@@ -36,6 +36,10 @@ export const VIDEO_DEMO_IDS = new Set([
   "handToHandCurl",
   "kickback",
   "curlPullover",
+  "gobletReverseLunge",
+  "floorPress",
+  "cleanAndPress",
+  "turkishGetUp",
 ]);
 
 export const SIDE_VIDEO_IDS = new Set([

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "voice": "ara",
-  "clipCount": 162,
+  "clipCount": 166,
   "categories": {
     "rep_counts": [
       {
@@ -176,47 +176,47 @@
     "form_corrections": [
       {
         "id": "form-spine-01",
-        "text": "Neutral spine. Keep the chest proud.",
+        "text": "Chest up, stay long.",
         "file": "form_corrections/form-spine-01.mp3"
       },
       {
         "id": "form-spine-02",
-        "text": "Flatten the back before you pull.",
+        "text": "Flat back, then pull.",
         "file": "form_corrections/form-spine-02.mp3"
       },
       {
         "id": "form-spine-03",
-        "text": "Long neck. Don't chase the bell with your chin.",
+        "text": "Keep your neck long.",
         "file": "form_corrections/form-spine-03.mp3"
       },
       {
         "id": "form-spine-04",
-        "text": "Ribs down, crown up.",
+        "text": "Stand tall and proud.",
         "file": "form_corrections/form-spine-04.mp3"
       },
       {
         "id": "form-spine-05",
-        "text": "You're rounding. Pause and stack the ribs.",
+        "text": "Pause. Flatten your back.",
         "file": "form_corrections/form-spine-05.mp3"
       },
       {
         "id": "form-spine-06",
-        "text": "Eyes a few feet ahead, not in your lap.",
+        "text": "Eyes forward, not down.",
         "file": "form_corrections/form-spine-06.mp3"
       },
       {
         "id": "form-hinge-01",
-        "text": "Hips back. The knees are just along for the ride.",
+        "text": "Push your hips back.",
         "file": "form_corrections/form-hinge-01.mp3"
       },
       {
         "id": "form-hinge-02",
-        "text": "Sit deeper into the hinge, then stand.",
+        "text": "Hips back, then stand.",
         "file": "form_corrections/form-hinge-02.mp3"
       },
       {
         "id": "form-hinge-03",
-        "text": "That hinge was short. Reach the hips back.",
+        "text": "Reach hips farther back.",
         "file": "form_corrections/form-hinge-03.mp3"
       },
       {
@@ -226,37 +226,37 @@
       },
       {
         "id": "form-knee-01",
-        "text": "Soft knees at the bottom. Don't dive forward.",
+        "text": "Soft knees, chest up.",
         "file": "form_corrections/form-knee-01.mp3"
       },
       {
         "id": "form-knee-02",
-        "text": "Knees track over the midfoot.",
+        "text": "Knees follow your toes.",
         "file": "form_corrections/form-knee-02.mp3"
       },
       {
         "id": "form-knee-03",
-        "text": "That's a squat hiding in a swing. Hinge instead.",
+        "text": "Hinge, don't squat.",
         "file": "form_corrections/form-knee-03.mp3"
       },
       {
         "id": "form-lock-01",
-        "text": "Stand all the way up. Glutes finish the rep.",
+        "text": "Stand all the way up.",
         "file": "form_corrections/form-lock-01.mp3"
       },
       {
         "id": "form-lock-02",
-        "text": "Lockout means tall, not a lean back.",
+        "text": "Finish tall, don't lean.",
         "file": "form_corrections/form-lock-02.mp3"
       },
       {
         "id": "form-lock-03",
-        "text": "Float the bell with the hips, not the arms.",
+        "text": "Let the hips lift it.",
         "file": "form_corrections/form-lock-03.mp3"
       },
       {
         "id": "form-brace-01",
-        "text": "Brace before you move. Then hinge.",
+        "text": "Brace, then move.",
         "file": "form_corrections/form-brace-01.mp3"
       },
       {
@@ -266,32 +266,32 @@
       },
       {
         "id": "form-carry-01",
-        "text": "Level shoulders. Don't lean into the carry.",
+        "text": "Shoulders level, stand tall.",
         "file": "form_corrections/form-carry-01.mp3"
       },
       {
         "id": "form-carry-02",
-        "text": "Switch the grip. Same tall trunk.",
+        "text": "Switch hands, stay tall.",
         "file": "form_corrections/form-carry-02.mp3"
       },
       {
         "id": "form-plank-01",
-        "text": "Plank line from crown to heel.",
+        "text": "Make one long line.",
         "file": "form_corrections/form-plank-01.mp3"
       },
       {
         "id": "form-plank-02",
-        "text": "Hips quiet. Let the arms do the reaching.",
+        "text": "Keep those hips quiet.",
         "file": "form_corrections/form-plank-02.mp3"
       },
       {
         "id": "form-reset-01",
-        "text": "Reset. One clean breath, then the next rep.",
+        "text": "Reset, then next rep.",
         "file": "form_corrections/form-reset-01.mp3"
       },
       {
         "id": "form-reset-02",
-        "text": "Finish tall. Then we go again.",
+        "text": "Finish tall. Nice.",
         "file": "form_corrections/form-reset-02.mp3"
       }
     ],
@@ -889,6 +889,26 @@
         "id": "howto-curlPullover",
         "text": "Curl Pullover, here we go! Stand tall holding the sides of the handle with both hands. Curl the kettlebell up to your chest, lift it smoothly up and just behind your head with bent elbows, then bring it back over and lower it down. Smooth all the way, nice work!",
         "file": "howto/howto-curlPullover.mp3"
+      },
+      {
+        "id": "howto-gobletReverseLunge",
+        "text": "Goblet reverse lunge! Hold the bell tight at your chest by the horns. Step one foot straight back, drop your back knee toward the floor with a tall chest, then drive back up to standing. Alternate sides smoothly.",
+        "file": "howto/howto-gobletReverseLunge.mp3"
+      },
+      {
+        "id": "howto-floorPress",
+        "text": "Kettlebell floor press! Lie flat on your back with knees bent and feet planted. Hold the bell by the horns over your chest, elbows resting gently on the floor, then press straight up to lockout and lower with control.",
+        "file": "howto/howto-floorPress.mp3"
+      },
+      {
+        "id": "howto-cleanAndPress",
+        "text": "Single-arm clean and press! Start on your left hand. Hinge slightly, zip the bell smoothly up into the front rack with a straight wrist, then press straight overhead to lockout. Lower back to the rack, then hinge down cleanly. Switch hands halfway.",
+        "file": "howto/howto-cleanAndPress.mp3"
+      },
+      {
+        "id": "howto-turkishGetUp",
+        "text": "Turkish get-up! Lie back with one arm locked straight toward the ceiling. Roll onto your elbow, press to a tall hand, sweep your back leg under to half-kneeling, and stand up tall — eyes on the bell the whole way. Reverse smoothly back down.",
+        "file": "howto/howto-turkishGetUp.mp3"
       }
     ]
   }

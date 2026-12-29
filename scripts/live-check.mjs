@@ -25,6 +25,7 @@ import {
   blocksFor,
   createWorkoutCursor,
   currentExercise,
+  skipExercise,
   uniqueVisitedIds,
   walkPlan,
 } from "../js/workout-progress.js";
@@ -49,10 +50,11 @@ const ACTIVE_IDS = [
   "deadlift", "squat", "row", "overheadPress", "march", "halo", "plank",
   "twoHandRow", "pushup", "hornCurl", "thruster", "trident", "russianTwist",
   "woodchop", "handToHandCurl", "kickback", "curlPullover",
+  "gobletReverseLunge", "floorPress", "cleanAndPress", "turkishGetUp",
 ];
 
-check("seventeen active exercises", ACTIVE_IDS.length === 17 && ACTIVE_IDS.every((id) => EXERCISES[id]));
-check("version pair", VERSION === "1.15.0" && CACHE_NAME === "kb-coach-v39");
+check("twenty-one active exercises", ACTIVE_IDS.length === 21 && ACTIVE_IDS.every((id) => EXERCISES[id]));
+check("version pair", VERSION === "1.16.0" && CACHE_NAME === "kb-coach-v40");
 
 function blankLandmarks() {
   return Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.92, presence: 0.92 }));
@@ -303,6 +305,60 @@ function pulloverLm(t) {
   setLm(lm, 15, 0.52, 0.58 - up * 0.36);
   return lm;
 }
+function lungeLm(t) {
+  const lm = standSide();
+  const down = phaseWave(t / 2600);
+  setLm(lm, 23, 0.50 - down * 0.06, 0.52 + down * 0.18); setLm(lm, 24, 0.53 - down * 0.06, 0.52 + down * 0.18);
+  setLm(lm, 25, 0.50 + down * 0.12, 0.72); setLm(lm, 26, 0.53 - down * 0.16, 0.72 + down * 0.10);
+  setLm(lm, 27, 0.50 + down * 0.10, 0.92); setLm(lm, 28, 0.53 - down * 0.18, 0.94);
+  setLm(lm, 11, 0.50, 0.28 + down * 0.10); setLm(lm, 12, 0.53, 0.28 + down * 0.10);
+  setLm(lm, 0, 0.52, 0.14 + down * 0.10);
+  setLm(lm, 15, 0.52, 0.40); setLm(lm, 16, 0.55, 0.40);
+  return lm;
+}
+function floorPressLm(t) {
+  const lm = blankLandmarks();
+  const up = phaseWave(t / 2200);
+  setLm(lm, 0, 0.22, 0.58); setLm(lm, 7, 0.24, 0.59); setLm(lm, 8, 0.26, 0.59);
+  setLm(lm, 11, 0.34, 0.56); setLm(lm, 12, 0.36, 0.56);
+  setLm(lm, 23, 0.58, 0.58); setLm(lm, 24, 0.60, 0.58);
+  setLm(lm, 25, 0.70, 0.50); setLm(lm, 26, 0.72, 0.50);
+  setLm(lm, 27, 0.78, 0.62); setLm(lm, 28, 0.80, 0.62);
+  setLm(lm, 13, 0.34, 0.56 - up * 0.10); setLm(lm, 14, 0.36, 0.56 - up * 0.10);
+  setLm(lm, 15, 0.34, 0.62 - up * 0.28); setLm(lm, 16, 0.36, 0.62 - up * 0.28);
+  return lm;
+}
+function cleanPressLm(t) {
+  const lm = standSide();
+  const u = ((t / 2800) % 1 + 1) % 1;
+  const rack = u > 0.22 && u < 0.82;
+  const press = u > 0.42 && u < 0.68;
+  const height = press ? 0.18 : rack ? 0.40 : 0.62;
+  setLm(lm, 13, 0.51, 0.42); setLm(lm, 14, 0.54, 0.42);
+  setLm(lm, 15, 0.52, height); setLm(lm, 16, 0.55, 0.56);
+  if (u < 0.22) {
+    setLm(lm, 11, 0.58, 0.40); setLm(lm, 23, 0.46, 0.54);
+  }
+  return lm;
+}
+function getupLm(t) {
+  const up = phaseWave(t / 4200);
+  if (up < 0.45) {
+    const lm = blankLandmarks();
+    setLm(lm, 0, 0.22, 0.58); setLm(lm, 7, 0.24, 0.59); setLm(lm, 8, 0.26, 0.59);
+    setLm(lm, 11, 0.34, 0.56); setLm(lm, 12, 0.36, 0.56);
+    setLm(lm, 23, 0.58, 0.58); setLm(lm, 24, 0.60, 0.58);
+    setLm(lm, 25, 0.70, 0.50); setLm(lm, 26, 0.72, 0.50);
+    setLm(lm, 27, 0.78, 0.62); setLm(lm, 28, 0.80, 0.62);
+    setLm(lm, 13, 0.34, 0.40); setLm(lm, 15, 0.34, 0.22);
+    setLm(lm, 14, 0.38, 0.62); setLm(lm, 16, 0.40, 0.70);
+    return lm;
+  }
+  const lm = standSide();
+  setLm(lm, 13, 0.50, 0.18); setLm(lm, 15, 0.50, 0.06);
+  setLm(lm, 14, 0.53, 0.42); setLm(lm, 16, 0.53, 0.56);
+  return lm;
+}
 
 const curveIds = {
   squat: "side",
@@ -353,6 +409,10 @@ const synthetic = [
   ["thruster", thrusterLm, "side", {}],
   ["kickback", kickbackLm, "side", { activeSide: "left" }],
   ["curlPullover", pulloverLm, "side", {}],
+  ["gobletReverseLunge", lungeLm, "side", {}],
+  ["floorPress", floorPressLm, "side", {}],
+  ["cleanAndPress", cleanPressLm, "side", { activeSide: "left" }],
+  ["turkishGetUp", getupLm, "side", { activeSide: "left" }],
 ];
 
 for (const [id, maker, angle, extra] of synthetic) {
@@ -499,6 +559,25 @@ check("complex round wrap", amrap.index === 0 && amrap.roundsCompleted === 1 && 
 amrap = { ...amrap, index: complex.exercises.length - 1, block: 0 };
 amrap = advanceAfterSet(amrap, { amrapExpired: true });
 check("complex finishes when timer expires on last move", amrap.finished === true);
+
+let skipCursor = createWorkoutCursor(dayPlan("A", mods));
+skipCursor = skipExercise(skipCursor);
+check("skip first exercise lands on squat", currentExercise(skipCursor) && currentExercise(skipCursor).id === "squat" && skipCursor.finished === false);
+skipCursor = skipExercise(skipCursor);
+skipCursor = skipExercise(skipCursor);
+skipCursor = skipExercise(skipCursor);
+skipCursor = skipExercise(skipCursor);
+check("skipping every day A exercise finishes", skipCursor.finished === true);
+
+for (const id of ["gobletReverseLunge", "floorPress", "cleanAndPress", "turkishGetUp"]) {
+  const exercise = EXERCISES[id];
+  const counter = createRepCounter(exercise.pattern, id);
+  let reps = 0;
+  for (let t = 0; t <= 40000 && reps < exercise.reps; t += 40) {
+    if (counter.update(demoPose(t, { pattern: exercise.pattern, exerciseId: id, form: "good" }), t).counted) reps += 1;
+  }
+  check(`${id} can finish a ${exercise.reps}-rep set`, reps >= exercise.reps);
+}
 
 if (failed) {
   console.error(`${failed} live checks failed`);
