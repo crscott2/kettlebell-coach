@@ -53,10 +53,18 @@ await page.evaluate(() => {
 });
 await page.reload({ waitUntil: "networkidle0" });
 await page.waitForSelector(".workout-card");
+await page.waitForFunction(() => [...document.querySelectorAll(".workout-card-thumb")].length === 6 && [...document.querySelectorAll(".workout-card-thumb")].every((img) => img.complete && img.naturalWidth > 0));
 const picker = await page.evaluate(() => {
   const cards = [...document.querySelectorAll(".workout-card")].map((card) => card.innerText);
   const up = document.querySelector(".workout-card.is-up-next");
   const lock = document.querySelector('.workout-card[data-workout="complex"]');
+  const thumbs = [...document.querySelectorAll(".workout-card-thumb")].map((img) => ({
+    src: img.getAttribute("src") || "",
+    w: img.naturalWidth,
+    h: img.naturalHeight,
+    videos: img.closest(".workout-card") ? img.closest(".workout-card").querySelectorAll("video").length : -1,
+  }));
+  const metas = [...document.querySelectorAll(".workout-card-meta")].map((node) => node.textContent);
   return {
     cards,
     upText: up ? up.innerText : "",
@@ -64,18 +72,28 @@ const picker = await page.evaluate(() => {
     week: document.querySelector(".week-pill") && document.querySelector(".week-pill").innerText,
     gear: !!document.querySelector(".icon-btn"),
     brandingOnHome: !!document.querySelector(".home-shell .brand"),
+    thumbs,
+    metas,
+    homeVideos: document.querySelectorAll(".workout-card video").length,
   };
 });
 check("landscape picker has six workouts", picker.cards.length === 6);
 check("up next highlight", /UP NEXT/.test(picker.upText) && /Foundation/.test(picker.upText) && /Day A/.test(picker.upText));
 check("kb complex soft lock", /Unlocks after 6 Foundation workouts/.test(picker.lockText) && /Tap to try anyway/.test(picker.lockText));
 check("week pill and gear only chrome", /Week/.test(picker.week || "") && picker.gear && !picker.brandingOnHome);
+check("home cards use static thumbs", picker.homeVideos === 0 && picker.thumbs.length === 6 && picker.thumbs.every((thumb) => /assets\/thumbs\/.+\.webp/.test(thumb.src) && thumb.w > 0 && thumb.h > 0 && thumb.videos === 0));
+check("home card metadata", picker.metas.some((text) => /~22 min · 5 moves/.test(text)) && picker.metas.includes("10 min · 4 moves") && picker.metas.includes("20 min · 5-move circuit") && picker.metas.includes("9 min · 4 moves") && picker.metas.includes("21 exercises"));
 await page.screenshot({ path: path.join(outDir, "kb-landscape-picker.png") });
 
 await page.click('.workout-card[data-workout="foundation"]');
 await page.waitForSelector(".start-workout-btn");
 const preview = await page.evaluate(() => document.body.innerText);
 check("session preview", preview.includes("START WORKOUT") && preview.includes("Day A") && preview.includes("Day B") && preview.includes("Day C") && /Camera/.test(preview));
+const previewPoster = await page.evaluate(() => {
+  const video = document.querySelector(".preview-hero-video");
+  return video ? (video.getAttribute("poster") || "") : "";
+});
+check("session preview video poster", /assets\/thumbs\/.+\.webp/.test(previewPoster));
 await page.screenshot({ path: path.join(outDir, "kb-session-preview.png") });
 
 await page.click(".start-workout-btn");
@@ -92,6 +110,10 @@ const hud = await page.evaluate(() => ({
   audio: document.querySelector(".audio-toggle-pill") && document.querySelector(".audio-toggle-pill").innerText,
 }));
 check("live skip and audio toggle", hud.skip && /Ara \+ Beeps|Beeps Only|Muted/.test(hud.audio || ""));
+await page.evaluate(() => {
+  if (window.__kb.closeGuide) window.__kb.closeGuide();
+});
+await page.waitForSelector(".audio-toggle-pill");
 await page.click(".audio-toggle-pill");
 const audioAfter = await page.$eval(".audio-toggle-pill", (node) => node.innerText);
 check("audio toggle cycles", audioAfter === "Beeps Only" || audioAfter === "Muted" || audioAfter === "Ara + Beeps");
@@ -106,8 +128,10 @@ const restState = await page.evaluate(() => ({
   restHidden: document.querySelector(".rest-up-next") && document.querySelector(".rest-up-next").classList.contains("is-hidden"),
   veilRest: !!document.querySelector(".veil.is-rest"),
   title: document.querySelector(".rest-up-title") && document.querySelector(".rest-up-title").textContent,
+  poster: document.querySelector(".rest-up-video") && document.querySelector(".rest-up-video").getAttribute("poster"),
 }));
 check("rest up next preview", /Up Next/.test(restState.text) && /rest/i.test(restState.text) && restState.veilRest && restState.restHidden === false);
+check("rest up next poster", /assets\/thumbs\/.+\.webp/.test(restState.poster || ""));
 await page.screenshot({ path: path.join(outDir, "kb-rest-up-next.png") });
 
 await page.evaluate(() => window.__kb.finish());
@@ -136,11 +160,15 @@ await page.evaluate(() => {
 });
 await page.click('.workout-card[data-workout="practice"]');
 await page.waitForSelector(".practice-card");
+await page.waitForFunction(() => [...document.querySelectorAll(".practice-card-thumb")].length === 21 && [...document.querySelectorAll(".practice-card-thumb")].every((img) => img.complete && img.naturalWidth > 0));
 const practice = await page.evaluate(() => ({
   count: document.querySelectorAll(".practice-card").length,
   locked: [...document.querySelectorAll(".practice-card.is-soft-lock")].map((card) => card.innerText),
+  thumbs: [...document.querySelectorAll(".practice-card-thumb")].every((img) => /assets\/thumbs\/.+\.webp/.test(img.getAttribute("src") || "") && img.naturalWidth > 0),
+  videos: document.querySelectorAll(".practice-card video").length,
 }));
 check("practice lists 21 exercises", practice.count === 21);
+check("practice cards use static thumbs", practice.thumbs && practice.videos === 0);
 check("practice soft locks tgu and clean", practice.locked.some((text) => /Turkish Get-Up/.test(text)) && practice.locked.some((text) => /Clean/.test(text)));
 
 const errors = await page.evaluate(() => window.__kb.errors());
@@ -152,4 +180,4 @@ if (failed) {
   console.error(`${failed} ui checks failed`);
   process.exit(1);
 }
-console.log("ok ui checks, version 1.16.0");
+console.log("ok ui checks, version 1.16.1");
