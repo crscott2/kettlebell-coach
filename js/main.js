@@ -72,7 +72,7 @@ import { DAYS, PROGRAMS, EXERCISES, dayPlan, expressPlan, singleExercisePlan, pr
 import { AudioEngine } from "./audio.js";
 import { blocksFor, advanceAfterSet as advanceWorkoutCursor, skipExercise as skipWorkoutExercise } from "./workout-progress.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
-import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, holdPlayback, resumeDemoVideo, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
+import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, holdPlayback, resumeDemoVideo, videoPosterSrc, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
 import { drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout, syncWorkouts } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
@@ -518,8 +518,17 @@ function render() {
     panelDemo = null;
   }
   if (!guideOpen) guideDemo = null;
-  if (view === "home") root.replaceChildren(renderHome());
-  else if (view === "live") root.replaceChildren(renderLive());
+  if (view === "home") {
+    root.replaceChildren(renderHome());
+    const hero = root.querySelector(".preview-hero-video");
+    if (hero) {
+      hero.muted = true;
+      hero.playsInline = true;
+      hero.setAttribute("playsinline", "");
+      hero.setAttribute("webkit-playsinline", "");
+      hero.play().catch(() => {});
+    }
+  } else if (view === "live") root.replaceChildren(renderLive());
   else if (view === "framing") root.replaceChildren(renderFraming());
   else if (view === "summary") root.replaceChildren(renderSummary());
   if (modalOpen) root.append(renderSettings());
@@ -539,15 +548,20 @@ function currentHomePlan() {
   return programPlan(selectedProgram, state.modifiers, selectedDay);
 }
 
+function thumbSrc(exerciseId) {
+  return videoPosterSrc(exerciseId) || `assets/thumbs/deadlift.webp?v=${VERSION}`;
+}
+
 function workoutCards() {
   const nextDay = recommendedFoundationDay(state.stats.daySessions);
+  const foundationMinutes = estimateMinutes(dayPlan(nextDay, state.modifiers));
   return [
-    { id: "foundation", title: "Foundation", sub: `Foundation · Day ${nextDay}`, video: "deadlift", programId: "foundation" },
-    { id: "express", title: "10-Min Express", sub: "10-Min Express", video: "squat", programId: "express" },
-    { id: "complex", title: "KB Complex", sub: "KB Complex", video: "thruster", programId: "complex" },
-    { id: "core", title: "Core Circuit", sub: "Core Circuit", video: "halo", programId: "core" },
-    { id: "arms", title: "Big Arms", sub: "Big Arms", video: "hornCurl", programId: "arms" },
-    { id: "practice", title: "Practice One Exercise", sub: "Practice One Exercise", video: "plank", programId: "practice" },
+    { id: "foundation", title: "Foundation", sub: `Foundation · Day ${nextDay}`, meta: `~${foundationMinutes} min · 5 moves`, thumb: "deadlift", programId: "foundation" },
+    { id: "express", title: "10-Min Express", sub: "10-Min Express", meta: "10 min · 4 moves", thumb: "squat", programId: "express" },
+    { id: "complex", title: "KB Complex", sub: "KB Complex", meta: "20 min · 5-move circuit", thumb: "thruster", programId: "complex" },
+    { id: "core", title: "Core Circuit", sub: "Core Circuit", meta: "10 min · 4 moves", thumb: "halo", programId: "core" },
+    { id: "arms", title: "Big Arms", sub: "Big Arms", meta: "9 min · 4 moves", thumb: "hornCurl", programId: "arms" },
+    { id: "practice", title: "Practice One Exercise", sub: "Practice One Exercise", meta: "21 exercises", thumb: "plank", programId: "practice" },
   ];
 }
 
@@ -604,22 +618,15 @@ function renderWorkoutPicker() {
       }, [
         upNext ? el("span", { class: "up-next-badge", text: "UP NEXT" }) : null,
         el("span", { class: "workout-card-title", text: upNext && card.id === "foundation" ? `Foundation · Day ${nextDay}` : card.title }),
-        el("video", {
-          class: "workout-card-video",
-          src: `assets/videos/${card.video}.mp4?v=${VERSION}`,
-          muted: true,
-          loop: true,
-          playsinline: true,
-          autoplay: true,
+        el("span", { class: "workout-card-meta", text: card.meta }),
+        el("img", {
+          class: "workout-card-thumb",
+          src: thumbSrc(card.thumb),
+          alt: "",
+          decoding: "async",
         }),
         locked ? el("span", { class: "soft-lock-copy", text: SOFT_LOCK_COPY }) : null,
       ]);
-      const video = node.querySelector("video");
-      if (video) {
-        video.muted = true;
-        video.playsInline = true;
-        video.play().catch(() => {});
-      }
       return node;
     })),
   ]);
@@ -637,6 +644,7 @@ function renderSessionPreview() {
   const exercises = plan.homeExercises || plan.exercises;
   const foundation = previewKind === "foundation";
   const title = foundation ? "Foundation" : previewKind === "express" ? "10-Min Express" : previewKind === "practice" ? (EXERCISES[practiceExerciseId] && EXERCISES[practiceExerciseId].name) || "Practice" : plan.programName || plan.name;
+  const heroId = (exercises[0] && exercises[0].id) || "deadlift";
   return el("div", { class: "shell home-shell" }, [
     el("header", { class: "topbar home-top" }, [
       el("button", {
@@ -674,10 +682,12 @@ function renderSessionPreview() {
       el("aside", { class: "preview-rail" }, [
         el("video", {
           class: "preview-hero-video",
-          src: `assets/videos/${(exercises[0] && exercises[0].id) || "deadlift"}.mp4?v=${VERSION}`,
+          src: `assets/videos/${heroId}.mp4?v=${VERSION}`,
+          poster: thumbSrc(heroId),
           muted: true,
           loop: true,
           playsinline: true,
+          "webkit-playsinline": true,
           autoplay: true,
         }),
         el("p", { class: "preview-meta", text: `${exercises.length} exercise${exercises.length === 1 ? "" : "s"} · ~${minutes} min` }),
@@ -727,6 +737,12 @@ function renderPracticePicker() {
         },
       }, [
         el("span", { class: "workout-card-title", text: exercise.name }),
+        el("img", {
+          class: "practice-card-thumb",
+          src: thumbSrc(id),
+          alt: "",
+          decoding: "async",
+        }),
         locked ? el("span", { class: "soft-lock-copy", text: SOFT_LOCK_COPY }) : null,
       ]);
     })),
@@ -2010,7 +2026,7 @@ function renderLive() {
     restUpNext: el("div", { class: "rest-up-next is-hidden" }, [
       el("p", { class: "rest-up-kicker", text: "Up Next" }),
       el("p", { class: "rest-up-title", text: "" }),
-      el("video", { class: "rest-up-video", muted: true, loop: true, playsinline: true, autoplay: true }),
+      el("video", { class: "rest-up-video", muted: true, loop: true, playsinline: true, "webkit-playsinline": true, autoplay: true, poster: thumbSrc("deadlift") }),
     ]),
     handMeter: el("div", { class: "hand-meter", "aria-hidden": "true" }, [
       el("div", { class: "hand-ring" }, [el("div", { class: "hand-ring-fill" })]),
@@ -2375,6 +2391,8 @@ function paint(poseFrame) {
       if (title) title.textContent = `Up Next: ${upcoming.name} · ${formatDose(upcoming)}`;
       if (video) {
         const src = `assets/videos/${upcoming.id}.mp4?v=${VERSION}`;
+        const poster = thumbSrc(upcoming.id);
+        if (video.getAttribute("poster") !== poster) video.setAttribute("poster", poster);
         if (video.getAttribute("src") !== src) video.setAttribute("src", src);
         video.muted = true;
         video.play().catch(() => {});

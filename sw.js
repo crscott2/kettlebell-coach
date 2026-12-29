@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v40. App version v1.16.0. Demo MP4s load at runtime so install stays fast. */
-const CACHE = "kb-coach-v40";
+/* KB Coach service worker. Cache name kb-coach-v41. App version v1.16.1. Demo MP4s load at runtime so install stays fast. */
+const CACHE = "kb-coach-v41";
 const ASSETS = [
   "./",
   "./index.html",
@@ -27,6 +27,27 @@ const ASSETS = [
   "./assets/audio/silent.wav",
   "./assets/data/motion-curves.json",
   "./assets/skeleton-lockout.jpg",
+  "./assets/thumbs/deadlift.webp",
+  "./assets/thumbs/squat.webp",
+  "./assets/thumbs/row.webp",
+  "./assets/thumbs/overheadPress.webp",
+  "./assets/thumbs/march.webp",
+  "./assets/thumbs/halo.webp",
+  "./assets/thumbs/plank.webp",
+  "./assets/thumbs/twoHandRow.webp",
+  "./assets/thumbs/pushup.webp",
+  "./assets/thumbs/hornCurl.webp",
+  "./assets/thumbs/thruster.webp",
+  "./assets/thumbs/trident.webp",
+  "./assets/thumbs/russianTwist.webp",
+  "./assets/thumbs/woodchop.webp",
+  "./assets/thumbs/handToHandCurl.webp",
+  "./assets/thumbs/kickback.webp",
+  "./assets/thumbs/curlPullover.webp",
+  "./assets/thumbs/gobletReverseLunge.webp",
+  "./assets/thumbs/floorPress.webp",
+  "./assets/thumbs/cleanAndPress.webp",
+  "./assets/thumbs/turkishGetUp.webp",
   "./assets/demos/deadlift-1.webp",
   "./assets/demos/deadlift-a.webp",
   "./assets/demos/deadlift-mid.webp",
@@ -136,7 +157,7 @@ async function networkFirst(request) {
 
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE);
-  const cached = await cache.match(request);
+  const cached = await cache.match(request) || await cache.match(request, { ignoreSearch: true });
   if (cached) return cached;
   const response = await fetch(request);
   if (response && response.ok) cache.put(request, response.clone());

@@ -65,6 +65,35 @@ export function videoDemoSrc(exerciseId, side) {
   return `${file}?v=${VERSION}`;
 }
 
+export const THUMB_IDS = new Set([
+  "deadlift",
+  "squat",
+  "row",
+  "overheadPress",
+  "march",
+  "halo",
+  "plank",
+  "twoHandRow",
+  "pushup",
+  "hornCurl",
+  "thruster",
+  "trident",
+  "russianTwist",
+  "woodchop",
+  "handToHandCurl",
+  "kickback",
+  "curlPullover",
+  "gobletReverseLunge",
+  "floorPress",
+  "cleanAndPress",
+  "turkishGetUp",
+]);
+
+export function videoPosterSrc(exerciseId) {
+  if (!THUMB_IDS.has(exerciseId)) return "";
+  return `assets/thumbs/${exerciseId}.webp?v=${VERSION}`;
+}
+
 export const ANATOMICAL_DEMOS = new Set([
   "pushup",
   "hornCurl",
@@ -1025,6 +1054,7 @@ function showVideoDemo(view, videoId, side, fallback) {
     && usesSideVideoDemo(videoId)
     && !(view.videoSideFailed && view.videoSideFailed.has(`${videoId}:${side}`));
   const src = videoDemoSrc(videoId, useSide ? side : "");
+  const poster = videoPosterSrc(videoId);
   view.videoId = videoId;
   view.videoSide = useSide ? side : "";
   view.videoFallback = fallback;
@@ -1037,6 +1067,11 @@ function showVideoDemo(view, videoId, side, fallback) {
   view.imgB.style.opacity = "0";
   if (view.overlay) view.overlay.replaceChildren();
   video.classList.add("is-on");
+  if (poster) {
+    if (video.getAttribute("poster") !== poster) video.setAttribute("poster", poster);
+  } else {
+    video.removeAttribute("poster");
+  }
   if (video.getAttribute("src") !== src) {
     video.setAttribute("src", src);
     video.load();
