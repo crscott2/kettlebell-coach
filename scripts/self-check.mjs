@@ -37,6 +37,13 @@ import {
   calibrationAngleTitle,
   calibrationMovePrompt,
   calibrationSuccessCopy,
+  calibrationSetupTitle,
+  calibrationHint,
+  calibrationReadyTitle,
+  calibrationChecklistSpec,
+  CALIB_ALL_LOCK_MS,
+  CALIB_DROPOUT_MS,
+  CALIB_SUCCESS_MS,
   completeLowerBody,
   framingParts,
   bodyCoverage,
@@ -406,7 +413,7 @@ const tallPose = {
   landmarks: Array.from({ length: 33 }, (_, i) => ({ x: 0.5, y: i === 0 ? 0.12 : i >= 27 ? 0.92 : i >= 25 ? 0.72 : i >= 23 ? 0.52 : i >= 11 ? 0.32 : 0.16, visibility: 0.95 })),
 };
 let calibHold = createCalibration("side");
-for (let t = 0; t <= 4200; t += 50) calibHold = updateCalibration(calibHold, tallPose, t);
+for (let t = 0; t <= 7200; t += 50) calibHold = updateCalibration(calibHold, tallPose, t);
 check("calib finishes", calibHold.step === "ready" && !!calibHold.baseline && calibHold.baseline.samples >= 8);
 check("calib median", finishCalibration(calibHold.frames).height > 0.5);
 
@@ -526,13 +533,13 @@ check(`source hygiene ${banned.join(",")}`, banned.length === 0);
 
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const sw = fs.readFileSync(path.join(root, "sw.js"), "utf8");
-check("version", VERSION === "1.16.3" && CACHE_NAME === "kb-coach-v43" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./js/workout-progress.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes("swing-1.webp") && !sw.includes("skeleton-swing.jpg") && !sw.includes('"kb-coach-v42"') && !sw.includes('"kb-coach-v41"') && !sw.includes('"kb-coach-v40"') && !sw.includes('"kb-coach-v39"') && !sw.includes('"kb-coach-v38"') && !sw.includes('"kb-coach-v37"') && !sw.includes('"kb-coach-v36"') && !sw.includes('"kb-coach-v35"') && !sw.includes('"kb-coach-v34"') && !sw.includes('"kb-coach-v33"') && !sw.includes('"kb-coach-v32"') && !sw.includes('"kb-coach-v31"') && !sw.includes('"kb-coach-v30"') && !sw.includes('"kb-coach-v29"') && !sw.includes('"kb-coach-v28"') && !sw.includes('"kb-coach-v27"') && !sw.includes('"kb-coach-v26"') && !sw.includes('"kb-coach-v25"') && !sw.includes('"kb-coach-v24"') && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
+check("version", VERSION === "1.17.0" && CACHE_NAME === "kb-coach-v44" && html.includes(VERSION) && sw.includes(CACHE_NAME) && sw.includes("./js/demo-anatomy.js") && sw.includes("./js/demo-stage.js") && sw.includes("./js/overlay.js") && sw.includes("./js/workout-progress.js") && sw.includes("./assets/demos/deadlift-1.webp") && sw.includes("./assets/demos/deadlift-mid.webp") && sw.includes("./assets/demos/deadlift-a.webp") && sw.includes("./assets/demos/warmup-4.webp") && !sw.includes("swing-1.webp") && !sw.includes("skeleton-swing.jpg") && sw.includes("isVideo") && sw.includes("response.status === 200") && !sw.includes('"kb-coach-v43"') && !sw.includes('"kb-coach-v42"') && !sw.includes('"kb-coach-v41"') && !sw.includes('"kb-coach-v40"') && !sw.includes('"kb-coach-v39"') && !sw.includes('"kb-coach-v38"') && !sw.includes('"kb-coach-v37"') && !sw.includes('"kb-coach-v36"') && !sw.includes('"kb-coach-v35"') && !sw.includes('"kb-coach-v34"') && !sw.includes('"kb-coach-v33"') && !sw.includes('"kb-coach-v32"') && !sw.includes('"kb-coach-v31"') && !sw.includes('"kb-coach-v30"') && !sw.includes('"kb-coach-v29"') && !sw.includes('"kb-coach-v28"') && !sw.includes('"kb-coach-v27"') && !sw.includes('"kb-coach-v26"') && !sw.includes('"kb-coach-v25"') && !sw.includes('"kb-coach-v24"') && !sw.includes('"kb-coach-v23"') && !sw.includes('"kb-coach-v22"') && !sw.includes('"kb-coach-v21"') && !sw.includes('"kb-coach-v20"') && !sw.includes('"kb-coach-v19"') && !sw.includes('"kb-coach-v18"') && !sw.includes('"kb-coach-v17"') && !sw.includes('"kb-coach-v16"') && !sw.includes('"kb-coach-v15"') && !sw.includes('"kb-coach-v14"') && !sw.includes('"kb-coach-v13"') && !sw.includes('"kb-coach-v12"') && !sw.includes('"kb-coach-v11"') && !sw.includes('"kb-coach-v10"') && !sw.includes('"kb-coach-v9"') && !sw.includes('"kb-coach-v8"') && !sw.includes('"kb-coach-v7"') && !sw.includes('"kb-coach-v6"') && !sw.includes('"kb-coach-v5"') && !sw.includes('"kb-coach-v4"') && !sw.includes('"kb-coach-v3"') && !sw.includes('"kb-coach-v2"') && !/"kb-coach-v1"/.test(sw));
 check("csp", html.includes("https://cdn.jsdelivr.net") && html.includes("https://api.github.com") && html.includes("https://storage.googleapis.com") && !html.includes("unsafe-inline"));
 const manifestJson = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const css = fs.readFileSync(path.join(root, "css/styles.css"), "utf8");
 const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
 check("standalone landscape", manifestJson.display === "standalone" && manifestJson.orientation === "landscape" && String(manifestJson.background_color).toLowerCase() === "#1a1c1e" && String(manifestJson.theme_color).toLowerCase() === "#1a1c1e");
-check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.16.3") && html.includes("assets/favicon-32.png?v=1.16.3") && html.includes("assets/favicon-64.png?v=1.16.3") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
+check("brand icons", html.includes("assets/apple-touch-icon.png?v=1.17.0") && html.includes("assets/favicon-32.png?v=1.17.0") && html.includes("assets/favicon-64.png?v=1.17.0") && mainJs.includes("assets/icon-192.png?v=") && !mainJs.includes("lockIcon") && ["assets/icon-192.png", "assets/icon-512.png", "assets/apple-touch-icon.png", "assets/favicon-32.png", "assets/favicon-64.png", "assets/icon-192-maskable.png", "assets/icon-512-maskable.png"].every((rel) => fs.existsSync(path.join(root, rel))) && sw.includes("./assets/apple-touch-icon.png") && sw.includes("./assets/favicon-32.png") && !sw.includes("./assets/favicon.svg"));
 check("sync now ui", mainJs.includes("Sync Now") && mainJs.includes("syncWorkouts") && mainJs.includes("No local workouts to sync yet.") && mainJs.includes("Already up to date.") && mainJs.includes("Saved on this device. Sync failed:"));
 const autoSyncFresh = freshState();
 const autoSyncLegacy = normalizeState({ version: 1, settings: { audioMode: "full" } });
@@ -706,18 +713,18 @@ for (let t = 0; t <= 400; t += 40) sideLock = updateCalibration(sideLock, sideSt
 check("side pills seek then lock", sideLock.pills.head === "seek" || sideLock.pills.head === "lock");
 for (let t = 440; t <= 900; t += 40) sideLock = updateCalibration(sideLock, sideStandCalib, t);
 check("side pills lock", sideLock.pills.head === "lock" && sideLock.pills.shoulder === "lock" && sideLock.pills.hip === "lock" && sideLock.pills.knee === "lock");
-check("side still locking before move", sideLock.step === "lock" || sideLock.step === "move");
-for (let t = 940; t <= 1700; t += 40) sideLock = updateCalibration(sideLock, sideStandCalib, t);
+check("side still locking before move", sideLock.step === "lock");
+for (let t = 940; t <= 3600; t += 40) sideLock = updateCalibration(sideLock, sideStandCalib, t);
 check("side enters hinge check", sideLock.step === "move");
 check("side stance copy", calibrationStanceLine("side").includes("SIDE") && calibrationStanceLine("side").includes("sideways") && calibrationMovePrompt("side").includes("hip hinge") && calibrationPillSpec("side").map((item) => item.label).join("|") === "Head|Shoulder|Hip|Knee");
 let sideHinge = sideLock;
-sideHinge = updateCalibration(sideHinge, sideHingeCalib, 1760);
-sideHinge = updateCalibration(sideHinge, sideHingeCalib, 1840);
+sideHinge = updateCalibration(sideHinge, sideHingeCalib, 3660);
+sideHinge = updateCalibration(sideHinge, sideHingeCalib, 3740);
 check("side hinge fills progress", sideHinge.dipped === true && sideHinge.progress > 0.5);
-sideHinge = updateCalibration(sideHinge, sideStandCalib, 1920);
-sideHinge = updateCalibration(sideHinge, sideStandCalib, 2000);
-check("side hinge check completion", sideHinge.step === "ready" && sideHinge.successCopy === "Side tracking locked in!");
-const sideHold = runCalib("side", () => sideStandCalib, 4600);
+sideHinge = updateCalibration(sideHinge, sideStandCalib, 3820);
+sideHinge = updateCalibration(sideHinge, sideStandCalib, 3900);
+check("side hinge check completion", sideHinge.step === "ready" && sideHinge.successCopy === "Your side-view tracking is set.");
+const sideHold = runCalib("side", () => sideStandCalib, 7200);
 check("side tall hold completes", sideHold.step === "ready");
 
 function frontStandLandmarks({ kneeLift = false, handUp = false } = {}) {
@@ -745,16 +752,16 @@ const frontHand = poseFromLandmarks(frontStandLandmarks({ handUp: true }), null,
 let frontLock = createCalibration("front");
 for (let t = 0; t <= 900; t += 40) frontLock = updateCalibration(frontLock, frontStand, t);
 check("front pills lock", frontLock.pills.head === "lock" && frontLock.pills.shoulders === "lock" && frontLock.pills.hips === "lock" && frontLock.pills.knees === "lock");
-for (let t = 940; t <= 1700; t += 40) frontLock = updateCalibration(frontLock, frontStand, t);
+for (let t = 940; t <= 3600; t += 40) frontLock = updateCalibration(frontLock, frontStand, t);
 check("front enters move check", frontLock.step === "move");
 check("front stance copy", calibrationStanceLine("front").includes("FRONT") && calibrationStanceLine("front").includes("facing the camera") && calibrationMovePrompt("front").includes("Lift one knee") && calibrationPillSpec("front").map((item) => item.label).join("|") === "Head|Both Shoulders|Both Hips|Both Knees");
 let frontMove = frontLock;
-for (let t = 1740; t <= 2300; t += 40) frontMove = updateCalibration(frontMove, frontKnee, t);
-check("front knee check completion", frontMove.step === "ready" && frontMove.successCopy === "Front tracking locked in!");
+for (let t = 3640; t <= 4200; t += 40) frontMove = updateCalibration(frontMove, frontKnee, t);
+check("front knee check completion", frontMove.step === "ready" && frontMove.successCopy === "Your front-view tracking is set.");
 let frontHandMove = frontLock;
-for (let t = 1740; t <= 2300; t += 40) frontHandMove = updateCalibration(frontHandMove, frontHand, t);
+for (let t = 3640; t <= 4200; t += 40) frontHandMove = updateCalibration(frontHandMove, frontHand, t);
 check("front hand check completion", frontHandMove.step === "ready");
-check("front hold copy", calibrationSuccessCopy("front") === "Front tracking locked in!");
+check("front hold copy", calibrationSuccessCopy("front") === "Your front-view tracking is set." && calibrationReadyTitle() === "Calibrated — you're ready" && calibrationSetupTitle("front") === "Camera setup · Front view" && calibrationSetupTitle("side") === "Camera setup · Side view" && calibrationChecklistSpec().map((item) => item.label).join("|") === "Head & shoulders|Hips & knees|Hold still|Movement test");
 
 let memory = createCalibMemory();
 check("side needs calib first", needsAngleCalibration(memory, "side") && needsAngleCalibration(memory, "front"));
@@ -763,7 +770,22 @@ check("side remembered front still needed", !needsAngleCalibration(memory, "side
 memory = rememberAngleCalibration(memory, "front");
 check("both angles remembered", !needsAngleCalibration(memory, "side") && !needsAngleCalibration(memory, "front"));
 check("angle switch recalibrates", needsAngleCalibration(rememberAngleCalibration(createCalibMemory(), "side"), "front") === true);
-check("calib hud markup", mainJs.includes("calib-hud") && mainJs.includes("stanceCalibration") && mainJs.includes("calibrationWaitCopy") && mainJs.includes("paintCalibHud") && mainJs.includes("needsAngleCalibration") && css.includes("rgba(15, 18, 22, 0.72)") && css.includes(".calib-bracket") && css.includes(".calib-hud") && overlayJs.includes("calibrating") && overlayJs.includes("lockJoints") && calibrationWaitCopy() === "Raise a hand to begin" && calibrationAngleTitle("front").includes("facing the camera") && calibrationAngleTitle("side").includes("sideways"));
+check("calib hud markup", mainJs.includes("calib-hud") && mainJs.includes("stanceCalibration") && mainJs.includes("calibrationWaitCopy") && mainJs.includes("paintCalibHud") && mainJs.includes("needsAngleCalibration") && mainJs.includes("calib-ghost") && mainJs.includes("calibrationChecklistSpec") && mainJs.includes("Continues automatically in") && !mainJs.includes("calib-flash") && !mainJs.includes("Continue →") && css.includes(".calib-ghost") && css.includes(".calib-row") && css.includes("#FFD600") && css.includes("#1A1C1E") && overlayJs.includes("calibrating") && overlayJs.includes("hideJoints") && calibrationWaitCopy() === "Raise a hand to begin" && calibrationAngleTitle("front").includes("facing the camera") && calibrationAngleTitle("side").includes("sideways") && CALIB_ALL_LOCK_MS === 3000 && CALIB_DROPOUT_MS === 500 && CALIB_SUCCESS_MS === 3000);
+check("calib hints stay on body", calibrationHint(null, "front") === "Step into view — we can't see you yet" && calibrationHint({ inFrame: true, cameraAngle: "front", landmarks: frontStandLandmarks() }, "front").includes("camera") && !/feet|foot|ankle/i.test(calibrationHint({ inFrame: true, cameraAngle: "side", landmarks: sideDeadliftLandmarks({ hinged: false }) }, "side")));
+let dropout = createCalibration("side");
+for (let t = 0; t <= 500; t += 40) dropout = updateCalibration(dropout, sideStandCalib, t);
+const lockedHead = dropout.pills.head === "lock";
+const lostPose = { ...sideStandCalib, landmarks: sideStandCalib.landmarks.map((item, index) => index === 0 || index === 7 || index === 8 ? { ...item, visibility: 0.05, presence: 0.05 } : item) };
+dropout = updateCalibration(dropout, lostPose, 540);
+dropout = updateCalibration(dropout, lostPose, 900);
+check("calib dropout grace", lockedHead && dropout.pills.head === "lock");
+dropout = updateCalibration(dropout, lostPose, 1100);
+check("calib dropout clears after grace", dropout.pills.head === "wait");
+let peak = createCalibration("side");
+for (let t = 0; t <= 900; t += 40) peak = updateCalibration(peak, sideStandCalib, t);
+const peakAfterLock = peak.progress;
+peak = updateCalibration(peak, lostPose, 1500);
+check("calib progress never drops", peak.progress >= peakAfterLock);
 
 const cleanSpine = { inFrame: true, hipAngle: 105, spineAngle: 172, spineAngleMidline: 172, kneeAngle: 164, torsoFromHorizontal: 48, kneeCave: 0, kneeForward: 0.05, shoulderLevel: 0.01, jointVis: { spine: 0.92, knees: 0.9, hip: 0.9, elbow: 0.9, level: 0.9 } };
 const noisyJump = { ...cleanSpine, kneeAngle: 72, kneeCave: 0.2, jointVis: { spine: 0.92, knees: 0.18, hip: 0.9, elbow: 0.9, level: 0.9 } };
