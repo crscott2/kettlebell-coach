@@ -113,6 +113,41 @@ check("live skip and audio toggle", hud.skip && /Ara \+ Beeps|Beeps Only|Muted/.
 await page.evaluate(() => {
   if (window.__kb.closeGuide) window.__kb.closeGuide();
 });
+await page.evaluate(() => window.__kb.previewCalibration({ angle: "front", mode: "hold" }));
+await page.waitForFunction(() => document.body.classList.contains("is-calibrating"));
+const frontHold = await page.evaluate(() => ({
+  heading: document.querySelector(".calib-heading") && document.querySelector(".calib-heading").textContent,
+  setup: document.querySelector(".calib-setup") && document.querySelector(".calib-setup").textContent,
+  rows: [...document.querySelectorAll(".calib-row-label")].map((node) => node.textContent),
+  ghost: !!document.querySelector(".calib-ghost-svg.is-front.is-active"),
+  continueBtn: !!document.querySelector(".calib-continue, .calib-success button"),
+}));
+check("front calibration hold screen", frontHold.heading === "Hold still" && frontHold.setup === "Camera setup · Front view" && frontHold.rows.join("|") === "Head & shoulders|Hips & knees|Hold still|Movement test" && frontHold.ghost && !frontHold.continueBtn);
+await page.screenshot({ path: path.join(outDir, "kb-calib-front-hold.png") });
+await page.evaluate(() => window.__kb.previewCalibration({ angle: "side", mode: "hold" }));
+const sideHold = await page.evaluate(() => ({
+  setup: document.querySelector(".calib-setup") && document.querySelector(".calib-setup").textContent,
+  ghost: !!document.querySelector(".calib-ghost-svg.is-side.is-active"),
+}));
+check("side calibration hold screen", sideHold.setup === "Camera setup · Side view" && sideHold.ghost);
+await page.screenshot({ path: path.join(outDir, "kb-calib-side-hold.png") });
+await page.evaluate(() => window.__kb.previewCalibration({ angle: "front", mode: "success" }));
+await page.waitForFunction(() => document.body.classList.contains("is-calib-ready"));
+const successAt = Date.now();
+const successUi = await page.evaluate(() => ({
+  title: document.querySelector(".calib-success-title") && document.querySelector(".calib-success-title").textContent,
+  copy: document.querySelector(".calib-success-copy") && document.querySelector(".calib-success-copy").textContent,
+  count: document.querySelector(".calib-success-count") && document.querySelector(".calib-success-count").textContent,
+  buttons: [...document.querySelectorAll(".calib-screen button, .calib-success button")].length,
+  rows: [...document.querySelectorAll(".calib-row.is-done")].length,
+}));
+check("calibration success has no continue button", successUi.title === "Calibrated — you're ready" && successUi.copy === "Your front-view tracking is set." && /Continues automatically in \d seconds?/.test(successUi.count || "") && successUi.buttons === 0 && successUi.rows === 4);
+await page.screenshot({ path: path.join(outDir, "kb-calib-front-success.png") });
+await new Promise((resolve) => setTimeout(resolve, 1800));
+const stillReady = await page.evaluate(() => window.__kb.snapshot());
+check("success screen stays up before 3s", stillReady.phase === "calibrate" && stillReady.calibReady === true);
+await page.waitForFunction(() => window.__kb.snapshot().phase !== "calibrate", { timeout: 2500 });
+check("success auto-continues around 3s", Date.now() - successAt >= 2500 && Date.now() - successAt < 4500);
 await page.waitForSelector(".audio-toggle-pill");
 await page.click(".audio-toggle-pill");
 const audioAfter = await page.$eval(".audio-toggle-pill", (node) => node.innerText);
@@ -180,4 +215,4 @@ if (failed) {
   console.error(`${failed} ui checks failed`);
   process.exit(1);
 }
-console.log("ok ui checks, version 1.16.3");
+console.log("ok ui checks, version 1.17.0");

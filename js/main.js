@@ -37,9 +37,18 @@ import {
   calibrationStanceLine,
   calibrationWaitCopy,
   calibrationAngleTitle,
+  calibrationSetupTitle,
   calibrationMovePrompt,
   calibrationSuccessCopy,
+  calibrationReadyTitle,
+  calibrationChecklistSpec,
+  calibrationGroupLocked,
+  calibrationHint,
+  calibrationHeading,
+  calibrationHoldSeconds,
   CALIB_SUCCESS_MS,
+  CALIB_REVEAL_MS,
+  CALIB_ALL_LOCK_MS,
   createFaultTracker,
   framingParts,
   restStanceBadge,
@@ -160,7 +169,7 @@ function bindTap(node, handler) {
 }
 
 function el(tag, props = {}, kids) {
-  const svg = ["svg", "path", "circle", "rect", "line", "g", "polyline", "polygon", "defs", "linearGradient", "stop"].includes(tag);
+  const svg = ["svg", "path", "circle", "ellipse", "rect", "line", "g", "polyline", "polygon", "defs", "linearGradient", "stop"].includes(tag);
   const node = svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
     if (value == null || value === false) continue;
@@ -1160,7 +1169,7 @@ async function start(kind, forceDemo, exerciseId) {
     calibDone: !!forceDemo,
     calibMemory: forceDemo ? { side: true, front: true } : createCalibMemory(),
     calibSuccessAt: 0,
-    calibChimed: {},
+    calibReveal: emptyCalibReveal(),
     restLeft: 0,
     workLeft: 0,
     celebrateLeft: 0,
@@ -1245,6 +1254,10 @@ function cycleAudioMode() {
   audio.setMode(next);
   persist();
   return next;
+}
+
+function emptyCalibReveal() {
+  return { upperAt: 0, lowerAt: 0, holdAt: 0, moveAt: 0, shownUpper: false, shownLower: false, shownHold: false, shownMove: false, donePeak: 0 };
 }
 
 function stanceCalibration(angle) {
@@ -1654,7 +1667,8 @@ function beginAngleCalibration(angle = currentCalibAngle()) {
   session.calibDone = false;
   session.calib = stanceCalibration(angle);
   session.calibSuccessAt = 0;
-  session.calibChimed = {};
+  session.calibReveal = emptyCalibReveal();
+  session.calibPreview = false;
   session.promptedFor = "calibrate";
 }
 
@@ -1672,6 +1686,12 @@ function skipCalibration() {
 
 function finishCalibrationReady() {
   if (!session || !session.calib) return;
+  if (session.calibSuccessTimer) {
+    clearTimeout(session.calibSuccessTimer);
+    session.calibSuccessTimer = 0;
+  }
+  session.calibPreview = false;
+  session.frozen = false;
   session.calibDone = true;
   session.calibSuccessAt = 0;
   markCurrentAngleCalibrated();
@@ -1767,11 +1787,9 @@ function onHand() {
   if (session.phase === "calibrate") {
     if (session.calib && session.calib.step === "stance") {
       session.calib = createCalibration(session.calib.angle || currentCalibAngle());
-      session.calibChimed = {};
+      session.calibReveal = emptyCalibReveal();
       paint(session.lastPose);
-      return;
     }
-    if (session.calib && session.calib.step === "ready") finishCalibrationReady();
     return;
   }
   if (session.phase === "gate") {
@@ -1788,11 +1806,11 @@ function onHand() {
 function gateOpen() {
   if (!session) return false;
   if (session.pausedManual || guideOpen) {
-    if (session.phase === "calibrate") return session.calib && session.calib.step === "ready";
+    if (session.phase === "calibrate") return session.calib && session.calib.step === "stance";
     return true;
   }
   if (session.phase === "work" || session.phase === "celebrate") return false;
-  if (session.phase === "calibrate") return session.calib && (session.calib.step === "stance" || session.calib.step === "ready");
+  if (session.phase === "calibrate") return session.calib && session.calib.step === "stance";
   return session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || session.phase === "finish";
 }
 
@@ -1843,6 +1861,10 @@ function onFrame(poseFrame, now) {
     return;
   }
   if (!session || view !== "live") return;
+  if (session.calibPreview) {
+    paint(session.lastPose);
+    return;
+  }
   session.lastPose = poseFrame;
   if (!session.frozen) {
     const dt = session.lastFrame ? Math.min(80, now - session.lastFrame) : 0;
@@ -1855,20 +1877,18 @@ function onFrame(poseFrame, now) {
     }
     if (session.input === "camera" && session.phase === "calibrate" && !session.calibDone) {
       session.calib = updateCalibration(session.calib, { ...poseFrame, cameraAngle: (session.calib && session.calib.angle) || coachingCameraAngle() }, now);
-      if (session.calib.justLocked && session.calib.justLocked.length) {
-        session.calibChimed = session.calibChimed || {};
-        for (const key of session.calib.justLocked) {
-          if (!session.calibChimed[key]) {
-            session.calibChimed[key] = true;
-            audio.chime("prompt");
-          }
-        }
-      }
       if (session.calib.baseline) pose.setOptions({ calibration: session.calib.baseline });
       if (session.calib.step === "ready") {
         if (!session.calibSuccessAt) {
           session.calibSuccessAt = now;
           audio.chime("complete");
+          if (session.calibSuccessTimer) clearTimeout(session.calibSuccessTimer);
+          session.calibSuccessTimer = setTimeout(() => {
+            if (session && session.phase === "calibrate" && session.calib && session.calib.step === "ready" && !session.calibDone) {
+              finishCalibrationReady();
+              paint(session.lastPose);
+            }
+          }, CALIB_SUCCESS_MS);
         } else if (now - session.calibSuccessAt >= CALIB_SUCCESS_MS) {
           finishCalibrationReady();
         }
@@ -2044,17 +2064,25 @@ function renderLive() {
       el("div", { class: "do-now-side", text: "" }),
     ]),
     calibHud: el("div", { class: "calib-hud is-hidden", "aria-live": "polite" }),
-    calibAngle: el("p", { class: "calib-angle", text: calibrationAngleTitle("side") }),
-    calibStance: el("p", { class: "calib-stance", text: calibrationStanceLine("side") }),
-    calibHand: el("div", { class: "hand-meter calib-hand is-hidden" }, [
-      el("div", { class: "hand-ring" }, [el("div", { class: "hand-ring-fill" })]),
-      el("div", { class: "hand-meter-label", text: calibrationWaitCopy() }),
+    calibGhost: el("div", { class: "calib-ghost", "aria-hidden": "true" }),
+    calibHoldRing: el("div", { class: "calib-hold-ring is-hidden" }, [
+      el("strong", { class: "calib-hold-num", text: "3" }),
+      el("span", { class: "calib-hold-unit", text: "seconds" }),
     ]),
-    calibPills: el("div", { class: "calib-pills" }),
-    calibLevelDot: el("i", { class: "calib-level-dot" }),
-    calibRing: el("div", { class: "calib-ring" }),
-    calibStatus: el("p", { class: "calib-status-copy", text: "Locking tracking points" }),
-    calibFlash: el("div", { class: "calib-flash is-hidden", text: "Side tracking locked in!" }),
+    calibScreen: el("div", { class: "calib-screen is-hidden" }),
+    calibSetup: el("p", { class: "calib-setup", text: calibrationSetupTitle("side") }),
+    calibHeading: el("h2", { class: "calib-heading", text: "Raise a hand" }),
+    calibHint: el("p", { class: "calib-hint", text: calibrationWaitCopy() }),
+    calibProgressLabel: el("p", { class: "calib-progress-label", text: "Calibration progress" }),
+    calibProgressCount: el("p", { class: "calib-progress-count", text: "0 of 4 done" }),
+    calibProgressBar: el("div", { class: "calib-progress-bar", "aria-hidden": "true" }),
+    calibRows: el("div", { class: "calib-rows" }),
+    calibSuccess: el("div", { class: "calib-success is-hidden" }),
+    calibSuccessCount: el("p", { class: "calib-success-count is-hidden", text: "Continues automatically in 3 seconds" }),
+    calibBrand: el("div", { class: "calib-brand is-hidden" }, [
+      el("img", { class: "calib-brand-logo", src: `assets/icon-192.png?v=${VERSION}`, alt: "", width: "28", height: "28" }),
+      el("span", { class: "calib-brand-name", text: "KB Coach" }),
+    ]),
     cameraVeil: el("div", { class: "camera-veil is-hidden" }),
     cameraTitle: el("h2", { class: "veil-title", text: "Enable Camera to Track Your Form" }),
     cameraCopy: el("p", { class: "veil-copy", text: "KB Coach watches your body on this phone. Video never leaves the device." }),
@@ -2136,28 +2164,40 @@ function renderLive() {
       el("div", { class: "veil-actions" }, [allowBtn, retryBtn, demoLink]),
     ]),
   );
-  liveRefs.calibHud.append(
-    el("div", { class: "calib-frame", "aria-hidden": "true" }, [
-      el("i", { class: "calib-bracket is-tl" }),
-      el("i", { class: "calib-bracket is-tr" }),
-      el("i", { class: "calib-bracket is-bl" }),
-      el("i", { class: "calib-bracket is-br" }),
-      el("i", { class: "calib-silhouette" }),
+  liveRefs.calibGhost.append(buildCalibGhost("front"), buildCalibGhost("side"));
+  liveRefs.calibHoldRing.style.setProperty("--p", "0");
+  liveRefs.calibHud.append(liveRefs.calibGhost, liveRefs.calibHoldRing);
+  liveRefs.calibProgressBar.append(...[0, 1, 2, 3].map(() => el("i", { class: "calib-progress-seg" })));
+  liveRefs.calibRows.append(...calibrationChecklistSpec().map((spec, index) => el("div", {
+    class: "calib-row is-next",
+    "data-step": spec.id,
+  }, [
+    el("span", { class: "calib-row-icon", text: String(index + 1) }),
+    el("span", { class: "calib-row-label", text: spec.label }),
+    el("span", { class: "calib-row-status", text: "Next" }),
+  ])));
+  liveRefs.calibSuccess.append(
+    el("div", { class: "calib-success-mark", "aria-hidden": "true" }, [
+      el("span", { class: "calib-success-check", text: "✓" }),
     ]),
-    el("div", { class: "calib-top" }, [
-      liveRefs.calibAngle,
-      liveRefs.calibStance,
-      liveRefs.calibPills,
-      el("div", { class: "calib-level" }, [
-        el("span", { class: "calib-level-label", text: "Level" }),
-        el("div", { class: "calib-level-track" }, [liveRefs.calibLevelDot]),
+    el("h2", { class: "calib-success-title", text: calibrationReadyTitle() }),
+    el("p", { class: "calib-success-copy", text: calibrationSuccessCopy("side") }),
+  );
+  liveRefs.calibScreen.append(
+    el("div", { class: "calib-copy" }, [
+      liveRefs.calibHeading,
+      liveRefs.calibHint,
+    ]),
+    liveRefs.calibSuccess,
+    el("div", { class: "calib-foot" }, [
+      el("div", { class: "calib-progress-head" }, [
+        liveRefs.calibProgressLabel,
+        liveRefs.calibProgressCount,
       ]),
+      liveRefs.calibProgressBar,
+      liveRefs.calibRows,
     ]),
-    liveRefs.calibHand,
-    liveRefs.calibFlash,
-    el("div", { class: "calib-bottom" }, [
-      el("div", { class: "calib-status" }, [liveRefs.calibRing, liveRefs.calibStatus]),
-    ]),
+    liveRefs.calibSuccessCount,
   );
   liveRefs.practice.append(
     el("button", { class: "ghost-btn", type: "button", onClick: () => setPracticeForm("good") }, "Good form"),
@@ -2207,14 +2247,16 @@ function renderLive() {
     ]),
   ]);
   liveRefs.panel = liveRefs.grid.querySelector(".coach-panel");
-  return el("div", { class: "shell" }, [
+  return el("div", { class: "shell live-shell" }, [
     el("header", { class: "topbar live-top" }, [
       el("div", { class: "live-brand" }, [
         liveRefs.exit,
+        liveRefs.calibBrand,
         liveRefs.title,
         el("div", { class: "ver", text: `v${VERSION}` }),
         liveRefs.voiceHint,
       ]),
+      liveRefs.calibSetup,
       el("div", { class: "top-actions" }, [
         liveRefs.audioToggle,
         liveRefs.skipExercise,
@@ -2222,8 +2264,74 @@ function renderLive() {
         liveRefs.pause,
       ]),
     ]),
+    liveRefs.calibScreen,
     liveRefs.grid,
   ]);
+}
+
+function buildCalibGhost(angle) {
+  const front = angle === "front";
+  const svg = el("svg", {
+    class: `calib-ghost-svg is-${front ? "front" : "side"}`,
+    viewBox: "0 0 220 400",
+    width: "220",
+    height: "400",
+    preserveAspectRatio: "xMidYMid meet",
+    "aria-hidden": "true",
+  });
+  const fill = "rgba(244, 239, 228, 0.06)";
+  const stroke = "rgba(244, 239, 228, 0.94)";
+  const common = { fill, stroke, "stroke-width": "2.4", "stroke-linejoin": "round", "stroke-linecap": "round" };
+  const line = { fill: "none", stroke, "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" };
+  const upper = el("g", { class: "calib-ghost-upper" });
+  const lower = el("g", { class: "calib-ghost-lower" });
+  if (front) {
+    upper.append(
+      el("ellipse", { cx: "110", cy: "44", rx: "21", ry: "25", ...common }),
+      el("path", { d: "M110 69 V86", ...line }),
+      el("path", { d: "M78 98 C90 90 130 90 142 98", ...line }),
+      el("path", { d: "M78 100 C70 118 66 150 68 188 C69 204 74 214 80 218", ...line }),
+      el("path", { d: "M142 100 C150 118 154 150 152 188 C151 204 146 214 140 218", ...line }),
+      el("path", {
+        d: "M86 100 C84 128 84 158 88 186 C90 198 96 206 110 208 C124 206 130 198 132 186 C136 158 136 128 134 100 C126 94 94 94 86 100 Z",
+        ...common,
+      }),
+    );
+    lower.append(
+      el("path", {
+        d: "M90 208 C88 236 86 278 86 318 C86 342 88 360 92 372 H104 C106 358 106 338 106 316 C106 276 108 236 110 210",
+        ...common,
+      }),
+      el("path", {
+        d: "M130 208 C132 236 134 278 134 318 C134 342 132 360 128 372 H116 C114 358 114 338 114 316 C114 276 112 236 110 210",
+        ...common,
+      }),
+    );
+  } else {
+    upper.append(
+      el("ellipse", { cx: "112", cy: "44", rx: "18", ry: "24", ...common }),
+      el("path", { d: "M128 46 C136 48 138 54 132 58", ...line }),
+      el("path", { d: "M112 68 V86", ...line }),
+      el("path", {
+        d: "M98 98 C94 120 94 150 98 178 C100 194 106 206 118 210 C132 208 140 196 142 178 C146 150 144 120 138 100 C130 92 108 92 98 98 Z",
+        ...common,
+      }),
+      el("path", { d: "M136 108 C148 124 154 154 150 186 C148 200 142 210 134 216", ...line }),
+    );
+    lower.append(
+      el("path", {
+        d: "M108 210 C104 244 102 286 104 324 C106 346 110 362 116 374 H130 C132 360 130 340 128 318 C126 278 128 240 132 212",
+        ...common,
+      }),
+      el("path", { d: "M100 214 C94 248 92 290 94 328 C96 350 100 364 106 374", ...line }),
+    );
+  }
+  svg.append(
+    upper,
+    lower,
+    el("path", { class: "calib-ghost-floor", d: "M64 384 H156", fill: "none", stroke: "rgba(244, 239, 228, 0.38)", "stroke-width": "2", "stroke-linecap": "round" }),
+  );
+  return svg;
 }
 
 function enterDemoMode() {
@@ -2243,6 +2351,7 @@ function enterDemoMode() {
     session.calibDone = true;
     session.calibMemory = { side: true, front: true };
     session.calibSuccessAt = 0;
+    session.calibReveal = emptyCalibReveal();
   }
   pose.startDemo();
   session.phase = "gate";
@@ -2518,66 +2627,148 @@ function paintFramingChips(poseFrame) {
   });
 }
 
+function updateCalibReveal(calib, now) {
+  if (!session) return emptyCalibReveal();
+  const reveal = session.calibReveal || emptyCalibReveal();
+  const pills = (calib && calib.pills) || {};
+  const angle = (calib && calib.angle) || "side";
+  const upper = calibrationGroupLocked(pills, angle, "upper");
+  const lower = calibrationGroupLocked(pills, angle, "lower");
+  const holdDone = !!(calib && (calib.step === "move" || calib.step === "ready"));
+  const moveDone = !!(calib && calib.step === "ready");
+  if (upper && !reveal.upperAt) reveal.upperAt = now;
+  if (!upper) {
+    reveal.upperAt = 0;
+    reveal.shownUpper = false;
+  }
+  if (reveal.upperAt && now - reveal.upperAt >= 0) reveal.shownUpper = true;
+  if (lower && reveal.shownUpper) {
+    if (!reveal.lowerAt) reveal.lowerAt = Math.max(now, reveal.upperAt + CALIB_REVEAL_MS);
+    if (now >= reveal.lowerAt) reveal.shownLower = true;
+  }
+  if (!lower) {
+    reveal.lowerAt = 0;
+    reveal.shownLower = false;
+  }
+  if (holdDone && reveal.shownLower) {
+    if (!reveal.holdAt) reveal.holdAt = Math.max(now, (reveal.lowerAt || now) + CALIB_REVEAL_MS);
+    if (now >= reveal.holdAt) reveal.shownHold = true;
+  }
+  if (!holdDone && calib && calib.step !== "ready") {
+    reveal.holdAt = 0;
+    reveal.shownHold = false;
+  }
+  if (moveDone && reveal.shownHold) {
+    if (!reveal.moveAt) reveal.moveAt = Math.max(now, (reveal.holdAt || now) + CALIB_REVEAL_MS);
+    if (now >= reveal.moveAt) reveal.shownMove = true;
+  }
+  if (moveDone) {
+    reveal.shownUpper = true;
+    reveal.shownLower = true;
+    reveal.shownHold = true;
+    reveal.shownMove = true;
+  }
+  const done = [reveal.shownUpper, reveal.shownLower, reveal.shownHold, reveal.shownMove].filter(Boolean).length;
+  reveal.donePeak = Math.max(reveal.donePeak || 0, done);
+  session.calibReveal = reveal;
+  return reveal;
+}
+
 function paintCalibHud(poseFrame, visible) {
+  const shell = document.querySelector(".live-shell");
+  if (shell) shell.classList.toggle("is-calibrating", !!visible);
+  document.body.classList.toggle("is-calibrating", !!visible);
+  document.body.classList.toggle("is-calib-ready", !!(visible && session && session.calib && session.calib.step === "ready"));
+  if (liveRefs.calibBrand) liveRefs.calibBrand.classList.toggle("is-hidden", !visible);
+  if (liveRefs.calibSetup) liveRefs.calibSetup.classList.toggle("is-hidden", !visible);
+  if (liveRefs.calibScreen) liveRefs.calibScreen.classList.toggle("is-hidden", !visible);
   if (!liveRefs.calibHud) return;
   liveRefs.calibHud.classList.toggle("is-hidden", !visible);
   if (!visible) return;
   const angle = (session && session.calib && session.calib.angle) || coachingCameraAngle();
   const calib = (session && session.calib) || createCalibration(angle);
+  const now = performance.now();
+  const reveal = updateCalibReveal(calib, now);
+  const ready = calib.step === "ready";
+  const waiting = calib.step === "stance";
   liveRefs.calibHud.classList.toggle("is-front", angle === "front");
   liveRefs.calibHud.classList.toggle("is-side", angle !== "front");
   liveRefs.calibHud.dataset.angle = angle;
   liveRefs.calibHud.dataset.step = calib.step || "stance";
-  liveRefs.calibHud.classList.toggle("is-stance", calib.step === "stance");
-  if (liveRefs.calibAngle) liveRefs.calibAngle.textContent = calibrationAngleTitle(angle);
-  const specs = calibrationPillSpec(angle);
-  if (liveRefs.calibPills.dataset.angle !== angle) {
-    liveRefs.calibPills.dataset.angle = angle;
-    liveRefs.calibPills.replaceChildren(...specs.map((spec) => el("span", {
-      class: "calib-pill",
-      "data-part": spec.id,
-    }, [
-      el("span", { class: "calib-check", text: "" }),
-      el("span", { class: "calib-pill-label", text: spec.label }),
-    ])));
-  }
-  liveRefs.calibPills.querySelectorAll(".calib-pill").forEach((pill) => {
-    const key = pill.getAttribute("data-part");
-    const state = (calib.pills && calib.pills[key]) || "wait";
-    pill.classList.toggle("is-seek", state === "seek");
-    pill.classList.toggle("is-lock", state === "lock");
-    const mark = pill.querySelector(".calib-check");
-    if (mark) mark.textContent = state === "lock" ? "✓" : "";
+  liveRefs.calibScreen.dataset.angle = angle;
+  liveRefs.calibScreen.dataset.step = calib.step || "stance";
+  liveRefs.calibScreen.classList.toggle("is-ready", ready);
+  liveRefs.calibScreen.classList.toggle("is-stance", waiting);
+  if (liveRefs.calibSetup) liveRefs.calibSetup.textContent = calibrationSetupTitle(angle);
+  liveRefs.calibHeading.textContent = calibrationHeading(calib, angle);
+  liveRefs.calibHint.textContent = waiting
+    ? calibrationWaitCopy()
+    : calibrationHint(poseFrame, angle, calib);
+  const ghostUpper = reveal.shownUpper || ready;
+  const ghostLower = reveal.shownLower || ready;
+  const ghostBox = liveRefs.calibGhost.getBoundingClientRect();
+  const ghostHeight = Math.max(72, Math.round(ghostBox.height || 0));
+  liveRefs.calibGhost.querySelectorAll(".calib-ghost-svg").forEach((svg) => {
+    if (ghostHeight) {
+      svg.setAttribute("height", String(ghostHeight));
+      svg.setAttribute("width", String(Math.round(ghostHeight * 220 / 400)));
+      svg.style.height = `${ghostHeight}px`;
+    }
+    svg.classList.toggle("is-active", svg.classList.contains(angle === "front" ? "is-front" : "is-side"));
+    svg.querySelector(".calib-ghost-upper").classList.toggle("is-solid", ghostUpper);
+    svg.querySelector(".calib-ghost-upper").classList.toggle("is-dash", !ghostUpper);
+    svg.querySelector(".calib-ghost-lower").classList.toggle("is-solid", ghostLower);
+    svg.querySelector(".calib-ghost-lower").classList.toggle("is-dash", !ghostLower);
   });
-  const ready = calib.step === "ready";
-  const waiting = calib.step === "stance";
-  liveRefs.calibPills.classList.toggle("is-hidden", waiting);
-  const levelRow = liveRefs.calibHud.querySelector(".calib-level");
-  if (levelRow) levelRow.classList.toggle("is-hidden", waiting);
-  liveRefs.calibStance.textContent = ready
-    ? calibrationSuccessCopy(angle)
-    : calib.step === "move"
-      ? calibrationMovePrompt(angle)
-      : calibrationStanceLine(angle);
-  liveRefs.calibStatus.textContent = ready
-    ? calibrationSuccessCopy(angle)
-    : waiting
-      ? calibrationWaitCopy()
-      : calib.step === "move"
-        ? calibrationMovePrompt(angle)
-        : "Locking tracking points";
-  liveRefs.calibRing.style.setProperty("--p", String(Math.round((calib.progress || 0) * 100)));
-  liveRefs.calibFlash.textContent = calibrationSuccessCopy(angle);
-  liveRefs.calibFlash.classList.toggle("is-hidden", !ready);
-  const calibBottom = liveRefs.calibHud.querySelector(".calib-bottom");
-  if (calibBottom) calibBottom.classList.toggle("is-hidden", waiting);
-  paintHandMeter(liveRefs.calibHand, waiting, null, waiting ? calibrationWaitCopy() : null);
-  const level = poseFrame && Number.isFinite(poseFrame.shoulderLevel) ? poseFrame.shoulderLevel : (calib.shoulderLevel || 0);
-  const tilt = Math.max(-1, Math.min(1, ((poseFrame && poseFrame.landmarks && poseFrame.landmarks[11] && poseFrame.landmarks[12])
-    ? (poseFrame.landmarks[12].y - poseFrame.landmarks[11].y) / 0.08
-    : 0)));
-  if (liveRefs.calibLevelDot) liveRefs.calibLevelDot.style.left = `${50 + tilt * 36}%`;
-  liveRefs.calibHud.classList.toggle("is-level", level < 0.035);
+  const holdSeconds = calibrationHoldSeconds(calib, now);
+  const showHoldRing = !ready && calib.step === "lock" && calib.allLockedAt != null && holdSeconds > 0;
+  liveRefs.calibHoldRing.classList.toggle("is-hidden", !showHoldRing);
+  if (showHoldRing) {
+    liveRefs.calibHoldRing.querySelector(".calib-hold-num").textContent = String(holdSeconds);
+    liveRefs.calibHoldRing.style.setProperty("--p", String(Math.round((calib.holdProgress || 0) * 100)));
+  }
+  const rows = [
+    { id: "upper", done: reveal.shownUpper, checking: !reveal.shownUpper },
+    { id: "lower", done: reveal.shownLower, checking: reveal.shownUpper && !reveal.shownLower },
+    { id: "hold", done: reveal.shownHold, checking: reveal.shownLower && !reveal.shownHold },
+    { id: "move", done: reveal.shownMove, checking: reveal.shownHold && !reveal.shownMove },
+  ];
+  liveRefs.calibRows.querySelectorAll(".calib-row").forEach((row, index) => {
+    const state = rows[index];
+    const icon = row.querySelector(".calib-row-icon");
+    const status = row.querySelector(".calib-row-status");
+    row.classList.toggle("is-done", !!state.done);
+    row.classList.toggle("is-checking", !!state.checking);
+    row.classList.toggle("is-next", !state.done && !state.checking);
+    if (state.done) {
+      icon.textContent = "✓";
+      status.textContent = "Done";
+    } else if (state.checking) {
+      icon.textContent = "";
+      icon.classList.add("is-spinner");
+      status.textContent = "Checking";
+    } else {
+      icon.classList.remove("is-spinner");
+      icon.textContent = String(index + 1);
+      status.textContent = "Next";
+    }
+    if (state.done || !state.checking) icon.classList.remove("is-spinner");
+  });
+  const doneCount = Math.max(reveal.donePeak || 0, rows.filter((row) => row.done).length);
+  liveRefs.calibProgressCount.textContent = `${doneCount} of 4 done`;
+  liveRefs.calibProgressLabel.textContent = ready ? "What we confirmed" : "Calibration progress";
+  liveRefs.calibProgressBar.querySelectorAll(".calib-progress-seg").forEach((seg, index) => {
+    seg.classList.toggle("is-done", index < doneCount);
+    seg.classList.toggle("is-current", index === doneCount && !ready);
+  });
+  liveRefs.calibSuccess.classList.toggle("is-hidden", !ready);
+  liveRefs.calibSuccess.querySelector(".calib-success-copy").textContent = calibrationSuccessCopy(angle);
+  liveRefs.calibSuccessCount.classList.toggle("is-hidden", !ready);
+  if (ready) {
+    const elapsed = session && session.calibSuccessAt ? Math.max(0, now - session.calibSuccessAt) : 0;
+    const left = Math.max(1, Math.ceil((CALIB_SUCCESS_MS - elapsed) / 1000));
+    liveRefs.calibSuccessCount.textContent = `Continues automatically in ${left} second${left === 1 ? "" : "s"}`;
+  }
 }
 
 function sideLabel(exercise) {
@@ -2784,7 +2975,8 @@ function drawLiveOverlay(poseFrame) {
     cameraAngle: coachingCameraAngle(),
     workingSide: poseFrame && poseFrame.workingSide,
     minVis: 0.45,
-    calibrating: !!(session && session.phase === "calibrate" && !session.calibDone && session.calib && session.calib.step !== "stance"),
+    calibrating: !!(session && session.phase === "calibrate" && !session.calibDone),
+    hideJoints: !!(session && session.phase === "calibrate" && !session.calibDone),
     now: performance.now(),
   });
   applyLiveMirror(liveRefs.video, canvas);
@@ -3907,6 +4099,73 @@ window.__kb = {
     beginAngleCalibration(cameraAngleForExercise(current()));
     paint(session.lastPose);
   },
+  previewCalibration(options = {}) {
+    if (!session) return;
+    if (guideOpen) closeGuide();
+    const angle = options.angle === "front" ? "front" : "side";
+    const exerciseId = options.exerciseId || (angle === "front" ? "march" : "deadlift");
+    const index = session.plan.exercises.findIndex((item) => item.id === exerciseId);
+    if (index >= 0) session.index = index;
+    session.input = "camera";
+    session.cameraState = "live";
+    session.calibDone = false;
+    session.calibPreview = true;
+    session.frozen = true;
+    session.phase = "calibrate";
+    const calib = createCalibration(angle);
+    const mode = options.mode || "hold";
+    calib.pills = angle === "front"
+      ? { head: "lock", shoulders: "lock", hips: "lock", knees: "lock" }
+      : { head: "lock", shoulder: "lock", hip: "lock", knee: "lock" };
+    if (mode === "hold") {
+      calib.step = "lock";
+      calib.allLockedAt = performance.now() - 1100;
+      calib.holdProgress = 1100 / CALIB_ALL_LOCK_MS;
+      calib.holdSeconds = 2;
+      calib.progress = 0.62;
+      calib.progressPeak = 0.62;
+    } else if (mode === "success") {
+      calib.step = "ready";
+      calib.progress = 1;
+      calib.progressPeak = 1;
+      calib.successCopy = calibrationSuccessCopy(angle);
+      session.calibSuccessAt = performance.now();
+      if (session.calibSuccessTimer) clearTimeout(session.calibSuccessTimer);
+      session.calibSuccessTimer = setTimeout(() => {
+        if (session && session.phase === "calibrate" && session.calib && session.calib.step === "ready" && !session.calibDone) {
+          session.calibPreview = false;
+          session.frozen = false;
+          finishCalibrationReady();
+          paint(session.lastPose);
+        }
+      }, CALIB_SUCCESS_MS);
+    }
+    const previewPose = {
+      inFrame: true,
+      cameraAngle: angle,
+      workingSide: "left",
+      landmarks: Array.from({ length: 33 }, (_, i) => ({
+        x: angle === "front" ? (i === 11 || i === 23 || i === 25 ? 0.42 : i === 12 || i === 24 || i === 26 ? 0.58 : 0.5) : (i === 12 || i === 24 || i === 26 ? 0.54 : 0.48),
+        y: i === 0 ? 0.16 : i >= 25 ? 0.74 : i >= 23 ? 0.54 : i >= 11 ? 0.32 : 0.18,
+        visibility: angle === "side" && (i === 12 || i === 24 || i === 26) ? 0.2 : 0.95,
+        presence: 0.95,
+      })),
+    };
+    session.lastPose = previewPose;
+    session.calib = calib;
+    session.calibReveal = {
+      upperAt: performance.now() - 1600,
+      lowerAt: performance.now() - 800,
+      holdAt: mode === "success" ? performance.now() - 400 : 0,
+      moveAt: mode === "success" ? performance.now() : 0,
+      shownUpper: true,
+      shownLower: true,
+      shownHold: mode === "success",
+      shownMove: mode === "success",
+      donePeak: mode === "success" ? 4 : 2,
+    };
+    paint(previewPose);
+  },
   calibMemory() {
     return session && session.calibMemory ? { ...session.calibMemory } : null;
   },
@@ -4001,6 +4260,12 @@ window.__kb = {
       calibAngle: session && session.calib ? session.calib.angle : "",
       calibMemory: session && session.calibMemory ? { ...session.calibMemory } : null,
       calibHud: !!(document.querySelector(".calib-hud") && !document.querySelector(".calib-hud").classList.contains("is-hidden")),
+      calibReady: !!(document.querySelector(".calib-screen.is-ready") && !document.querySelector(".calib-screen").classList.contains("is-hidden")),
+      calibHeading: (document.querySelector(".calib-heading") || {}).textContent || "",
+      calibHint: (document.querySelector(".calib-hint") || {}).textContent || "",
+      calibSetup: (document.querySelector(".calib-setup") || {}).textContent || "",
+      calibSuccessCount: (document.querySelector(".calib-success-count") || {}).textContent || "",
+      calibContinue: !!document.querySelector(".calib-continue"),
       audioSpeaking: !!audio.speaking,
       audioSrc: audio.clipUrlPlaying || (audio.player ? String(audio.player.src || "") : ""),
       voiceListening: !!voiceListening,
