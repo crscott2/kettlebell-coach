@@ -949,6 +949,370 @@ export const EXERCISES = {
   },
 };
 
+export const EXERCISE_GUIDES = {
+  deadlift: {
+    cues: [
+      { icon: "│", title: "Back stays flat", detail: "Keep a long line from head to hips" },
+      { icon: "↘", title: "Hips go back", detail: "Reach the bell by sitting the hips" },
+      { icon: "↑", title: "Stand all the way up", detail: "Finish tall, squeeze your bottom" },
+      { icon: "↔", title: "Stay even", detail: "Press through both feet" },
+    ],
+    easier: {
+      name: "Elevated Deadlift",
+      steps: [
+        "Set the bell on a low box or plates",
+        "Stand over it with a flat back",
+        "Grip the handle and stand tall",
+        "Lower it back to the box with control",
+      ],
+    },
+  },
+  squat: {
+    cues: [
+      { icon: "↑", title: "Chest stays up", detail: "Look straight ahead" },
+      { icon: "↗", title: "Knees follow toes", detail: "Keep knees in line" },
+      { icon: "↓", title: "Sit low enough", detail: "Bend hips and knees" },
+      { icon: "↔", title: "Even footing", detail: "Press through both feet" },
+    ],
+    easier: {
+      name: "Box Squat",
+      steps: [
+        "Stand in front of a sturdy box",
+        "Hold the bell close to your chest",
+        "Sit back until you touch the box",
+        "Stand up without rocking",
+      ],
+    },
+  },
+  row: {
+    cues: [
+      { icon: "│", title: "Back stays flat", detail: "Keep your chest long" },
+      { icon: "↑", title: "Pull to your hip", detail: "Finish the pull beside you" },
+      { icon: "↓", title: "Arm hangs long", detail: "Lower until the arm is straight" },
+      { icon: "↔", title: "Hips face forward", detail: "Do not twist to finish" },
+    ],
+    easier: {
+      name: "Supported One-Arm Row",
+      steps: [
+        "Rest one hand on a bench or chair",
+        "Keep your back flat and long",
+        "Pull the bell to your hip",
+        "Lower slowly, then switch sides",
+      ],
+    },
+  },
+  overheadPress: {
+    cues: [
+      { icon: "↑", title: "Stand tall", detail: "Do not lean back" },
+      { icon: "↓", title: "Back to your chest", detail: "Lower with control" },
+      { icon: "⤒", title: "Arms straight up", detail: "Finish just in front of your ears" },
+      { icon: "↔", title: "Press evenly", detail: "Keep both sides together" },
+    ],
+    easier: {
+      name: "Seated Overhead Press",
+      steps: [
+        "Sit tall on a sturdy chair",
+        "Hold the bell at your chest",
+        "Press straight up without leaning",
+        "Lower back to your chest",
+      ],
+    },
+  },
+  march: {
+    cues: [
+      { icon: "↑", title: "Stand tall", detail: "Stay stacked over your feet" },
+      { icon: "↔", title: "Shoulders level", detail: "Do not lean into the bell" },
+      { icon: "│", title: "Stay upright", detail: "Keep your body quiet" },
+      { icon: "↕", title: "One knee at a time", detail: "Set each foot down softly" },
+    ],
+    easier: {
+      name: "Suitcase Hold",
+      steps: [
+        "Hold one bell at your side",
+        "Stand tall with shoulders level",
+        "Keep the bell from leaning you",
+        "Breathe, then switch hands",
+      ],
+    },
+  },
+  halo: {
+    cues: [
+      { icon: "↑", title: "Stand tall", detail: "Keep your head still" },
+      { icon: "○", title: "Even circle", detail: "Keep the bell close" },
+      { icon: "│", title: "Stay upright", detail: "Do not lean to help" },
+      { icon: "↺", title: "Slow and close", detail: "Circle past each ear" },
+    ],
+    easier: {
+      name: "Seated Halo",
+      steps: [
+        "Sit tall on a sturdy chair",
+        "Hold the bell upside down at your chest",
+        "Circle it slowly around your head",
+        "Bring it back to your chest",
+      ],
+    },
+  },
+  plank: {
+    cues: [
+      { icon: "─", title: "Body in one line", detail: "Head to heels stay long" },
+      { icon: "↔", title: "Reach all the way", detail: "Grab the handle under you" },
+      { icon: "│", title: "Hips stay steady", detail: "Do not hike or sag" },
+      { icon: "↺", title: "Pull, then reset", detail: "Alternate hands each rep" },
+    ],
+    easier: {
+      name: "Knee Plank Pull-Through",
+      steps: [
+        "Kneel in a plank with a long back",
+        "Set the bell just outside one hand",
+        "Reach under and pull it across",
+        "Reset, then pull it back",
+      ],
+    },
+  },
+  twoHandRow: {
+    cues: [
+      { icon: "│", title: "Back stays flat", detail: "Keep your chest long" },
+      { icon: "↑", title: "Pull to your belly", detail: "Finish the pull close in" },
+      { icon: "↓", title: "Arms hang long", detail: "Lower until arms are straight" },
+      { icon: "↔", title: "Hips face forward", detail: "Stay square as you pull" },
+    ],
+    easier: {
+      name: "Supported Two-Hand Row",
+      steps: [
+        "Rest one hand on a bench or chair",
+        "Hold the bell in the other hand",
+        "Keep a flat back and pull to your hip",
+        "Lower slowly, then switch sides",
+      ],
+    },
+  },
+  pushup: {
+    cues: [
+      { icon: "─", title: "Body in one line", detail: "Head to heels stay long" },
+      { icon: "↓", title: "Chest toward the bell", detail: "Lower as one piece" },
+      { icon: "↑", title: "Arms straight", detail: "Press all the way up" },
+      { icon: "│", title: "Hips stay steady", detail: "Do not sag in the middle" },
+    ],
+    easier: {
+      name: "Knee Push-Up",
+      steps: [
+        "Place both hands on the bell",
+        "Kneel with a long line from head to knees",
+        "Lower your chest toward the bell",
+        "Press back up until your arms are straight",
+      ],
+    },
+  },
+  hornCurl: {
+    cues: [
+      { icon: "│", title: "Body stays still", detail: "Do not swing to finish" },
+      { icon: "↑", title: "Curl all the way up", detail: "Finish near your chest" },
+      { icon: "↓", title: "Arms long at the bottom", detail: "Lower with control" },
+      { icon: "↔", title: "Elbows stay close", detail: "Keep them tucked at your sides" },
+    ],
+    easier: {
+      name: "Seated Curl",
+      steps: [
+        "Sit tall on a sturdy chair",
+        "Hold both sides of the handle",
+        "Curl the bell up without swinging",
+        "Lower until your arms are long",
+      ],
+    },
+  },
+  thruster: {
+    cues: [
+      { icon: "↑", title: "Stand tall", detail: "Do not lean back on the press" },
+      { icon: "↓", title: "Sit low enough", detail: "Chest stays up in the squat" },
+      { icon: "⤒", title: "Arms straight up", detail: "Finish the press overhead" },
+      { icon: "↔", title: "Even footing", detail: "Press through both feet" },
+    ],
+    easier: {
+      name: "Box Squat to Press",
+      steps: [
+        "Stand in front of a sturdy box",
+        "Hold the bell at your chest and sit to the box",
+        "Stand up and press the bell overhead",
+        "Lower the bell, then sit again",
+      ],
+    },
+  },
+  trident: {
+    cues: [
+      { icon: "↑", title: "Sit tall", detail: "Do not slouch" },
+      { icon: "●", title: "Tap all three spots", detail: "Outside, middle, outside" },
+      { icon: "↔", title: "Stay centered", detail: "Do not collapse to one side" },
+      { icon: "↕", title: "Lift over each leg", detail: "Clear the thigh each time" },
+    ],
+    easier: {
+      name: "Bent-Knee Trident",
+      steps: [
+        "Sit tall with knees bent and feet down",
+        "Hold the bell in both hands",
+        "Tap outside one knee, middle, then the other",
+        "Keep sitting tall as you reverse",
+      ],
+    },
+  },
+  russianTwist: {
+    cues: [
+      { icon: "↑", title: "Sit tall while leaning", detail: "Keep a straight back" },
+      { icon: "↔", title: "Rotate both sides", detail: "Finish the turn each way" },
+      { icon: "│", title: "Even turns", detail: "Match left and right" },
+      { icon: "○", title: "Turn your chest", detail: "Do not swing only your arms" },
+    ],
+    easier: {
+      name: "Feet-Down Twist",
+      steps: [
+        "Sit with knees bent and feet on the floor",
+        "Hold the bell at your chest",
+        "Turn a little to one side, then the other",
+        "Keep the turns small and even",
+      ],
+    },
+  },
+  woodchop: {
+    cues: [
+      { icon: "↑", title: "Kneel tall", detail: "Stay long through your body" },
+      { icon: "↘", title: "Full high-to-low chop", detail: "Finish beside the opposite hip" },
+      { icon: "│", title: "Hips stay quiet", detail: "Keep them facing forward" },
+      { icon: "●", title: "Both knees down", detail: "Do not twist the knees" },
+    ],
+    easier: {
+      name: "Half-Kneeling Woodchop",
+      steps: [
+        "Kneel on one knee with the other foot down",
+        "Hold the bell high over one shoulder",
+        "Chop down across your body",
+        "Return high, then switch sides",
+      ],
+    },
+  },
+  handToHandCurl: {
+    cues: [
+      { icon: "│", title: "Body stays still", detail: "Do not swing your hips" },
+      { icon: "↑", title: "Curl all the way up", detail: "Finish near your chest" },
+      { icon: "↔", title: "Clean hand pass", detail: "Pass at chest height" },
+      { icon: "↓", title: "Lower slowly", detail: "Control the bell on the way down" },
+    ],
+    easier: {
+      name: "Single-Arm Curl",
+      steps: [
+        "Stand tall with the bell in one hand",
+        "Curl that arm up toward your chest",
+        "Lower until the arm is long",
+        "Finish the reps, then switch hands",
+      ],
+    },
+  },
+  kickback: {
+    cues: [
+      { icon: "│", title: "Back stays flat", detail: "Keep your chest long" },
+      { icon: "→", title: "Straighten all the way", detail: "Finish with a long arm" },
+      { icon: "●", title: "Upper arm stays still", detail: "Only the elbow moves" },
+      { icon: "↔", title: "Hips face forward", detail: "Do not twist to finish" },
+    ],
+    easier: {
+      name: "Supported Kickback",
+      steps: [
+        "Rest one hand on a bench or chair",
+        "Keep a flat back and elbow at your side",
+        "Straighten the other arm back",
+        "Bend the elbow again with control",
+      ],
+    },
+  },
+  curlPullover: {
+    cues: [
+      { icon: "↑", title: "Kneel tall", detail: "Stay long through your body" },
+      { icon: "↑", title: "Curl, then lift behind", detail: "Finish the curl first" },
+      { icon: "↓", title: "Lower with control", detail: "Do not drop the bell" },
+      { icon: "│", title: "Stay tall", detail: "Do not arch to finish" },
+    ],
+    easier: {
+      name: "Kneeling Curl",
+      steps: [
+        "Kneel tall with the bell in both hands",
+        "Curl the bell up to your chest",
+        "Pause, then lower with control",
+        "Skip the overhead lift for now",
+      ],
+    },
+  },
+  gobletReverseLunge: {
+    cues: [
+      { icon: "↑", title: "Chest stays up", detail: "Look straight ahead" },
+      { icon: "↓", title: "Back knee drops", detail: "Lower with control" },
+      { icon: "↗", title: "Front knee follows toes", detail: "Keep the front knee in line" },
+      { icon: "↔", title: "Hips face forward", detail: "Do not twist as you step" },
+    ],
+    easier: {
+      name: "Split Squat",
+      steps: [
+        "Hold the bell at your chest",
+        "Take a staggered stance and stay there",
+        "Lower until the back knee nears the floor",
+        "Stand tall, then switch sides",
+      ],
+    },
+  },
+  floorPress: {
+    cues: [
+      { icon: "─", title: "Back stays on the floor", detail: "Do not arch to finish" },
+      { icon: "↓", title: "Elbows touch down", detail: "Rest them gently each rep" },
+      { icon: "↑", title: "Arms straight up", detail: "Press all the way" },
+      { icon: "↔", title: "Press evenly", detail: "Keep both arms together" },
+    ],
+    easier: {
+      name: "Seated Press",
+      steps: [
+        "Sit tall on a sturdy chair",
+        "Hold the bell at your chest",
+        "Press straight up without leaning",
+        "Lower back to your chest",
+      ],
+    },
+  },
+  cleanAndPress: {
+    cues: [
+      { icon: "↑", title: "Stand tall", detail: "Do not lean back" },
+      { icon: "↑", title: "Clean to your shoulder", detail: "Keep the bell close" },
+      { icon: "⤒", title: "Arm straight up", detail: "Finish the press overhead" },
+      { icon: "↓", title: "Lower with control", detail: "Return to the shoulder, then down" },
+    ],
+    easier: {
+      name: "Deadlift then Press",
+      steps: [
+        "Deadlift the bell to standing",
+        "Bring it to your shoulder in two counts",
+        "Press it overhead without leaning",
+        "Lower it down the same path",
+      ],
+    },
+  },
+  turkishGetUp: {
+    cues: [
+      { icon: "◉", title: "Eyes stay on the bell", detail: "Keep looking at it" },
+      { icon: "↑", title: "Stand all the way up", detail: "Finish tall" },
+      { icon: "│", title: "Arm stays straight up", detail: "Do not let the bell drift" },
+      { icon: "↓", title: "Reverse slowly", detail: "Retrace the same path" },
+    ],
+    easier: {
+      name: "Half Get-Up",
+      steps: [
+        "Lie down with the bell straight up",
+        "Roll to your elbow, then your hand",
+        "Keep looking at the bell",
+        "Lower back down the same path",
+      ],
+    },
+  },
+};
+
+export function exerciseGuide(exerciseId) {
+  return EXERCISE_GUIDES[exerciseId] || EXERCISE_GUIDES.deadlift;
+}
+
 export const CAMERA_STANCE = {
   side: "Stand sideways to camera",
   front: "Face camera head-on",
