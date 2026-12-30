@@ -964,6 +964,7 @@ function armDemoVideo(video) {
   video.preload = "auto";
   video.setAttribute("muted", "");
   video.setAttribute("playsinline", "");
+  video.setAttribute("playsInline", "");
   video.setAttribute("webkit-playsinline", "");
   video.setAttribute("autoplay", "");
   video.setAttribute("loop", "");
@@ -979,14 +980,54 @@ function createDemoVideo() {
   video.setAttribute("tabindex", "-1");
   armDemoVideo(video);
   bindDemoVideoPlayback(video);
+  bindTapPlayRetry();
   return video;
 }
 
-function playDemoVideo(video) {
+let tapPlayRetryBound = false;
+
+function demoVideoVisible(video) {
+  if (!video || !video.isConnected) return false;
+  if (video.ownerDocument && video.ownerDocument.hidden) return false;
+  const rect = video.getBoundingClientRect();
+  return rect.width > 1 && rect.height > 1;
+}
+
+function bindTapPlayRetry() {
+  if (tapPlayRetryBound || typeof document === "undefined") return;
+  tapPlayRetryBound = true;
+  const retry = () => {
+    document.querySelectorAll("video.demo-video.is-on").forEach((node) => {
+      if (node.paused) playDemoVideo(node, { fromTap: true });
+    });
+  };
+  document.addEventListener("pointerdown", retry, { capture: true, passive: true });
+  document.addEventListener("touchstart", retry, { capture: true, passive: true });
+}
+
+function playDemoVideo(video, options = {}) {
   if (!video) return;
   armDemoVideo(video);
+  bindTapPlayRetry();
+  if (!video.classList.contains("is-on") && !options.fromTap) return;
+  if (!options.fromTap && !demoVideoVisible(video)) {
+    const tries = Number(options.tries) || 0;
+    if (tries >= 12 || video.dataset.playWait === "1") return;
+    video.dataset.playWait = "1";
+    const resumeWhenVisible = () => {
+      delete video.dataset.playWait;
+      if (video.classList.contains("is-on")) playDemoVideo(video, { tries: tries + 1 });
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(resumeWhenVisible);
+    else resumeWhenVisible();
+    return;
+  }
   const attempt = video.play();
-  if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
+  if (attempt && typeof attempt.catch === "function") {
+    attempt.catch(() => {
+      bindTapPlayRetry();
+    });
+  }
 }
 
 function bindDemoVideoPlayback(video) {
@@ -1075,6 +1116,7 @@ function showVideoDemo(view, videoId, side, fallback) {
   if (video.getAttribute("src") !== src) {
     video.setAttribute("src", src);
     video.load();
+    armDemoVideo(video);
   }
   playDemoVideo(video);
   view.exerciseId = videoId;

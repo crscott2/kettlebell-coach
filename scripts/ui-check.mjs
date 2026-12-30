@@ -180,4 +180,4 @@ if (failed) {
   console.error(`${failed} ui checks failed`);
   process.exit(1);
 }
-console.log("ok ui checks, version 1.16.2");
+console.log("ok ui checks, version 1.16.3");

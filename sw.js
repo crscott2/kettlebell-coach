@@ -1,5 +1,5 @@
-/* KB Coach service worker. Cache name kb-coach-v42. App version v1.16.2. Demo MP4s load at runtime so install stays fast. */
-const CACHE = "kb-coach-v42";
+/* KB Coach service worker. Cache name kb-coach-v43. App version v1.16.3. Demo MP4s load at runtime so install stays fast. */
+const CACHE = "kb-coach-v43";
 const ASSETS = [
   "./",
   "./index.html",
@@ -138,6 +138,10 @@ function isAudio(url) {
   return url.pathname.endsWith(".mp3");
 }
 
+function isVideo(request, url) {
+  return request.destination === "video" || url.pathname.endsWith(".mp4");
+}
+
 async function networkFirst(request) {
   const cache = await caches.open(CACHE);
   try {
@@ -160,7 +164,8 @@ async function cacheFirst(request) {
   const cached = await cache.match(request) || await cache.match(request, { ignoreSearch: true });
   if (cached) return cached;
   const response = await fetch(request);
-  if (response && response.ok) cache.put(request, response.clone());
+  // Cache full 200 bodies only. A 206 slice would poison later Range requests.
+  if (response && response.status === 200) cache.put(request, response.clone());
   return response;
 }
 
@@ -174,6 +179,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(event.request));
     return;
   }
+  // iOS Safari needs the origin server's Range replies (206 + Content-Range).
+  // cacheFirst would answer a Range request with a cached full 200 body, and
+  // Safari then leaves the how-to <video> on its poster still.
+  if (isVideo(event.request, url)) return;
   if (isNavigation(event.request, url) || isNetworkFirst(url)) {
     event.respondWith(networkFirst(event.request));
     return;
