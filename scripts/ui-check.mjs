@@ -105,6 +105,36 @@ await page.evaluate(async () => {
 });
 await page.waitForSelector(".skip-exercise-btn");
 await page.waitForFunction(() => document.body.innerText.includes("Demo mode") || document.body.innerText.includes("How to do it") || document.body.innerText.includes("Raise a hand"));
+await page.evaluate(() => {
+  if (window.__kb.snapshot && !window.__kb.snapshot().guideOpen) window.__kb.pinGuide(0);
+});
+await page.waitForSelector(".guide-tab", { timeout: 4000 }).catch(() => {});
+const guideTabs = await page.evaluate(() => ({
+  tabs: [...document.querySelectorAll(".guide-tab")].map((tab) => tab.textContent.trim()),
+  active: document.querySelector(".guide-tab.is-on") && document.querySelector(".guide-tab.is-on").textContent,
+  steps: document.querySelectorAll(".guide-steps:not(.guide-easier-steps) li").length,
+  video: !!(document.querySelector(".guide-demo video") || document.querySelector(".guide-demo .demo-stage")),
+}));
+check("exercise how-to pills", guideTabs.tabs.join("|").includes("How to") && guideTabs.tabs.join("|").includes("Form cues") && guideTabs.tabs.join("|").includes("Easier version") && /How to/.test(guideTabs.active || "") && guideTabs.steps === 4 && guideTabs.video);
+await page.screenshot({ path: path.join(outDir, "kb-guide-howto.png") });
+await page.evaluate(() => window.__kb.setGuideTab("cues"));
+const cuesTab = await page.evaluate(() => ({
+  active: document.querySelector(".guide-tab.is-on") && document.querySelector(".guide-tab.is-on").textContent,
+  cards: document.querySelectorAll(".guide-cue").length,
+  check: getComputedStyle(document.querySelector(".guide-tab.is-on"), ":before").content,
+}));
+check("form cues pill", /Form cues/.test(cuesTab.active || "") && cuesTab.cards === 4 && /✓/.test(cuesTab.check || ""));
+await page.screenshot({ path: path.join(outDir, "kb-guide-cues.png") });
+await page.evaluate(() => window.__kb.setGuideTab("easier"));
+const easierTab = await page.evaluate(() => ({
+  active: document.querySelector(".guide-tab.is-on") && document.querySelector(".guide-tab.is-on").textContent,
+  card: document.querySelector(".guide-easier-card") && document.querySelector(".guide-easier-card").innerText,
+  steps: document.querySelectorAll(".guide-easier-steps li").length,
+  label: document.querySelector(".guide-demo-label") && document.querySelector(".guide-demo-label").textContent,
+  easierClass: !!(document.querySelector(".guide-sheet") && document.querySelector(".guide-sheet").classList.contains("is-easier")),
+}));
+check("easier version pill", /Easier version/.test(easierTab.active || "") && /Easier:/.test(easierTab.card || "") && easierTab.steps === 4 && /Easier option/.test(easierTab.label || "") && easierTab.easierClass);
+await page.screenshot({ path: path.join(outDir, "kb-guide-easier.png") });
 const hud = await page.evaluate(() => ({
   skip: !!document.querySelector(".skip-exercise-btn"),
   audio: document.querySelector(".audio-toggle-pill") && document.querySelector(".audio-toggle-pill").innerText,
@@ -183,12 +213,48 @@ const restState = await page.evaluate(() => ({
 }));
 check("rest up next preview", /Up Next/.test(restState.text) && /rest/i.test(restState.text) && restState.veilRest && restState.restHidden === false);
 check("rest up next poster", /assets\/thumbs\/.+\.webp/.test(restState.poster || ""));
+const restRoll = await page.evaluate(() => ({
+  clock: document.querySelector(".rest-clock") && document.querySelector(".rest-clock").dataset.value,
+  digits: document.querySelectorAll(".rest-clock .digit").length,
+  flip: !!document.querySelector(".rest-flip-card"),
+  hinges: document.querySelectorAll(".rest-flip-hinge").length,
+}));
+check("rest timer rolodex", /^\d:\d\d$/.test(restRoll.clock || "") && restRoll.digits >= 3 && restRoll.flip && restRoll.hinges === 2);
 await page.screenshot({ path: path.join(outDir, "kb-rest-up-next.png") });
+
+const rolodexCatchUp = await page.evaluate(async () => {
+  const { createRolodex } = await import("/js/rolodex.js");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const roller = createRolodex(host, { value: "7" });
+  roller.setValue("8");
+  roller.setValue("9");
+  const latest = roller.setValue("10") || roller.getValue();
+  await new Promise((resolve) => setTimeout(resolve, 560));
+  const value = host.dataset.value;
+  const digits = host.querySelectorAll(".digit").length;
+  roller.destroy();
+  host.remove();
+  return { latest, value, digits, liveDigits: document.querySelectorAll(".big-num .digit").length };
+});
+check("rep rolodex catch-up", rolodexCatchUp.latest === "10" && rolodexCatchUp.value === "10" && rolodexCatchUp.digits >= 2 && rolodexCatchUp.liveDigits >= 1);
 
 await page.evaluate(() => window.__kb.finish());
 await page.waitForSelector(".finish-recap", { timeout: 5000 });
-const recap = await page.evaluate(() => document.body.innerText);
-check("finish recap", recap.includes("Workout Complete") && recap.includes("Easy") && recap.includes("Just Right") && recap.includes("Hard") && /streak/.test(recap));
+await page.waitForFunction(() => document.querySelector(".finish-recap") && document.querySelector(".finish-recap").classList.contains("is-settled") && [...document.querySelectorAll(".recap-event")].every((node) => node.classList.contains("is-in")), { timeout: 4000 });
+const recap = await page.evaluate(() => ({
+  text: document.body.innerText,
+  stats: [...document.querySelectorAll(".recap-stat")].map((node) => ({
+    id: node.dataset.stat,
+    value: (node.querySelector(".recap-digits") || {}).dataset.value || "",
+    label: (node.querySelector(":scope > span") || {}).textContent || "",
+  })),
+  events: document.querySelectorAll(".recap-event").length,
+  chips: document.querySelectorAll(".recap-event .chip").length,
+}));
+check("finish recap", recap.text.includes("Workout Complete") && recap.text.includes("Easy") && recap.text.includes("Just Right") && recap.text.includes("Hard") && /streak/.test(recap.text));
+check("finish recap real totals", recap.stats.length === 4 && recap.stats.some((item) => item.label === "Total reps") && recap.stats.some((item) => item.label === "Minutes") && recap.stats.some((item) => item.label === "Pounds moved") && recap.stats.some((item) => item.label === "Sets completed") && recap.stats.every((item) => /^\d[\d,]*$/.test(item.value)));
+check("finish recap timeline", recap.events >= 1 && recap.chips >= 2);
 await page.screenshot({ path: path.join(outDir, "kb-finish-recap.png") });
 await page.click(".choice");
 await page.evaluate(() => {
@@ -231,4 +297,4 @@ if (failed) {
   console.error(`${failed} ui checks failed`);
   process.exit(1);
 }
-console.log("ok ui checks, version 1.17.1");
+console.log("ok ui checks, version 1.18.0");

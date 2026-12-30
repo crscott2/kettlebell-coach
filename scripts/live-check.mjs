@@ -54,7 +54,7 @@ const ACTIVE_IDS = [
 ];
 
 check("twenty-one active exercises", ACTIVE_IDS.length === 21 && ACTIVE_IDS.every((id) => EXERCISES[id]));
-check("version pair", VERSION === "1.17.1" && CACHE_NAME === "kb-coach-v45");
+check("version pair", VERSION === "1.18.0" && CACHE_NAME === "kb-coach-v46");
 
 function blankLandmarks() {
   return Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.92, presence: 0.92 }));

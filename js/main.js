@@ -80,7 +80,8 @@ import {
   checkLabel,
   POSE_EDGES,
 } from "./engine.js";
-import { DAYS, PROGRAMS, EXERCISES, dayPlan, expressPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, DEFAULT_PROGRAM_ID, howtoClipId, sideSwitchClipId, leftHandReadyClipId, PRACTICE_IDS, SOFT_LOCK_COPY, isSoftLocked, recommendedFoundationDay } from "./program.js";
+import { DAYS, PROGRAMS, EXERCISES, dayPlan, expressPlan, singleExercisePlan, programPlan, estimateMinutes, formatDose, suggestedDayId, figureSrc, cameraStanceCopy, cameraAngleForExercise, demoIdForExercise, DEFAULT_PROGRAM_ID, howtoClipId, sideSwitchClipId, leftHandReadyClipId, PRACTICE_IDS, SOFT_LOCK_COPY, isSoftLocked, recommendedFoundationDay, exerciseGuide } from "./program.js";
+import { createRolodex, formatGrouped, prefersReducedMotion } from "./rolodex.js";
 import { AudioEngine } from "./audio.js";
 import { blocksFor, advanceAfterSet as advanceWorkoutCursor, skipExercise as skipWorkoutExercise } from "./workout-progress.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
@@ -133,6 +134,9 @@ let guideDemo = null;
 let panelDemo = null;
 let lastOverlay = null;
 let guideOpen = false;
+let guideTab = "howto";
+let recapPlayedFor = "";
+let restFlipKey = "";
 let guideRaf = 0;
 let panelRaf = 0;
 let voiceRec = null;
@@ -1202,6 +1206,7 @@ async function start(kind, forceDemo, exerciseId) {
     bestStreak: 0,
     liveStreak: 0,
     perfectSets: 0,
+    setsCompleted: 0,
     samples: 0,
     goodSamples: 0,
     setReps: 0,
@@ -1348,6 +1353,7 @@ function maybeBanter() {
 function enterCelebrate() {
   const exercise = current();
   if (session.setReps > 0 && session.setClean === session.setReps) session.perfectSets += 1;
+  session.setsCompleted = (session.setsCompleted || 0) + 1;
   audio.flushForTransition(exercise && exercise.id);
   audio.cue("set-end");
   session.phase = "celebrate";
@@ -1546,6 +1552,8 @@ function completeWorkout() {
     exerciseSummary: recap.exerciseSummary,
     exerciseCount: (session.plan.homeExercises || session.plan.exercises || []).length,
     exercisesCompleted: (session.plan.homeExercises || session.plan.exercises || []).length,
+    setsCompleted: session.setsCompleted || 0,
+    recapExercises: recapExerciseRows(session),
     faultCounts: recap.faultCounts,
     bellWeightLb: loadLb,
   };
@@ -2036,8 +2044,9 @@ function renderLive() {
     skipExercise: el("button", { class: "skip-exercise-btn", type: "button", text: "Skip" }),
     audioToggle: el("button", { class: "audio-toggle-pill", type: "button", text: audioModeLabel() }),
     formDots: el("div", { class: "form-dots", "aria-label": "Form checks" }, [0, 1, 2].map(() => el("i"))),
-    big: el("div", { class: "big-num", text: "0 / 10" }),
-    of: el("div", { class: "big-of", text: "" }),
+    big: el("div", { class: "big-num", "aria-label": "0 / 10" }),
+    of: el("div", { class: "big-of", text: "REPS" }),
+    repTarget: el("div", { class: "rep-target", text: "/ 10" }),
     quality: el("div", { class: "rep-quality", "aria-hidden": "true" }, [el("i", { class: "rep-quality-fill" })]),
     sidePill: el("div", { class: "side-pill is-hidden", text: "LEFT" }),
     setLabel: el("div", { class: "set-label", text: "SET 1 OF 3" }),
@@ -2048,12 +2057,23 @@ function renderLive() {
     veil: el("div", { class: "veil" }),
     veilTitle: el("h2", { class: "veil-title", text: "Raise a hand to continue" }),
     veilCopy: el("p", { class: "veil-copy", text: "Stand 4–6 ft away with head to knees in frame." }),
-    restClock: el("div", { class: "rest-clock is-hidden", text: "0:40" }),
+    restClock: el("div", { class: "rest-clock is-hidden", "aria-label": "0:40" }),
     restStance: el("div", { class: "rest-stance", text: "NEXT · SIDE VIEW" }),
-    restUpNext: el("div", { class: "rest-up-next is-hidden" }, [
-      el("p", { class: "rest-up-kicker", text: "Up Next" }),
-      el("p", { class: "rest-up-title", text: "" }),
-      el("video", { class: "rest-up-video", muted: true, loop: true, playsinline: true, "webkit-playsinline": true, autoplay: true, poster: thumbSrc("deadlift") }),
+    restDone: el("div", { class: "rest-done is-hidden" }, [
+      el("span", { class: "rest-done-mark", text: "✓" }),
+      el("span", { class: "rest-done-copy", text: "" }),
+    ]),
+    restUpNext: el("div", { class: "rest-up-next rest-flip is-hidden" }, [
+      el("div", { class: "rest-flip-stack rest-flip-stack-back", "aria-hidden": "true" }),
+      el("div", { class: "rest-flip-stack", "aria-hidden": "true" }),
+      el("div", { class: "rest-flip-card" }, [
+        el("p", { class: "rest-up-kicker", text: "Up Next" }),
+        el("p", { class: "rest-up-title", text: "" }),
+        el("video", { class: "rest-up-video", muted: true, loop: true, playsinline: true, "webkit-playsinline": true, autoplay: true, poster: thumbSrc("deadlift") }),
+        el("div", { class: "rest-up-chips" }),
+      ]),
+      el("span", { class: "rest-flip-hinge rest-flip-hinge-l", "aria-hidden": "true" }),
+      el("span", { class: "rest-flip-hinge rest-flip-hinge-r", "aria-hidden": "true" }),
     ]),
     handMeter: el("div", { class: "hand-meter", "aria-hidden": "true" }, [
       el("div", { class: "hand-ring" }, [el("div", { class: "hand-ring-fill" })]),
@@ -2112,6 +2132,9 @@ function renderLive() {
     corner: el("div", { class: "corner-live" }, [el("span", { class: "dot" }), el("span", { class: "corner-label", text: "Live" })]),
   };
   liveRefs.pauseTitle = liveRefs.pauseVeil.querySelector("h2");
+  liveRefs.repRolodex = createRolodex(liveRefs.big, { value: "0", live: "polite" });
+  liveRefs.restRolodex = createRolodex(liveRefs.restClock, { value: "0:40", direction: "down", live: "polite" });
+  restFlipKey = "";
   bindTap(liveRefs.exit, () => leaveLive());
   liveRefs.skipExercise.addEventListener("click", () => {
     audio.unlock();
@@ -2150,6 +2173,7 @@ function renderLive() {
       liveRefs.veilTitle,
       liveRefs.restClock,
       liveRefs.restStance,
+      liveRefs.restDone,
       liveRefs.restUpNext,
       liveRefs.veilCopy,
       liveRefs.frameChips,
@@ -2224,7 +2248,7 @@ function renderLive() {
     liveRefs.formDots,
     liveRefs.repDock = el("div", { class: "rep-dock" }, [
       el("div", { class: "set-track" }, [liveRefs.setLabel, liveRefs.setPills]),
-      el("div", { class: "rep-track" }, [liveRefs.holdRing, liveRefs.big, liveRefs.quality, liveRefs.repSegs]),
+      el("div", { class: "rep-track" }, [liveRefs.holdRing, liveRefs.big, liveRefs.repTarget, liveRefs.of, liveRefs.quality, liveRefs.repSegs]),
       liveRefs.sidePill,
     ]),
     liveRefs.doNow,
@@ -2426,6 +2450,7 @@ function paint(poseFrame) {
   liveRefs.tap.classList.toggle("is-hidden", !(demo && showVeil));
   liveRefs.frameChips.classList.add("is-hidden");
   if (liveRefs.restClock) liveRefs.restClock.classList.toggle("is-hidden", !(showVeil && resting));
+  if (liveRefs.restDone) liveRefs.restDone.classList.toggle("is-hidden", !(showVeil && resting));
   if (liveRefs.restStance) {
     const preview = !!(showVeil && resting && session.restLeft <= 5000);
     liveRefs.restStance.classList.toggle("is-on", preview);
@@ -2435,17 +2460,7 @@ function paint(poseFrame) {
     const upcoming = restUpcomingExercise();
     liveRefs.restUpNext.classList.toggle("is-hidden", !(showVeil && resting && upcoming));
     if (showVeil && resting && upcoming) {
-      const title = liveRefs.restUpNext.querySelector(".rest-up-title");
-      const video = liveRefs.restUpNext.querySelector("video");
-      if (title) title.textContent = `Up Next: ${upcoming.name} · ${formatDose(upcoming)}`;
-      if (video) {
-        const src = `assets/videos/${upcoming.id}.mp4?v=${VERSION}`;
-        const poster = thumbSrc(upcoming.id);
-        if (video.getAttribute("poster") !== poster) video.setAttribute("poster", poster);
-        if (video.getAttribute("src") !== src) video.setAttribute("src", src);
-        video.muted = true;
-        video.play().catch(() => {});
-      }
+      paintRestFlip(upcoming);
     }
   }
   if (liveRefs.skipExercise) liveRefs.skipExercise.classList.toggle("is-hidden", session.phase !== "work");
@@ -2479,7 +2494,7 @@ function paint(poseFrame) {
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "rest") {
     liveRefs.veilTitle.textContent = "Rest";
-    if (liveRefs.restClock) liveRefs.restClock.textContent = clock(session.restLeft);
+    paintRestClock(session.restLeft);
     liveRefs.veilCopy.textContent = exercise.perSide && session.block % 2 === 0
       ? restNextCopy(exercise)
       : "Raise hand to continue";
@@ -2730,8 +2745,18 @@ function paintProgressHud(exercise, snap, working, shown, target) {
     set: liveSetIndex(exercise, session.block),
     sets: (exercise && exercise.sets) || 1,
   });
-  liveRefs.big.textContent = reps.label;
-  if (liveRefs.of) liveRefs.of.textContent = timed ? "SEC" : "";
+  const shownValue = timed ? String(Math.max(0, Math.ceil(secondsLeft))) : String(Math.max(0, Math.round(Number(shown) || 0)));
+  if (liveRefs.repRolodex) {
+    const prev = liveRefs.repRolodex.getValue();
+    const direction = timed || Number(shownValue) < Number(prev) ? "down" : "up";
+    liveRefs.repRolodex.setValue(shownValue, { direction, instant: !working });
+  } else {
+    liveRefs.big.textContent = shownValue;
+  }
+  liveRefs.big.setAttribute("aria-label", reps.label);
+  liveRefs.big.dataset.label = reps.label;
+  if (liveRefs.repTarget) liveRefs.repTarget.textContent = timed ? "" : `/ ${target}`;
+  if (liveRefs.of) liveRefs.of.textContent = timed ? "SEC" : "REPS";
   if (liveRefs.quality) {
     const tone = working ? session.lastRepQuality : null;
     liveRefs.quality.classList.toggle("is-good", tone === "good");
@@ -2944,10 +2969,27 @@ function drawLiveStage(poseFrame) {
   }
 }
 
+function recapTotals(entry) {
+  const reps = Math.max(0, Math.round(Number(entry && entry.totalReps) || 0));
+  const minutes = Math.max(1, Math.round((Number(entry && entry.duration) || 0) / 60));
+  const load = Number(entry && entry.bellWeightLb);
+  const pounds = Number.isFinite(load) && load > 0 ? Math.round(reps * load) : 0;
+  const sets = Math.max(0, Math.round(Number(entry && entry.setsCompleted) || 0));
+  return { reps, minutes, pounds, sets };
+}
+
+function recapProgramLabel(entry) {
+  if (!entry) return "Workout";
+  if (entry.programId === "foundation" || /^Day /.test(entry.program || "")) {
+    const day = String(entry.program || "").replace(/^Day\s+/, "") || "A";
+    return `Foundation · Day ${day}`;
+  }
+  return entry.programName || entry.program || "Workout";
+}
+
 function renderSummary() {
   if (!summary) return renderHome();
-  const mins = Math.max(1, Math.round(summary.duration / 60));
-  const clock = `${Math.floor(summary.duration / 60)}:${String(summary.duration % 60).padStart(2, "0")}`;
+  const totals = recapTotals(summary);
   const streak = workoutStreak(state.logs);
   const sync = summary.sync || { status: "idle" };
   const syncText = {
@@ -2958,16 +3000,47 @@ function renderSummary() {
     synced: "Synced to GitHub",
     error: sync.error || "Sync failed",
   }[sync.status] || "Not synced yet";
-  return el("div", { class: "shell finish-shell" }, [
+  const rows = Array.isArray(summary.recapExercises) && summary.recapExercises.length
+    ? summary.recapExercises
+    : (summary.exerciseSummary || []).map((row) => ({ id: row.id, name: row.name, dose: `${row.reps} reps`, reps: row.reps }));
+  const weightLabel = summary.bellWeightLb ? `${summary.bellWeightLb} lb` : "Weight not set";
+  const stats = [
+    { id: "reps", value: formatGrouped(totals.reps), label: "Total reps", cls: "primary" },
+    { id: "minutes", value: String(totals.minutes), label: "Minutes", cls: "" },
+    { id: "pounds", value: formatGrouped(totals.pounds), label: "Pounds moved", cls: "pounds" },
+    { id: "sets", value: String(totals.sets), label: "Sets completed", cls: "" },
+  ];
+  const shell = el("div", { class: "shell finish-shell" }, [
     el("section", { class: "finish-recap" }, [
-      el("p", { class: "kicker", text: "Workout Complete" }),
-      el("div", { class: "finish-check", text: "✓" }),
-      el("h1", { class: "title", text: "Workout Complete" }),
-      el("div", { class: "streak-badge", text: `${streak}-workout streak` }),
-      el("div", { class: "finish-stats" }, [
-        stat(String(summary.totalReps), "Total reps"),
-        stat(clock, "Total time"),
-        stat(`${summary.exercisesCompleted || (summary.exerciseSummary && summary.exerciseSummary.length) || 0} / ${summary.exerciseCount || (summary.exerciseSummary && summary.exerciseSummary.length) || 0}`, "Exercises"),
+      el("div", { class: "recap-head" }, [
+        el("p", { class: "kicker recap-kicker" }, [
+          el("span", { class: "finish-check", text: "✓" }),
+          el("span", { text: recapProgramLabel(summary) }),
+        ]),
+        el("h1", { class: "title", text: "Workout Complete" }),
+        el("p", { class: "sub recap-sub", text: "Strong work. Ara counted every rep." }),
+        el("div", { class: "streak-badge", text: `${streak}-workout streak` }),
+      ]),
+      el("div", { class: "finish-stats recap-stats" }, stats.map((item) => el("div", { class: `stat recap-stat ${item.cls}`.trim(), "data-stat": item.id }, [
+        el("b", { class: "recap-digits", "data-value": item.value, text: item.value }),
+        el("span", { text: item.label }),
+      ]))),
+      el("div", { class: "recap-section" }, [
+        el("div", { class: "recap-section-head" }, [
+          el("h2", { text: "Your workout" }),
+          el("span", { text: `✓ ${rows.length} of ${summary.exerciseCount || rows.length} exercises` }),
+        ]),
+        el("div", { class: "recap-waiting", text: "Counting your workout…" }),
+        el("ol", { class: "recap-timeline" }, rows.map((row) => el("li", { class: "recap-event" }, [
+          el("img", { class: "recap-thumb", src: thumbSrc(row.id), alt: "" }),
+          el("div", { class: "recap-event-copy" }, [
+            el("h3", { text: row.name }),
+            el("div", { class: "chips" }, [
+              el("span", { class: "chip", text: row.dose || `${row.reps} reps` }),
+              el("span", { class: "chip cyan", text: weightLabel }),
+            ]),
+          ]),
+        ]))),
       ]),
       el("p", { class: "kicker", text: "How did that feel?" }),
       el("div", { class: "choice-row effort-row" }, [
@@ -2984,6 +3057,50 @@ function renderSummary() {
       ]),
     ]),
   ]);
+  queueMicrotask(() => playRecap());
+  return shell;
+}
+
+function playRecap() {
+  if (view !== "summary" || !summary) return;
+  const recap = document.querySelector(".finish-recap");
+  if (!recap) return;
+  const instant = prefersReducedMotion() || recapPlayedFor === summary.id;
+  recapPlayedFor = summary.id;
+  const totals = recapTotals(summary);
+  const values = {
+    reps: formatGrouped(totals.reps),
+    minutes: String(totals.minutes),
+    pounds: formatGrouped(totals.pounds),
+    sets: String(totals.sets),
+  };
+  recap.querySelectorAll(".recap-digits").forEach((node) => {
+    const key = node.closest("[data-stat]") && node.closest("[data-stat]").dataset.stat;
+    const target = values[key] || node.dataset.value || "0";
+    const roller = createRolodex(node, { value: instant ? target : String(target).replace(/\d/g, "0") });
+    if (instant) roller.snap(target);
+    else roller.spinUp(target, { stagger: 90 });
+  });
+  const settle = () => {
+    const live = document.querySelector(".finish-recap");
+    if (!live) return;
+    const timeline = live.querySelector(".recap-timeline");
+    const waiting = live.querySelector(".recap-waiting");
+    if (waiting) waiting.classList.add("is-hidden");
+    if (timeline) timeline.classList.add("is-ready");
+    live.querySelectorAll(".recap-event").forEach((event) => event.classList.add("is-in"));
+    live.classList.add("is-settled");
+  };
+  if (instant) {
+    settle();
+    return;
+  }
+  recap.classList.add("is-rolling");
+  window.setTimeout(() => {
+    const waiting = document.querySelector(".recap-waiting");
+    if (waiting) waiting.classList.add("is-out");
+  }, 900);
+  window.setTimeout(settle, 1200);
 }
 
 function stat(value, label) {
@@ -3111,6 +3228,87 @@ function restNextCopy(exercise) {
 function restUpcomingExercise() {
   if (!session) return null;
   return current();
+}
+
+function paintRestClock(ms) {
+  if (!liveRefs.restClock) return;
+  const label = clock(ms);
+  if (liveRefs.restRolodex) liveRefs.restRolodex.setValue(label, { direction: "down" });
+  else liveRefs.restClock.textContent = label;
+  liveRefs.restClock.setAttribute("aria-label", label);
+}
+
+function paintRestFlip(upcoming) {
+  if (!liveRefs.restUpNext || !upcoming) return;
+  const title = liveRefs.restUpNext.querySelector(".rest-up-title");
+  const kicker = liveRefs.restUpNext.querySelector(".rest-up-kicker");
+  const video = liveRefs.restUpNext.querySelector("video");
+  const chips = liveRefs.restUpNext.querySelector(".rest-up-chips");
+  const plan = session && session.plan && session.plan.exercises ? session.plan.exercises : [];
+  const index = session ? session.index + 1 : 1;
+  const total = plan.length || 1;
+  if (kicker) kicker.textContent = `Up Next · ${Math.min(index, total)} of ${total}`;
+  if (title) title.textContent = `Up Next: ${upcoming.name} · ${formatDose(upcoming)}`;
+  if (liveRefs.restDone) {
+    const done = session && session.plan && session.plan.exercises[Math.max(0, session.index - (session.block === 0 ? 1 : 0))];
+    const copy = liveRefs.restDone.querySelector(".rest-done-copy");
+    const previous = previousCompletedExercise();
+    if (copy) copy.textContent = previous ? `${previous.name} · completed` : "Rest · get ready for the next move";
+    liveRefs.restDone.classList.toggle("is-hidden", false);
+    void done;
+  }
+  if (chips) {
+    chips.replaceChildren();
+    chips.append(
+      el("span", { class: "chip", text: formatDose(upcoming).replace(" × ", " × ") }),
+      el("span", { class: "chip cyan", text: bellWeightLb(state.settings) ? `${bellWeightLb(state.settings)} lb` : "Weight not set" }),
+      el("span", { class: "chip", text: cameraAngleForExercise(upcoming) === "front" ? "Face camera" : "Sideways camera" }),
+    );
+  }
+  if (video) {
+    const src = `assets/videos/${upcoming.id}.mp4?v=${VERSION}`;
+    const poster = thumbSrc(upcoming.id);
+    if (video.getAttribute("poster") !== poster) video.setAttribute("poster", poster);
+    if (video.getAttribute("src") !== src) video.setAttribute("src", src);
+    video.muted = true;
+    video.play().catch(() => {});
+  }
+  const key = `${session ? session.index : 0}:${session ? session.block : 0}:${upcoming.id}`;
+  if (restFlipKey !== key) {
+    restFlipKey = key;
+    liveRefs.restUpNext.classList.remove("is-flipping");
+    if (!prefersReducedMotion()) {
+      void liveRefs.restUpNext.offsetWidth;
+      liveRefs.restUpNext.classList.add("is-flipping");
+    }
+  }
+}
+
+function previousCompletedExercise() {
+  if (!session || !session.plan) return null;
+  if (session.block > 0) return current();
+  if (session.index > 0) return session.plan.exercises[session.index - 1] || null;
+  return null;
+}
+
+function recapExerciseRows(activeSession) {
+  if (!activeSession || !activeSession.plan) return [];
+  const seen = new Set();
+  const rows = [];
+  const list = activeSession.plan.homeExercises || activeSession.plan.exercises || [];
+  for (const exercise of list) {
+    if (!exercise || seen.has(exercise.id)) continue;
+    seen.add(exercise.id);
+    const logged = activeSession.formLog && activeSession.formLog.exercises && activeSession.formLog.exercises[exercise.id];
+    rows.push({
+      id: exercise.id,
+      name: exercise.name,
+      dose: formatDose(exercise),
+      reps: logged ? logged.reps : 0,
+      sets: exercise.sets,
+    });
+  }
+  return rows;
 }
 
 function currentTutorial() {
@@ -3242,9 +3440,17 @@ function startGuideAnim() {
   tick(started);
 }
 
+function guideHowToLines(exercise) {
+  const lines = (exercise && exercise.howto) || [];
+  return lines.slice(0, 4);
+}
+
 function renderGuide() {
   const spec = currentTutorial();
-  const steps = spec.steps.map((text, index) => el("li", {}, [
+  const exercise = current();
+  const guide = exerciseGuide(exercise && exercise.id);
+  const howLines = guideHowToLines(exercise);
+  const steps = howLines.map((text, index) => el("li", {}, [
     el("b", { text: String(index + 1) }),
     el("span", { text }),
   ]));
@@ -3253,6 +3459,34 @@ function renderGuide() {
   const framing = el("span", { class: "guide-framing", text: framingHint(spec) });
   const stepsList = el("ol", { class: "guide-steps" }, steps);
   const progressFill = el("i", { class: "guide-progress-fill" });
+  const tabs = [
+    ["howto", "How to"],
+    ["cues", "Form cues"],
+    ["easier", "Easier version"],
+  ].map(([id, label]) => el("button", {
+    class: `guide-tab${guideTab === id ? " is-on" : ""}`,
+    type: "button",
+    role: "tab",
+    "data-tab": id,
+    "aria-selected": guideTab === id ? "true" : "false",
+    onClick: () => setGuideTab(id),
+  }, label));
+  const cueGrid = el("div", { class: "guide-cues" }, (guide.cues || []).slice(0, 4).map((cue) => el("div", { class: "guide-cue" }, [
+    el("span", { class: "guide-cue-icon", "aria-hidden": "true", text: cue.icon }),
+    el("b", { text: cue.title }),
+    el("small", { text: cue.detail }),
+  ])));
+  const easierSteps = el("ol", { class: "guide-steps guide-easier-steps" }, ((guide.easier && guide.easier.steps) || []).slice(0, 4).map((text, index) => el("li", {}, [
+    el("b", { text: String(index + 1) }),
+    el("span", { text }),
+  ])));
+  const easierCard = el("div", { class: "guide-easier-card" }, [
+    el("div", {}, [
+      el("p", { class: "guide-easier-kicker", text: "Showing easier option" }),
+      el("h3", { text: `Easier: ${(guide.easier && guide.easier.name) || exercise.name}` }),
+    ]),
+    el("span", { class: "chip", text: formatDose(exercise) }),
+  ]);
   guideRefs = {
     demo: guideDemo,
     step: el("div", { class: "guide-step", text: guideStepLabel(spec, 0) }),
@@ -3261,10 +3495,21 @@ function renderGuide() {
     stance,
     framing,
     progressFill,
+    tabs,
+    cueGrid,
+    easierCard,
+    easierSteps,
+    demoLabel: el("div", { class: "guide-demo-label", text: "Silent demo" }),
+    contentHead: el("div", { class: "guide-content-head" }, [
+      el("h3", { class: "guide-content-title", text: "How to do it" }),
+      el("span", { class: "guide-content-count", text: "4 steps" }),
+    ]),
+    sheet: null,
   };
-  const sheet = el("div", { class: "card guide-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Full Guide" }, [
+  const sheet = el("div", { class: `card guide-sheet${guideTab === "easier" ? " is-easier" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": "Full Guide" }, [
     el("div", { class: "guide-demo" }, [
       guideDemo.root,
+      guideRefs.demoLabel,
       guideRefs.step,
       el("div", { class: "guide-progress", "aria-hidden": "true" }, [progressFill]),
     ]),
@@ -3275,13 +3520,20 @@ function renderGuide() {
           stance,
           framing,
         ]),
+        el("div", { class: "guide-tabs", role: "tablist", "aria-label": "Exercise information" }, tabs),
       ]),
+      easierCard,
+      guideRefs.contentHead,
       stepsList,
+      cueGrid,
+      easierSteps,
       el("p", { class: "guide-watch", text: `Watch out for: ${spec.watch}` }),
       el("p", { class: "guide-hand", text: "Raise a hand to continue" }),
       el("button", { class: `guide-gotit${session && session.input === "demo" ? "" : " is-hidden"}`, type: "button", onClick: () => { audio.unlock(); closeGuide(); } }, "Got it"),
     ]),
   ]);
+  guideRefs.sheet = sheet;
+  paintGuideTab();
   const scrim = el("div", {
     class: "guide-modal",
     onClick: (event) => {
@@ -3292,9 +3544,42 @@ function renderGuide() {
   return scrim;
 }
 
+function setGuideTab(tab) {
+  guideTab = tab === "cues" || tab === "easier" ? tab : "howto";
+  paintGuideTab();
+  resumeGuideVideo();
+}
+
+function paintGuideTab() {
+  if (!guideRefs.sheet) return;
+  const easier = guideTab === "easier";
+  const cues = guideTab === "cues";
+  guideRefs.sheet.classList.toggle("is-easier", easier);
+  guideRefs.sheet.classList.toggle("is-cues", cues);
+  (guideRefs.tabs || []).forEach((tab) => {
+    const on = tab.dataset.tab === guideTab;
+    tab.classList.toggle("is-on", on);
+    tab.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  if (guideRefs.stepsList) guideRefs.stepsList.classList.toggle("is-hidden", guideTab !== "howto");
+  if (guideRefs.cueGrid) guideRefs.cueGrid.classList.toggle("is-hidden", !cues);
+  if (guideRefs.easierCard) guideRefs.easierCard.classList.toggle("is-hidden", !easier);
+  if (guideRefs.easierSteps) guideRefs.easierSteps.classList.toggle("is-hidden", !easier);
+  if (guideRefs.demoLabel) {
+    guideRefs.demoLabel.textContent = easier ? "Easier option" : "Silent demo";
+  }
+  if (guideRefs.contentHead) {
+    const title = guideRefs.contentHead.querySelector(".guide-content-title");
+    const count = guideRefs.contentHead.querySelector(".guide-content-count");
+    if (title) title.textContent = easier ? "How to do the easier version" : cues ? "Form cues from Ara" : "How to do it";
+    if (count) count.textContent = cues ? "4 cues" : "4 steps";
+  }
+}
+
 function openGuide(options = {}) {
   if (!session || view !== "live") return;
   guideOpen = true;
+  guideTab = "howto";
   guideAnimStep = 0;
   session.guideOpen = true;
   session.guideContinue = !!options.startAfter;
@@ -4010,6 +4295,14 @@ window.__kb = {
     advanceAfterSet();
     paint(session.lastPose);
   },
+  setGuideTab(tab) {
+    if (!guideOpen) openGuide();
+    setGuideTab(tab);
+  },
+  previewRep(value) {
+    if (liveRefs.repRolodex) liveRefs.repRolodex.setValue(String(value), { direction: "up" });
+    return liveRefs.repRolodex ? liveRefs.repRolodex.getValue() : "";
+  },
   pinGuide(t = 0) {
     if (!guideOpen) openGuide();
     stopGuideAnim();
@@ -4229,7 +4522,13 @@ window.__kb = {
       programBadge: (document.querySelector(".program-badge") || {}).textContent || "",
       homeExercises: [...document.querySelectorAll(".ex-name")].map((node) => node.textContent),
       roundsCompleted: session && session.roundsCompleted,
-      howtoSteps: document.querySelectorAll(".guide-steps li").length,
+      howtoSteps: document.querySelectorAll(".guide-steps:not(.guide-easier-steps) li").length,
+      guideTab,
+      recapStats: [...document.querySelectorAll(".recap-stat")].map((node) => ({
+        id: node.dataset.stat,
+        value: (node.querySelector(".recap-digits") || {}).dataset?.value || "",
+        label: (node.querySelector("span") || {}).textContent || "",
+      })),
       exitText: (document.querySelector(".exit-btn") || {}).textContent || "",
       guideOpen: !!guideOpen,
       guideHoldMs: currentGuideHoldMs(),
