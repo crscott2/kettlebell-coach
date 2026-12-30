@@ -40,6 +40,30 @@ const SIDE_FAR = {
   right: [7, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31],
 };
 
+export const CALIB_SNAP_MS = 260;
+export const CALIB_SNAP_VIS = 0.4;
+export const CALIB_FLOAT_VIS = 0.22;
+const CALIB_YELLOW = "#FFD600";
+const CALIB_LINE = "rgba(244, 251, 255, 0.92)";
+const CALIB_LINE_CYAN = "rgba(94, 224, 255, 0.88)";
+const CALIB_DOT_STROKE = "#1A1C1E";
+
+const CALIB_FRONT_JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+const CALIB_SIDE_JOINTS = {
+  left: [0, 11, 13, 15, 23, 25, 27],
+  right: [0, 12, 14, 16, 24, 26, 28],
+};
+const CALIB_UPPER_EDGES = {
+  front: [[0, 11], [0, 12], [11, 12]],
+  left: [[0, 11]],
+  right: [[0, 12]],
+};
+const CALIB_LOWER_EDGES = {
+  front: [[23, 24], [23, 25], [24, 26]],
+  left: [[23, 25]],
+  right: [[24, 26]],
+};
+
 function vis(landmark) {
   if (!landmark) return 0;
   return landmark.visibility ?? landmark.presence ?? 1;
@@ -63,6 +87,69 @@ export function projectLandmark(landmark, box, canvasWidth, canvasHeight, mirror
     nx: (box.x + nx * box.w) / canvasWidth,
     ny: (box.y + landmark.y * box.h) / canvasHeight,
   };
+}
+
+export function overlayMirrorForVideo({ cssMirrored = false, facing = "environment" } = {}) {
+  // Live video and canvas share the same CSS scaleX(-1) when mirroring is on,
+  // so landmarks stay in camera space. If CSS mirroring is off, flip the
+  // projection for the front camera so dots still sit on the preview.
+  if (cssMirrored) return false;
+  return facing === "user";
+}
+
+export function easeOutBack(t) {
+  const x = Math.max(0, Math.min(1, t));
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * ((x - 1) ** 3) + c1 * ((x - 1) ** 2);
+}
+
+export function easeOutCubic(t) {
+  const x = Math.max(0, Math.min(1, t));
+  return 1 - ((1 - x) ** 3);
+}
+
+export function createOneEuro(minCutoff = 1.15, beta = 0.018, dCutoff = 1.0) {
+  let hatX = null;
+  let hatDx = 0;
+  let lastT = 0;
+  const alpha = (cutoff, dt) => {
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / Math.max(0.001, dt));
+  };
+  return {
+    reset() {
+      hatX = null;
+      hatDx = 0;
+      lastT = 0;
+    },
+    filter(value, now) {
+      if (!Number.isFinite(value)) return hatX;
+      if (hatX == null) {
+        hatX = value;
+        lastT = now;
+        return hatX;
+      }
+      const dt = Math.max(0.001, (now - lastT) / 1000);
+      lastT = now;
+      const dx = (value - hatX) / dt;
+      const ad = alpha(dCutoff, dt);
+      hatDx = ad * dx + (1 - ad) * hatDx;
+      const cutoff = minCutoff + beta * Math.abs(hatDx);
+      const a = alpha(cutoff, dt);
+      hatX = a * value + (1 - a) * hatX;
+      return hatX;
+    },
+  };
+}
+
+export function calibSnapJointIds(cameraAngle = "front", workingSide = "left") {
+  if (cameraAngle === "side") return CALIB_SIDE_JOINTS[workingSide === "right" ? "right" : "left"];
+  return CALIB_FRONT_JOINTS;
+}
+
+export function createCalibSnapState() {
+  return { joints: {}, seenAt: 0 };
 }
 
 function faultSet(checks, primary) {
@@ -96,6 +183,160 @@ function resizeCanvas(canvas) {
   return { ctx, width: cssW, height: cssH };
 }
 
+function prefersReducedMotion() {
+  return typeof window !== "undefined"
+    && typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function regionKey(cameraAngle, workingSide) {
+  if (cameraAngle === "side") return workingSide === "right" ? "right" : "left";
+  return "front";
+}
+
+function ensureSnapJoint(state, index, target, now, reduced) {
+  const current = state.joints[index];
+  if (current) return current;
+  const drift = reduced ? 0 : 16 + (index % 5) * 3;
+  const angle = (index * 1.7) % (Math.PI * 2);
+  const joint = {
+    x: target.x + Math.cos(angle) * drift,
+    y: target.y + Math.sin(angle) * drift,
+    fromX: target.x + Math.cos(angle) * drift,
+    fromY: target.y + Math.sin(angle) * drift,
+    phase: "float",
+    snapAt: 0,
+    pulseAt: 0,
+    euroX: createOneEuro(),
+    euroY: createOneEuro(),
+    bornAt: now,
+  };
+  state.joints[index] = joint;
+  return joint;
+}
+
+function updateSnapJoint(joint, target, confirmed, now, reduced) {
+  if (joint.phase === "float") {
+    if (!reduced) {
+      const wobble = Math.sin((now - joint.bornAt) / 280 + joint.bornAt) * 3.2;
+      joint.x += (target.x + wobble - joint.x) * 0.08;
+      joint.y += (target.y - wobble * 0.4 - joint.y) * 0.08;
+    } else {
+      joint.x = target.x;
+      joint.y = target.y;
+    }
+    if (confirmed) {
+      joint.phase = "snap";
+      joint.snapAt = now;
+      joint.fromX = joint.x;
+      joint.fromY = joint.y;
+    }
+    return;
+  }
+  if (joint.phase === "snap") {
+    const t = Math.max(0, Math.min(1, (now - joint.snapAt) / CALIB_SNAP_MS));
+    const eased = reduced ? easeOutCubic(t) : easeOutBack(t);
+    joint.x = joint.fromX + (target.x - joint.fromX) * eased;
+    joint.y = joint.fromY + (target.y - joint.fromY) * eased;
+    if (t >= 1) {
+      joint.phase = "track";
+      joint.pulseAt = now;
+      joint.euroX.reset();
+      joint.euroY.reset();
+      joint.x = joint.euroX.filter(target.x, now);
+      joint.y = joint.euroY.filter(target.y, now);
+    }
+    return;
+  }
+  joint.x = joint.euroX.filter(target.x, now);
+  joint.y = joint.euroY.filter(target.y, now);
+}
+
+function drawCalibSnapOverlay(ctx, options) {
+  const {
+    landmarks, box, width, height, mirror, now, cameraAngle, workingSide,
+    snapState, upperLocked, lowerLocked,
+  } = options;
+  const reduced = prefersReducedMotion();
+  const state = snapState || createCalibSnapState();
+  const ids = calibSnapJointIds(cameraAngle, workingSide);
+  const points = {};
+  if (landmarks && landmarks.length) {
+    for (const index of ids) {
+      const landmark = landmarks[index];
+      if (!landmark || landmark.synthesized) continue;
+      const visibility = vis(landmark);
+      if (visibility < CALIB_FLOAT_VIS) continue;
+      if ((index === 27 || index === 28) && visibility < 0.34) continue;
+      const projected = projectLandmark(landmark, box, width, height, mirror);
+      const joint = ensureSnapJoint(state, index, projected, now, reduced);
+      updateSnapJoint(joint, projected, visibility >= CALIB_SNAP_VIS, now, reduced);
+      points[index] = joint;
+    }
+  }
+  for (const key of Object.keys(state.joints)) {
+    if (!points[key]) delete state.joints[key];
+  }
+
+  const key = regionKey(cameraAngle, workingSide);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const drawEdges = (edges, locked) => {
+    if (!locked) return;
+    ctx.beginPath();
+    let drew = false;
+    for (const [a, b] of edges) {
+      const pa = points[a];
+      const pb = points[b];
+      if (!pa || !pb || pa.phase === "float" || pb.phase === "float") continue;
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      drew = true;
+    }
+    if (!drew) return;
+    ctx.strokeStyle = CALIB_LINE;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.strokeStyle = CALIB_LINE_CYAN;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  };
+  drawEdges(CALIB_UPPER_EDGES[key], !!upperLocked);
+  drawEdges(CALIB_LOWER_EDGES[key], !!lowerLocked);
+
+  for (const index of ids) {
+    const joint = points[index];
+    if (!joint) continue;
+    const locked = joint.phase === "track" || joint.phase === "snap";
+    const radius = locked ? (index === 0 ? 6.2 : 5.4) : (index === 0 ? 4.2 : 3.6);
+    if (locked && joint.pulseAt && now - joint.pulseAt < 420 && !reduced) {
+      const pulse = (now - joint.pulseAt) / 420;
+      ctx.beginPath();
+      ctx.arc(joint.x, joint.y, radius + 4 + pulse * 10, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 214, 0, ${0.55 * (1 - pulse)})`;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(joint.x, joint.y, radius, 0, Math.PI * 2);
+    if (locked) {
+      ctx.fillStyle = CALIB_YELLOW;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = CALIB_DOT_STROKE;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "rgba(26, 28, 30, 0.28)";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = CALIB_YELLOW;
+      ctx.stroke();
+    }
+  }
+
+  return { width, height, box, points: Object.values(points), fit: options.fit, mirror, calibrating: true, snapState: state };
+}
+
 export function drawPoseOverlay(canvas, options = {}) {
   if (!canvas) return null;
   const { ctx, width, height } = resizeCanvas(canvas);
@@ -103,12 +344,33 @@ export function drawPoseOverlay(canvas, options = {}) {
   if (options.hidden) return { width, height, points: [] };
 
   const landmarks = options.landmarks;
-  if (!landmarks || !landmarks.length) return { width, height, points: [] };
-
   const video = options.video;
   const fit = options.fit || (video ? getComputedStyle(video).objectFit : "cover") || "cover";
   const box = videoFitBox(video && video.videoWidth, video && video.videoHeight, width, height, fit === "contain" ? "contain" : "cover");
-  const mirror = !!options.mirror;
+  const cssMirrored = !!(video && video.classList && video.classList.contains("is-mirrored"));
+  const mirror = options.mirror != null
+    ? !!options.mirror
+    : overlayMirrorForVideo({ cssMirrored, facing: options.facing });
+  const calibrating = !!options.calibrating;
+  if (calibrating) {
+    return drawCalibSnapOverlay(ctx, {
+      landmarks,
+      box,
+      width,
+      height,
+      mirror,
+      now: options.now || 0,
+      cameraAngle: options.cameraAngle === "side" ? "side" : "front",
+      workingSide: options.workingSide === "right" ? "right" : "left",
+      snapState: options.snapState,
+      upperLocked: !!options.upperLocked,
+      lowerLocked: !!options.lowerLocked,
+      fit,
+    });
+  }
+
+  if (!landmarks || !landmarks.length) return { width, height, points: [] };
+
   const tone = options.tone === "good" || options.tone === "bad" ? options.tone : "idle";
   const badJoints = tone === "bad" ? faultSet(options.checks, options.fault) : new Set();
   const minVis = options.minVis ?? 0.45;
@@ -117,13 +379,10 @@ export function drawPoseOverlay(canvas, options = {}) {
   const farJoints = cameraAngle === "side" && nearSide
     ? new Set(nearSide === "left" ? SIDE_FAR.left : SIDE_FAR.right)
     : new Set();
-  const calibrating = !!options.calibrating;
-  const hideJoints = calibrating || !!options.hideJoints;
   const now = options.now || 0;
   const faultPulse = tone === "bad" ? 0.55 + 0.45 * Math.sin(now / 130) : 0;
   const points = [];
   const cleanTone = tone === "bad" ? "good" : tone;
-  if (hideJoints) return { width, height, box, points, fit, mirror, tone, calibrating: true };
 
   const pointAt = (index) => {
     const landmark = landmarks[index];
