@@ -993,16 +993,22 @@ function demoVideoVisible(video) {
   return rect.width > 1 && rect.height > 1;
 }
 
+function retryVisibleDemoVideos() {
+  if (typeof document === "undefined") return;
+  document.querySelectorAll("video.demo-video.is-on").forEach((node) => {
+    if (node.paused) playDemoVideo(node, { fromTap: true });
+  });
+}
+
 function bindTapPlayRetry() {
   if (tapPlayRetryBound || typeof document === "undefined") return;
   tapPlayRetryBound = true;
-  const retry = () => {
-    document.querySelectorAll("video.demo-video.is-on").forEach((node) => {
-      if (node.paused) playDemoVideo(node, { fromTap: true });
-    });
-  };
-  document.addEventListener("pointerdown", retry, { capture: true, passive: true });
-  document.addEventListener("touchstart", retry, { capture: true, passive: true });
+  document.addEventListener("pointerdown", retryVisibleDemoVideos, { capture: true, passive: true });
+  document.addEventListener("touchstart", retryVisibleDemoVideos, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) retryVisibleDemoVideos();
+  });
+  window.addEventListener("pageshow", retryVisibleDemoVideos);
 }
 
 function playDemoVideo(video, options = {}) {
@@ -1026,6 +1032,11 @@ function playDemoVideo(video, options = {}) {
   if (attempt && typeof attempt.catch === "function") {
     attempt.catch(() => {
       bindTapPlayRetry();
+      const tries = Number(options.tries) || 0;
+      if (tries >= 8) return;
+      window.setTimeout(() => {
+        if (video.classList.contains("is-on") && video.paused) playDemoVideo(video, { tries: tries + 1, fromTap: options.fromTap });
+      }, 180 + tries * 120);
     });
   }
 }

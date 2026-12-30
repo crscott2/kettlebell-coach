@@ -14,9 +14,10 @@ import { createBagStore } from "./engine.js";
 const BAG_KEY = "kb-coach-audio-bags-v1";
 const SHORT_OK = new Set(["rep_counts", "form_corrections", "prompts", "rest_finish", "warmup", "milestones", "tempo"]);
 export const RECENT_CLIP_LIMIT = 12;
-export const FAULT_COOLDOWN_MS = 16000;
-export const TEMPO_COOLDOWN_MS = 14000;
-export const FAULT_SET_CAP = 2;
+export const FAULT_COOLDOWN_MS = 20000;
+export const TEMPO_COOLDOWN_MS = 20000;
+export const CORRECTION_COOLDOWN_MS = 20000;
+export const FAULT_SET_CAP = 1;
 export const FAULT_CLIP_MAX_CHARS = 52;
 
 export function clipMentionsFeet(item) {
@@ -284,6 +285,7 @@ export class AudioEngine {
     this.player = null;
     this.faultAt = {};
     this.faultsThisSet = 0;
+    this.issuesThisSet = {};
     this.tempoAt = 0;
     this.exerciseId = null;
     this.recentClips = createRecentClipRing(RECENT_CLIP_LIMIT);
@@ -298,6 +300,12 @@ export class AudioEngine {
     this.clipGain = null;
     this.clipBuffers = new Map();
     this.clipUrlPlaying = "";
+    this.speechLog = [];
+    this.workoutUsed = { encouragement: new Set(), rest_finish: new Set(), banter: new Set(), prompts: new Set(), form_corrections: new Set() };
+    this.lineAt = {};
+    this.beepUrls = {};
+    this.beepPlayer = null;
+    this.currentKind = "";
   }
 
   async load() {
@@ -356,19 +364,34 @@ export class AudioEngine {
     audio.volume = 0.92;
     audio.addEventListener("ended", () => {
       this.speaking = false;
+      this.currentKind = "";
     });
     audio.addEventListener("error", () => {
       this.speaking = false;
+      this.currentKind = "";
     });
     this.player = audio;
     return audio;
   }
 
+  resumeContext() {
+    const ctx = this.context();
+    if (!ctx) return null;
+    if (ctx.state === "suspended" || ctx.state === "interrupted") {
+      try {
+        const pending = ctx.resume();
+        if (pending && typeof pending.catch === "function") pending.catch(() => {});
+      } catch {
+        /* resume is best-effort outside a gesture */
+      }
+    }
+    return ctx;
+  }
+
   unlock() {
     this.unlocked = true;
-    const ctx = this.context();
+    const ctx = this.resumeContext();
     if (ctx) {
-      if (ctx.state === "suspended") ctx.resume().catch(() => {});
       try {
         const buffer = ctx.createBuffer(1, 1, 22050);
         const source = ctx.createBufferSource();
@@ -417,17 +440,96 @@ export class AudioEngine {
       try {
         this.ctx = new AC({ latencyHint: "interactive" });
       } catch {
-        this.ctx = null;
+        try {
+          this.ctx = new AC();
+        } catch {
+          this.ctx = null;
+        }
       }
     }
     return this.ctx;
   }
 
+  beepUrl(kind) {
+    if (this.beepUrls[kind]) return this.beepUrls[kind];
+    const spec = {
+      fault: [{ f: 196, ms: 140 }],
+      phase: [{ f: 523, ms: 90 }, { f: 784, ms: 120 }],
+      complete: [{ f: 523, ms: 100 }, { f: 659, ms: 100 }, { f: 784, ms: 160 }],
+      prompt: [{ f: 660, ms: 80 }],
+      pause: [{ f: 440, ms: 120 }],
+      rep: [{ f: 932, ms: 40 }],
+      "rep-final": [{ f: 988, ms: 36 }, { f: 1319, ms: 50 }],
+    }[kind] || [{ f: 740, ms: 60 }];
+    const sampleRate = 22050;
+    const gap = Math.floor(sampleRate * 0.02);
+    const chunks = spec.map((tone) => Math.floor(sampleRate * tone.ms / 1000));
+    const samples = chunks.reduce((sum, n) => sum + n + gap, 0);
+    const bytes = new ArrayBuffer(44 + samples * 2);
+    const view = new DataView(bytes);
+    const write = (offset, text) => {
+      for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    write(0, "RIFF");
+    view.setUint32(4, 36 + samples * 2, true);
+    write(8, "WAVE");
+    write(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    write(36, "data");
+    view.setUint32(40, samples * 2, true);
+    let cursor = 0;
+    spec.forEach((tone, index) => {
+      const n = chunks[index];
+      for (let i = 0; i < n; i += 1) {
+        const env = Math.min(1, i / 80) * Math.min(1, (n - i) / 120);
+        const sample = Math.sin((2 * Math.PI * tone.f * i) / sampleRate) * env * 0.18;
+        view.setInt16(44 + cursor * 2, Math.max(-1, Math.min(1, sample)) * 32767, true);
+        cursor += 1;
+      }
+      cursor += gap;
+    });
+    const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+    this.beepUrls[kind] = url;
+    return url;
+  }
+
+  playHtmlChime(kind) {
+    try {
+      if (!this.beepPlayer) {
+        this.beepPlayer = new Audio();
+        this.beepPlayer.preload = "auto";
+        this.beepPlayer.playsInline = true;
+        this.beepPlayer.setAttribute("playsinline", "");
+        this.beepPlayer.setAttribute("webkit-playsinline", "");
+      }
+      this.beepPlayer.muted = false;
+      this.beepPlayer.volume = 0.22;
+      this.beepPlayer.src = this.beepUrl(kind);
+      const pending = this.beepPlayer.play();
+      if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    } catch {
+      /* HTML beep fallback is best-effort */
+    }
+  }
+
   chime(kind) {
     if (this.mode === "muted") return;
-    const ctx = this.context();
-    if (!ctx) return;
-    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    if ((kind === "rep" || kind === "rep-final") && this.repChime === false) return;
+    const ctx = this.resumeContext();
+    if (!ctx || ctx.state !== "running") {
+      this.playHtmlChime(kind);
+      return;
+    }
+    this.playOscillatorChime(kind, ctx);
+  }
+
+  playOscillatorChime(kind, ctx) {
     const now = ctx.currentTime + 0.01;
     const tone = (freq, dur, type, at, gain) => {
       const osc = ctx.createOscillator();
@@ -507,6 +609,7 @@ export class AudioEngine {
   stopSpeech() {
     this.seqToken += 1;
     this.pendingTempo = null;
+    this.currentKind = "";
     this.haltPlayback();
   }
 
@@ -517,7 +620,20 @@ export class AudioEngine {
 
   resetSetCues() {
     this.faultsThisSet = 0;
+    this.issuesThisSet = {};
     this.pendingTempo = null;
+  }
+
+  beginWorkout() {
+    this.workoutUsed = { encouragement: new Set(), rest_finish: new Set(), banter: new Set(), prompts: new Set(), form_corrections: new Set() };
+    this.lineAt = {};
+    this.speechLog = [];
+    this.resetSetCues();
+    this.recentClips.reset();
+  }
+
+  speechSnapshot() {
+    return this.speechLog.slice();
   }
 
   flushForTransition(exerciseId) {
@@ -526,19 +642,64 @@ export class AudioEngine {
     if (exerciseId) this.setExercise(exerciseId);
   }
 
-  queueTempoAfterSpeech(detail) {
-    const pending = { tempo: detail.tempo, exerciseId: detail.exerciseId };
-    this.pendingTempo = pending;
-    const token = this.playToken;
-    this.waitUntilIdle(token, 4500).then((idle) => {
-      if (!idle || this.pendingTempo !== pending) return;
-      if (pending.exerciseId && this.exerciseId && pending.exerciseId !== this.exerciseId) {
-        this.pendingTempo = null;
-        return;
-      }
-      this.pendingTempo = null;
-      this.cue("tempo", { ...pending, queued: true });
+  queueTempoAfterSpeech() {
+    this.pendingTempo = null;
+  }
+
+  logSpeech(entry) {
+    this.speechLog.push({
+      at: Date.now(),
+      ...entry,
     });
+  }
+
+  coachingBusy() {
+    return !!this.speaking && this.currentKind !== "rep";
+  }
+
+  lineKey(clip, fallback = "") {
+    if (clip && clip.id) return String(clip.id);
+    if (clip && clip.text) return `text:${clip.text}`;
+    return fallback;
+  }
+
+  recentlySpoken(key, windowMs = CORRECTION_COOLDOWN_MS) {
+    if (!key) return false;
+    const at = this.lineAt[key] || 0;
+    return at && performance.now() - at < windowMs;
+  }
+
+  rememberLine(key) {
+    if (!key) return;
+    this.lineAt[key] = performance.now();
+    this.recentClips.push(key);
+  }
+
+  pickWorkoutClip(category, items, poolKey) {
+    const list = (items || []).filter(Boolean);
+    if (!list.length) return null;
+    const used = this.workoutUsed[category] || (this.workoutUsed[category] = new Set());
+    let fresh = list.filter((item) => item.id && !used.has(item.id));
+    if (!fresh.length) {
+      used.clear();
+      fresh = list.slice();
+    }
+    const clip = this.rotatePool(fresh, poolKey || category);
+    if (clip && clip.id) used.add(clip.id);
+    return clip;
+  }
+
+  canSpeakCoaching({ key, correction = false, issue = "" } = {}) {
+    if (this.coachingBusy()) return false;
+    if (correction && key && this.recentlySpoken(key, CORRECTION_COOLDOWN_MS)) return false;
+    if (issue) {
+      const seen = this.issuesThisSet[issue] || 0;
+      if (seen >= FAULT_SET_CAP) {
+        const last = this.faultAt[issue] || 0;
+        if (!last || performance.now() - last < CORRECTION_COOLDOWN_MS) return false;
+      }
+    }
+    return true;
   }
 
   clipById(id) {
@@ -627,10 +788,22 @@ export class AudioEngine {
     return this.rotatePool(scoped, poolKey || category);
   }
 
-  speakText(text, { preempt = false } = {}) {
-    if (!text) return;
-    if (this.speaking && !preempt) return;
-    if (!window.speechSynthesis) return;
+  speakText(text, { preempt = false, kind = "coach" } = {}) {
+    if (!text) return false;
+    const key = `text:${text}`;
+    if (kind !== "rep" && kind !== "howto") {
+      if (this.speaking && !preempt) {
+        this.logSpeech({ kind, id: key, text, skipped: "busy" });
+        return false;
+      }
+      if (this.recentlySpoken(key)) {
+        this.logSpeech({ kind, id: key, text, skipped: "repeat" });
+        return false;
+      }
+    }
+    if (!window.speechSynthesis) return false;
+    this.rememberLine(key);
+    this.logSpeech({ kind, id: key, text, skipped: "" });
     this.haltPlayback();
     try {
       const utterance = new SpeechSynthesisUtterance(text);
@@ -640,14 +813,20 @@ export class AudioEngine {
       if (this.voice) utterance.voice = this.voice;
       utterance.onend = () => {
         this.speaking = false;
+        this.currentKind = "";
       };
       utterance.onerror = () => {
         this.speaking = false;
+        this.currentKind = "";
       };
       this.speaking = true;
+      this.currentKind = kind;
       window.speechSynthesis.speak(utterance);
+      return true;
     } catch {
       this.speaking = false;
+      this.currentKind = "";
+      return false;
     }
   }
 
@@ -666,14 +845,14 @@ export class AudioEngine {
   async playViaContext(url, token) {
     const ctx = this.context();
     if (!ctx) return false;
-    if (ctx.state === "suspended") {
+    if (ctx.state === "suspended" || ctx.state === "interrupted") {
       try {
         await ctx.resume();
       } catch {
         return false;
       }
     }
-    if (ctx.state === "suspended") return false;
+    if (ctx.state !== "running") return false;
     try {
       const buffer = await this.decodeClip(url);
       if (!buffer) return false;
@@ -694,6 +873,7 @@ export class AudioEngine {
         if (token === this.playToken) {
           this.speaking = false;
           this.clipUrlPlaying = "";
+          this.currentKind = "";
         }
       };
       source.start(0);
@@ -720,14 +900,33 @@ export class AudioEngine {
     }
   }
 
-  playClip(clip, { preempt = false } = {}) {
-    if (!clip) return;
-    if (this.speaking && !preempt) return;
+  playClip(clip, { preempt = false, kind = "coach" } = {}) {
+    if (!clip) return false;
+    const key = this.lineKey(clip);
+    if (kind !== "rep" && kind !== "howto") {
+      if (this.speaking && !preempt) {
+        this.logSpeech({ kind, id: key, text: clip.text || "", skipped: "busy" });
+        return false;
+      }
+      if (this.recentlySpoken(key) && kind !== "prompt-fixed") {
+        this.logSpeech({ kind, id: key, text: clip.text || "", skipped: "repeat" });
+        return false;
+      }
+    } else if (this.coachingBusy() && kind === "rep") {
+      this.logSpeech({ kind, id: key, text: clip.text || "", skipped: "busy" });
+      return false;
+    } else if (this.speaking && kind === "rep" && this.currentKind === "rep") {
+      this.haltPlayback();
+    }
+    this.rememberLine(key);
+    this.currentKind = kind;
+    this.logSpeech({ kind, id: key, text: clip.text || "", skipped: "" });
     if (clip.file) {
       this.haltPlayback();
       const token = this.playToken;
       const url = clipUrl(clip.file);
       this.speaking = true;
+      this.currentKind = kind;
       this.clipUrlPlaying = url;
       const ctx = this.context();
       if (ctx) {
@@ -743,7 +942,8 @@ export class AudioEngine {
       this.playViaElement(clip, url, token);
       return;
     }
-    this.speakText(clip.text, { preempt });
+    this.speakText(clip.text, { preempt, kind });
+    return true;
   }
 
   preview() {
@@ -755,7 +955,7 @@ export class AudioEngine {
     const clip = this.nextClip("prompts", (item) => item.id === "prompt-08", "prompts:preview")
       || this.nextClip("prompts")
       || { file: "prompts/prompt-08.mp3", text: "Raise a hand to continue." };
-    this.playClip(clip, { preempt: true });
+    this.playClip(clip, { preempt: true, kind: "howto" });
   }
 
   allowed(category) {
@@ -771,48 +971,54 @@ export class AudioEngine {
       const rep = detail.rep;
       const exerciseId = detail.exerciseId;
       const clip = this.nextClip("rep_counts", (item) => item.rep === rep && !clipMentionsFeet(item), `rep_counts:${rep}:${exerciseId || "any"}`);
-      if (clip) this.playClip(clip);
-      else if (NUMBER_WORDS[rep]) this.speakText(`${NUMBER_WORDS[rep]}.`);
+      if (clip) this.playClip(clip, { kind: "rep" });
+      else if (NUMBER_WORDS[rep]) this.speakText(`${NUMBER_WORDS[rep]}.`, { kind: "rep" });
       return;
     }
     if (event === "fault") {
       const now = performance.now();
       const exerciseId = detail.exerciseId || this.exerciseId;
       if (exerciseId && this.exerciseId && exerciseId !== this.exerciseId) return;
-      if (this.faultsThisSet >= FAULT_SET_CAP) return;
-      const key = `${detail.fault || "form"}:${exerciseId || "any"}`;
-      if (now - (this.faultAt[key] || 0) < FAULT_COOLDOWN_MS) return;
-      this.faultAt[key] = now;
+      const issue = `${detail.fault || "form"}:${exerciseId || "any"}`;
+      if (!this.canSpeakCoaching({ correction: true, issue })) return;
+      if (now - (this.faultAt[issue] || 0) < FAULT_COOLDOWN_MS && (this.issuesThisSet[issue] || 0) >= FAULT_SET_CAP) return;
+      this.faultAt[issue] = now;
+      this.issuesThisSet[issue] = (this.issuesThisSet[issue] || 0) + 1;
       this.faultsThisSet += 1;
       this.chime("fault");
       if (!this.allowed("form_corrections")) return;
       const fault = detail.fault;
       if (fault === "knees" && exerciseId === "march") return;
       const filter = faultClipFilter(fault, exerciseId);
-      const clip = this.nextClip("form_corrections", filter, `form_corrections:${fault || "any"}:${exerciseId || "any"}`);
-      if (clip && clipFitsExercise(clip, exerciseId)) this.playClip(clip, { preempt: true });
+      const pool = this.poolItems("form_corrections", filter).filter((item) => clipFitsExercise(item, exerciseId));
+      const clip = this.pickWorkoutClip("form_corrections", shortestClips(pool), `form_corrections:${fault || "any"}:${exerciseId || "any"}`);
+      if (clip) this.playClip(clip, { kind: "correction" });
       return;
     }
     if (event === "tempo") {
       const now = performance.now();
       const exerciseId = detail.exerciseId || this.exerciseId;
       if (exerciseId && this.exerciseId && exerciseId !== this.exerciseId) return;
-      if (!detail.queued && now - this.tempoAt < TEMPO_COOLDOWN_MS) return;
-      if (this.speaking && !detail.queued) {
-        this.queueTempoAfterSpeech({ ...detail, exerciseId });
-        return;
-      }
+      const issue = `tempo:${detail.tempo || "any"}:${exerciseId || "any"}`;
+      if (!this.canSpeakCoaching({ correction: true, issue })) return;
+      if (now - this.tempoAt < TEMPO_COOLDOWN_MS) return;
       this.tempoAt = now;
+      this.faultAt[issue] = now;
+      this.issuesThisSet[issue] = (this.issuesThisSet[issue] || 0) + 1;
       this.chime("prompt");
       if (this.mode === "chimes" || this.mode === "muted") return;
       const tempo = detail.tempo;
-      const clip = this.nextClip("form_corrections", tempoClipFilter(tempo, exerciseId), `tempo:${tempo || "any"}:${exerciseId || "any"}`)
-        || this.nextClip("encouragement", (item) => tempoClipFilter(tempo, exerciseId)(item) && clipFitsExercise(item, exerciseId), `tempo-enc:${tempo || "any"}:${exerciseId || "any"}`);
-      if (clip) this.playClip(clip);
-      else this.speakText(tempoFallbackText(tempo, exerciseId));
+      const formPool = this.poolItems("form_corrections", tempoClipFilter(tempo, exerciseId));
+      const encPool = ((this.manifest && this.manifest.categories && this.manifest.categories.encouragement) || [])
+        .filter((item) => tempoClipFilter(tempo, exerciseId)(item) && clipFitsExercise(item, exerciseId));
+      const clip = this.pickWorkoutClip("form_corrections", formPool, `tempo:${tempo || "any"}:${exerciseId || "any"}`)
+        || this.pickWorkoutClip("encouragement", encPool, `tempo-enc:${tempo || "any"}:${exerciseId || "any"}`);
+      if (clip) this.playClip(clip, { kind: "correction" });
+      else this.speakText(tempoFallbackText(tempo, exerciseId), { kind: "correction" });
       return;
     }
     if (event === "phase") {
+      if (!this.canSpeakCoaching()) return;
       this.chime("phase");
       if (!this.allowed("encouragement")) return;
       const phase = detail.phase || "groove";
@@ -821,33 +1027,40 @@ export class AudioEngine {
       const tempoFault = detail.tempoCue === "too_fast" || detail.tempoCue === "too_slow";
       const honestTempo = (item) => item && (item.id === "enc-groove-03" || /tempo's honest/i.test(item.text || ""));
       const fits = (item) => clipFitsExercise(item, exerciseId) && !(tempoFault && honestTempo(item));
-      const clip = this.nextClip("encouragement", (item) => item.phase === phase && fits(item), `encouragement:${phase}:${exerciseId || "any"}`)
-        || this.nextClip("encouragement", (item) => (item.phase === "groove" || item.phase === "locked" || item.phase === phase) && fits(item), `encouragement:wide:${phase}:${exerciseId || "any"}`);
-      this.playClip(clip);
+      const primary = ((this.manifest && this.manifest.categories && this.manifest.categories.encouragement) || [])
+        .filter((item) => item.phase === phase && fits(item));
+      const wide = ((this.manifest && this.manifest.categories && this.manifest.categories.encouragement) || [])
+        .filter((item) => (item.phase === "groove" || item.phase === "locked" || item.phase === phase) && fits(item));
+      const clip = this.pickWorkoutClip("encouragement", primary.length ? primary : wide, `encouragement:${phase}`);
+      if (clip) this.playClip(clip, { kind: "encouragement" });
       return;
     }
     if (event === "set-end") {
       this.chime("complete");
-      if (!this.allowed("rest_finish")) return;
-      this.playClip(this.nextClip("rest_finish", (item) => !clipMentionsFeet(item), "rest_finish:set"));
+      if (!this.allowed("rest_finish") || !this.canSpeakCoaching()) return;
+      const pool = this.poolItems("rest_finish", (item) => !clipMentionsFeet(item));
+      this.playClip(this.pickWorkoutClip("rest_finish", pool, "rest_finish:set"), { kind: "encouragement" });
       return;
     }
     if (event === "rest") {
       this.chime("phase");
-      if (!this.allowed("rest_finish")) return;
-      this.playClip(this.nextClip("rest_finish", (item) => !/session|workout|book|write/i.test(item.text) && !clipMentionsFeet(item), "rest_finish:rest"));
+      if (!this.allowed("rest_finish") || !this.canSpeakCoaching()) return;
+      const pool = this.poolItems("rest_finish", (item) => !/session|workout|book|write/i.test(item.text) && !clipMentionsFeet(item));
+      this.playClip(this.pickWorkoutClip("rest_finish", pool, "rest_finish:rest"), { kind: "encouragement" });
       return;
     }
     if (event === "workout-end") {
       this.chime("complete");
       if (!this.allowed("rest_finish")) return;
-      this.playClip(this.nextClip("rest_finish", (item) => /session|workout|book|write|finish|clean work/i.test(item.text), "rest_finish:end"));
+      const pool = this.poolItems("rest_finish", (item) => /session|workout|book|write|finish|clean work/i.test(item.text));
+      this.playClip(this.pickWorkoutClip("rest_finish", pool, "rest_finish:end"), { kind: "encouragement", preempt: true });
       return;
     }
     if (event === "prompt") {
       this.chime("prompt");
-      if (!this.allowed("prompts")) return;
-      this.playClip(this.nextClip("prompts"));
+      if (!this.allowed("prompts") || !this.canSpeakCoaching()) return;
+      const pool = this.poolItems("prompts");
+      this.playClip(this.pickWorkoutClip("prompts", pool, "prompts"), { kind: "prompt" });
       return;
     }
     if (event === "side-switch") {
@@ -855,33 +1068,35 @@ export class AudioEngine {
       if (!this.allowed("prompts")) return;
       const clipId = detail.clipId || "switch-right-hand";
       const clip = this.clipById(clipId) || this.clipById("prompt-11") || { id: "prompt-11", file: "prompts/prompt-11.mp3", text: "Switch sides, then a hand to start." };
-      this.playClip(clip, { preempt: true });
+      this.playClip(clip, { preempt: true, kind: "prompt-fixed" });
       return;
     }
     if (event === "ready-hand") {
       this.chime("prompt");
       if (!this.allowed("prompts")) return;
       const clip = detail.clipId ? this.clipById(detail.clipId) : null;
-      if (clip) this.playClip(clip, { preempt: true });
-      else this.playClip(this.nextClip("prompts"));
+      if (clip) this.playClip(clip, { preempt: true, kind: "prompt-fixed" });
+      else if (this.canSpeakCoaching()) this.playClip(this.pickWorkoutClip("prompts", this.poolItems("prompts"), "prompts"), { kind: "prompt" });
       return;
     }
     if (event === "calibrate") {
       this.chime("prompt");
-      if (!this.allowed("prompts")) return;
-      this.playClip(this.nextClip("prompts", (item) => /mark|ready|continue|wait/i.test(item.text), "prompts:calibrate") || this.nextClip("prompts"), { preempt: true });
+      if (!this.allowed("prompts") || !this.canSpeakCoaching()) return;
+      const pool = this.poolItems("prompts", (item) => /mark|ready|continue|wait/i.test(item.text));
+      this.playClip(this.pickWorkoutClip("prompts", pool.length ? pool : this.poolItems("prompts"), "prompts:calibrate"), { kind: "prompt" });
       return;
     }
     if (event === "calibrated") {
       this.chime("complete");
-      if (!this.allowed("encouragement")) return;
-      this.playClip(this.nextClip("encouragement", (item) => item.phase === "locked", "encouragement:calibrated") || this.nextClip("prompts"), { preempt: true });
+      if (!this.allowed("encouragement") || !this.canSpeakCoaching()) return;
+      const pool = ((this.manifest && this.manifest.categories && this.manifest.categories.encouragement) || []).filter((item) => item.phase === "locked");
+      this.playClip(this.pickWorkoutClip("encouragement", pool.length ? pool : this.poolItems("prompts"), "encouragement:calibrated"), { kind: "encouragement" });
       return;
     }
     if (event === "exercise") {
       this.chime("prompt");
-      if (!this.allowed("prompts")) return;
-      this.playClip(this.nextClip("prompts"), { preempt: true });
+      if (!this.allowed("prompts") || !this.canSpeakCoaching()) return;
+      this.playClip(this.pickWorkoutClip("prompts", this.poolItems("prompts"), "prompts"), { kind: "prompt" });
       return;
     }
     if (event === "warmup") {
@@ -889,20 +1104,22 @@ export class AudioEngine {
         this.chime("prompt");
         return;
       }
-      this.playClip(this.nextClip("warmup"), { preempt: true });
+      if (!this.canSpeakCoaching()) return;
+      this.playClip(this.pickWorkoutClip("prompts", this.poolItems("warmup"), "warmup"), { kind: "prompt" });
       return;
     }
     if (event === "banter") {
-      if (this.mode !== "full") return;
-      this.playClip(this.nextClip("banter", (item) => !/inbox|playlist|phone/i.test(item.text) && clipFitsExercise(item, detail.exerciseId || this.exerciseId), "banter:coach"));
+      if (this.mode !== "full" || !this.canSpeakCoaching()) return;
+      const pool = this.poolItems("banter", (item) => !/inbox|playlist|phone/i.test(item.text) && clipFitsExercise(item, detail.exerciseId || this.exerciseId));
+      this.playClip(this.pickWorkoutClip("banter", pool, "banter:coach"), { kind: "encouragement" });
       return;
     }
     if (event === "milestone") {
       this.chime("complete");
-      if (!this.allowed("milestones")) return;
+      if (!this.allowed("milestones") || !this.canSpeakCoaching()) return;
       const id = detail.milestone;
       const clip = this.nextClip("milestones", (item) => item.milestone === id, `milestones:${id}`);
-      this.playClip(clip, { preempt: true });
+      this.playClip(clip, { kind: "encouragement" });
       return;
     }
     if (event === "pause") this.chime("pause");
