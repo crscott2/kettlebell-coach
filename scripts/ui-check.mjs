@@ -379,7 +379,10 @@ const recap = await page.evaluate(() => ({
 }));
 check("finish recap", recap.text.includes("Workout Complete") && recap.text.includes("Easy") && recap.text.includes("Just Right") && recap.text.includes("Hard") && /streak/.test(recap.text));
 check("finish recap real totals", recap.stats.length === 4 && recap.stats.some((item) => item.label === "Total reps") && recap.stats.some((item) => item.label === "Minutes") && recap.stats.some((item) => item.id === "pounds") && recap.stats.some((item) => item.label === "Sets completed"));
-check("unset weight does not show 0 pounds", recap.stats.some((item) => item.id === "pounds" && (item.value === "—" || item.label === "Set weights to track")) && !/0\s*Pounds moved/.test(recap.text));
+const recapReps = Number(String((recap.stats.find((item) => item.id === "reps") || {}).value || "0").replace(/,/g, ""));
+const recapSets = Number((recap.stats.find((item) => item.id === "sets") || {}).value || 0);
+check("recap reps match completed sets", recapReps > 0 && recapSets === 21 && recapReps >= recapSets);
+check("unset weight does not show 0 pounds", recap.stats.some((item) => item.id === "pounds" && item.value === "—" && item.label === "Pounds moved") && /Set weights to track/.test(recap.text) && !/0\s*Pounds moved/.test(recap.text));
 check("finish recap timeline", recap.events >= 1 && recap.chips >= 2);
 await shot(page, "kb-finish-recap.png");
 const recapOverflow = await overflowReport(page, "recap-1024");
@@ -498,26 +501,50 @@ for (const viewport of VIEWPORTS) {
   }
   await extra.waitForTimeout(300);
   await shot(extra, `kb-live-after-${viewport.name}.png`);
-  if (viewport.width >= 844) {
-    const dock = await extra.evaluate(() => {
-      const stage = document.querySelector(".stage");
-      const node = document.querySelector(".rep-dock");
-      if (!stage || !node || node.classList.contains("is-hidden")) return null;
-      const s = stage.getBoundingClientRect();
-      const d = node.getBoundingClientRect();
-      const centerLeft = s.left + s.width * 0.2;
-      const centerRight = s.left + s.width * 0.8;
-      return {
-        outsideCenter: d.left >= centerRight - 1 || d.right <= centerLeft + 1,
-        compact: d.width <= s.width * 0.34 && d.height <= 64,
-        onBottom: Math.abs(s.bottom - d.bottom) <= 2,
-      };
-    });
-    check(`rep dock compact and off center ${viewport.name}`, !!(dock && dock.outsideCenter && dock.compact && dock.onBottom));
-  }
+  const liveHud = await extra.evaluate(() => {
+    const stage = document.querySelector(".stage");
+    const dock = document.querySelector(".rep-dock");
+    const bar = document.querySelector(".live-progress-bar");
+    const panelStrip = document.querySelector(".coach-panel .live-set-strip");
+    const digits = document.querySelector(".rep-dock .big-num");
+    const target = document.querySelector(".rep-dock .rep-target");
+    const stance = document.querySelector(".coach-card .stance-pill");
+    if (!stage || !dock || !bar) return null;
+    const s = stage.getBoundingClientRect();
+    const d = dock.getBoundingClientRect();
+    const b = bar.getBoundingClientRect();
+    return {
+      dockLeft: Math.abs(d.left - s.left) <= 2,
+      dockBottom: Math.abs(s.bottom - d.bottom) <= 2,
+      dockOutsideCenter: d.right <= s.left + s.width * 0.42,
+      digits: digits ? parseFloat(getComputedStyle(digits).fontSize) : 0,
+      target: (target && target.textContent) || "",
+      barTop: Math.abs(b.top - s.top) <= 2,
+      barSpan: Math.abs(b.width - s.width) <= 4,
+      barHeight: b.height,
+      barText: bar.innerText,
+      panelStrip: !!panelStrip,
+      stance: (stance && stance.textContent) || "",
+      longHint: /whole body|4–6 ft|head to knees|Sideways camera|Face camera/i.test(document.body.innerText),
+    };
+  });
+  check(`live hud layout ${viewport.name}`, !!(liveHud && liveHud.dockLeft && liveHud.dockBottom && liveHud.dockOutsideCenter && liveHud.digits >= 60 && /\/\s*\d+\s*reps/.test(liveHud.target) && liveHud.barTop && liveHud.barSpan && liveHud.barHeight >= 30 && liveHud.barHeight <= 42 && /Set\s+\d+\s+of\s+\d+/i.test(liveHud.barText) && !liveHud.panelStrip && /^Orientation: (SIDE|FRONT|BACK) VIEW$/.test(liveHud.stance) && !liveHud.longHint));
   await extra.evaluate(() => window.__kb.finishBlock());
   await extra.waitForTimeout(300);
   await shot(extra, `kb-rest-${viewport.name}.png`);
+  const restView = await extra.evaluate(() => {
+    const canvas = document.querySelector(".stage canvas");
+    const thumb = document.querySelector(".rest-preview-thumb");
+    const cues = [...document.querySelectorAll(".rest-cue")];
+    const chip = [...document.querySelectorAll(".rest-up-chips .chip")].map((node) => node.textContent);
+    return {
+      overlayHidden: !canvas || getComputedStyle(canvas).display === "none" || canvas.classList.contains("is-hidden"),
+      thumb: !!(thumb && thumb.getAttribute("src")),
+      cues: cues.length,
+      orientation: chip.some((text) => /^Orientation: (SIDE|FRONT|BACK) VIEW$/.test(text || "")),
+    };
+  });
+  check(`rest overlay hidden and panel filled ${viewport.name}`, restView.overlayHidden && restView.thumb && restView.cues >= 1 && restView.orientation);
   const rest = await overflowReport(extra, `rest-${viewport.name}`);
   check(`rest overflow ${viewport.name}`, rest.hits.length === 0);
   for (let i = 0; i < 90; i += 1) {

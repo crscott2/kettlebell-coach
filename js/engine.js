@@ -591,7 +591,9 @@ export function formLeakCopy(fault, exerciseId) {
 }
 
 export function restStanceBadge(angle) {
-  return angle === "front" ? "NEXT · FRONT VIEW" : "NEXT · SIDE VIEW";
+  if (angle === "front") return "Orientation: FRONT VIEW";
+  if (angle === "back") return "Orientation: BACK VIEW";
+  return "Orientation: SIDE VIEW";
 }
 
 export function sideHudLabel(exercise, block) {

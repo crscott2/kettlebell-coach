@@ -3331,6 +3331,37 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   border-radius: 10px;
 }
 .recap-event h3 { margin: 0 0 4px; font-size: 14px; }
+.recap-event-copy { flex: 1 1 auto; min-width: 0; }
+.recap-event .chips { justify-content: flex-start; }
+.recap-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.finish-recap .streak-badge {
+  flex-direction: row;
+  align-items: center;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.finish-recap .recap-stat b.recap-digits,
+.finish-recap .recap-stat .recap-digits { font-size: 36px; }
+.recap-stat span {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c5ced8;
+}
+.recap-hint {
+  margin-top: 2px;
+  color: #9aa6b2;
+  font-size: 10px;
+  line-height: 1.2;
+}
 .finish-recap.is-settled .recap-event { transition: opacity 0.28s ease, transform 0.28s ease; }
 
 .guide-tabs {
@@ -3520,35 +3551,78 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   max-width: none;
 }
 .corner-live, .cam-badge, .form-dots, .do-now, .cam-check-hud { display: none !important; }
+.live-progress-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  background: rgba(8, 12, 16, 0.62);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+.live-progress-bar .set-track { flex: none; }
+.live-progress-bar .set-label { font-size: 13px; }
+.live-progress-bar .rep-segs {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 8px;
+}
+.live-progress-bar .rep-quality,
+.live-progress-bar .side-pill { display: none; }
 .stage .rep-dock,
 .stage:not(.has-check-hud) .rep-dock,
 .stage.has-check-hud .rep-dock {
-  left: auto;
-  right: 0;
+  left: 0;
+  right: auto;
   bottom: 0;
   margin: 0;
   min-width: 0;
-  max-width: 22%;
-  padding: 4px 8px 5px;
-  border-radius: 12px 0 0 0;
+  max-width: 46%;
+  padding: 6px 12px 8px 10px;
+  border-radius: 0 14px 0 0;
   gap: 0;
+  background: rgba(8, 12, 16, 0.58);
 }
+.rep-dock .rep-track { align-items: baseline; gap: 6px; }
 .rep-dock .big-num,
-.rep-dock .big-num.rolodex { font-size: 34px; padding: 2px 6px; }
-.rep-dock .rep-target { font-size: 14px; }
-.rep-dock .rep-segs,
-.rep-dock .set-track,
-.rep-dock .rep-quality,
-.rep-dock .side-pill,
-.rep-dock .rep-target,
-.rep-dock .big-of { display: none; }
-.live-set-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: none;
+.rep-dock .big-num.rolodex {
+  font-size: 76px;
+  padding: 0;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: #FFD600;
+  line-height: 0.86;
 }
-.live-set-strip .rep-segs { min-width: 0; height: 8px; }
+.rep-dock .rep-target {
+  display: block;
+  font-size: 18px;
+  font-weight: 650;
+  color: #f4f7fa;
+  white-space: nowrap;
+}
+.rep-dock .big-of { display: none; }
+.coach-card .cue-stack {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  transform: none;
+  width: 100%;
+  max-width: none;
+  align-items: stretch;
+}
+.coach-card .cue-pill { width: 100%; justify-content: flex-start; }
+.stage.is-resting canvas,
+.stage.is-resting .halo,
+.stage.is-resting .floor { display: none !important; }
 .guide-steps {
   flex: 1 1 auto;
   justify-content: space-evenly;
@@ -3563,14 +3637,7 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
 }
 .guide-steps b { width: 36px; height: 36px; font-size: 16px; }
 .guide-watch { font-size: 15px; margin-top: 4px; }
-.cue-stack {
-  left: 8px;
-  right: auto;
-  bottom: 8px;
-  transform: none;
-  width: auto;
-  max-width: min(280px, 46%);
-}
+  .stage .cue-stack { display: none; }
 .veil.is-slim, .pause-veil {
   align-items: stretch;
   justify-content: flex-end;
@@ -3604,6 +3671,43 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
 .recap-stat { min-width: 0; padding: 8px 4px; overflow: visible; }
 .recap-stat .recap-digits { max-width: 100%; }
 .rest-panel-copy { margin: 0; color: #d9fff0; font-size: 14px; }
+.rest-preview-thumb {
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  background: #1A1C1E;
+  border-radius: 14px;
+  flex: none;
+}
+.rest-cues {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.rest-cue {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #24292f;
+  color: #f4f7fa;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.rest-panel {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+.rest-panel > .guide-kicker,
+.rest-panel > .rest-clock,
+.rest-panel > .rest-done,
+.rest-panel > .rest-up-next,
+.rest-panel > .rest-stance,
+.rest-panel > .rest-panel-copy { grid-column: 1 / -1; }
+.rest-preview-thumb { grid-column: 1; }
+.rest-cues { grid-column: 2; }
 .coach-howto { display: flex; flex-direction: column; gap: 8px; min-height: 0; height: 100%; }
 .coach-howto.is-hidden, .rest-panel.is-hidden { display: none !important; }
 .rest-up-next.rest-flip { width: 100%; min-height: 0; }
@@ -3627,10 +3731,18 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   white-space: normal;
   text-align: center;
 }
-.guide-title-row .stance-pill {
-  white-space: normal;
+.guide-title-row .stance-pill,
+.coach-card .stance-pill,
+.rest-up-chips .chip {
+  white-space: nowrap;
+  width: auto;
   max-width: 100%;
+  align-self: flex-start;
+  padding: 4px 10px;
+  font-size: 13px;
+  border-radius: 999px;
 }
+.guide-framing { display: none !important; }
 .guide-copy, .guide-steps, .guide-watch, .guide-sheet, .guide-copy h2, .guide-steps li, .guide-watch {
   overflow: visible;
 }
@@ -3671,18 +3783,23 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   .guide-steps li { font-size: 18px; line-height: 1.35; grid-template-columns: 30px minmax(0, 1fr); }
   .guide-steps b { width: 30px; height: 30px; font-size: 14px; }
   .guide-copy h2 { font-size: 18px; }
-  .guide-title-row .stance-pill { font-size: 13px; padding: 5px 8px; }
+  .guide-title-row .stance-pill { font-size: 12px; padding: 3px 8px; }
   .guide-watch { font-size: 13px; padding: 6px 8px; }
   .guide-gotit { height: 28px; font-size: 14px; margin-top: 2px; }
   .guide-sheet { padding: 4px 6px; gap: 6px; }
   .guide-copy { gap: 3px; }
   .guide-watch { margin-top: 0; }
-  .rep-dock .big-num, .rep-dock .big-num.rolodex { font-size: 28px; }
+  .rep-dock .big-num, .rep-dock .big-num.rolodex { font-size: 64px; }
+  .rep-dock .rep-target { font-size: 15px; }
+  .live-progress-bar { height: 32px; padding: 0 8px; gap: 8px; }
+  .live-progress-bar .set-label { font-size: 12px; }
   .rest-clock.rolodex { font-size: 32px; }
   .rest-up-video { display: none; }
   .rest-done { padding: 4px 8px; font-size: 12px; }
-  .recap-stat { min-height: 56px; padding: 6px 4px; }
-  .finish-recap .recap-stat b.recap-digits { font-size: 22px; }
+  .rest-preview-thumb { width: 56px; height: 56px; }
+  .rest-cue { font-size: 12px; padding: 5px 8px; }
+  .recap-stat { min-height: 64px; padding: 6px 4px; }
+  .finish-recap .recap-stat b.recap-digits { font-size: 32px; }
   .live-top .top-actions { flex-wrap: wrap; }
   .coach-card { min-height: 0; }
 }
@@ -3695,12 +3812,26 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   body[data-view="live"] .coach-panel { min-height: 240px; }
   body[data-view="live"] .stage { min-height: 280px; }
   .recap-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .finish-recap .recap-stat b.recap-digits { font-size: 26px; }
+  .finish-recap .recap-stat b.recap-digits { font-size: 32px; }
+  .rep-dock .big-num, .rep-dock .big-num.rolodex { font-size: 64px; }
+  .guide-modal { padding: 8px; }
+  .guide-sheet {
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    grid-template-rows: minmax(150px, 30%) minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px;
+  }
+  .guide-copy { overflow: hidden; min-height: 0; gap: 6px; }
+  .guide-steps { flex: 1 1 auto; min-height: 0; overflow: auto; }
+  .guide-steps li { font-size: 16px; }
+  .guide-gotit { height: 40px; font-size: 16px; margin-top: 4px; }
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
   .finish-recap .recap-sub, .finish-recap > .sub, .finish-recap .sync-badge { display: none; }
-  .finish-recap .streak-badge { margin: 0; padding: 2px 8px; font-size: 12px; }
+  .finish-recap .streak-badge { margin: 0; padding: 5px 10px; font-size: 12px; }
   .finish-recap .title { font-size: 18px; }
   .finish-recap .choice { min-height: 28px; font-size: 13px; }
   .recap-timeline.is-ready, .recap-timeline { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
