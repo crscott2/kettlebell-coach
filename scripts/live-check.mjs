@@ -54,7 +54,7 @@ const ACTIVE_IDS = [
 ];
 
 check("twenty-one active exercises", ACTIVE_IDS.length === 21 && ACTIVE_IDS.every((id) => EXERCISES[id]));
-check("version pair", VERSION === "1.18.0" && CACHE_NAME === "kb-coach-v46");
+check("version pair", VERSION === "1.18.1" && CACHE_NAME === "kb-coach-v47");
 
 function blankLandmarks() {
   return Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.92, presence: 0.92 }));
@@ -445,7 +445,7 @@ for (const id of ACTIVE_IDS) {
 }
 
 // --- Audio isolation ---
-check("fault cooldown generous", FAULT_COOLDOWN_MS >= 16000 && FAULT_SET_CAP <= 2);
+check("fault cooldown generous", FAULT_COOLDOWN_MS >= 20000 && FAULT_SET_CAP <= 1);
 for (const id of ACTIVE_IDS) {
   for (const fault of ["spine", "depth", "knees", "lockout", "level"]) {
     const ids = faultClipIds(formItems, fault, id);
@@ -474,7 +474,7 @@ check("shortest correction preference", shortestClips(formItems).every((item) =>
 const audioJs = fs.readFileSync(path.join(root, "js/audio.js"), "utf8");
 const mainJs = fs.readFileSync(path.join(root, "js/main.js"), "utf8");
 check("transitions flush audio", audioJs.includes("flushForTransition") && mainJs.includes("audio.flushForTransition") && mainJs.includes("audio.setExercise"));
-check("queued tempo drops after exercise change", audioJs.includes("pending.exerciseId !== this.exerciseId"));
+check("queued tempo drops after exercise change", audioJs.includes("canSpeakCoaching") && audioJs.includes("CORRECTION_COOLDOWN_MS") && !audioJs.includes("queueTempoAfterSpeech({ ...detail"));
 check("rep counts preserved", audioJs.includes('event === "rep"') && audioJs.includes("rep_counts"));
 
 // --- Workout progression ---

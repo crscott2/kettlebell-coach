@@ -139,6 +139,9 @@ let recapPlayedFor = "";
 let restFlipKey = "";
 let guideRaf = 0;
 let panelRaf = 0;
+let workoutClock = 0;
+let coachLine = "";
+let coachLineUntil = 0;
 let voiceRec = null;
 let voiceWanted = false;
 let voiceListening = false;
@@ -367,6 +370,7 @@ function leaveLive() {
   cameraEnableToken += 1;
   booting = false;
   audio.stopSpeech();
+  stopWorkoutClock();
   releaseCapture();
   stopGuideAnim();
   stopPanelAnim();
@@ -970,7 +974,7 @@ function paintCameraChrome() {
   const badge = cameraBadgeText();
   if (liveRefs.camBadge) {
     liveRefs.camBadge.textContent = badge;
-    liveRefs.camBadge.classList.toggle("is-hidden", !session || session.input === "demo");
+    liveRefs.camBadge.classList.add("is-hidden");
   }
   applyLiveMirror(liveRefs.video, liveRefs.canvas);
   applyLiveMirror(frameRefs.video, null);
@@ -1233,7 +1237,9 @@ async function start(kind, forceDemo, exerciseId) {
   summary = null;
   view = "live";
   render();
+  audio.beginWorkout();
   audio.setExercise(current().id);
+  startWorkoutClock();
   pose.setOptions({ pattern: current().pattern, exerciseId: current().id, form: "good", out: false, hand: false, speed: 0.9, frozen: false, pin: null, calibration: null, calm: true, activeSide: activeTrackingSide() });
   try {
     if (session.input === "demo") {
@@ -1327,8 +1333,13 @@ function beginSet() {
 
 function rememberTempoVerdict(result, now = performance.now()) {
   const verdict = result && (result.tempo === "good" || result.tempo === "too_fast" || result.tempo === "too_slow") ? result.tempo : null;
+  if (!result || !result.tempoCue || verdict === "good" || !verdict) {
+    session.tempoCue = null;
+    session.tempoCueAt = 0;
+    return verdict;
+  }
   session.tempoCue = verdict;
-  session.tempoCueAt = verdict ? now : 0;
+  session.tempoCueAt = now;
   return verdict;
 }
 
@@ -1736,8 +1747,8 @@ function speakTutorial() {
   if (state.settings.audioMode === "chimes" || state.settings.audioMode === "muted") return;
   const plan = tutorialClipPlan();
   const clip = audio.clipById(plan.id);
-  if (clip) audio.playClip(clip, { preempt: true });
-  else audio.speakText(plan.text, { preempt: true });
+  if (clip) audio.playClip(clip, { preempt: true, kind: "howto" });
+  else audio.speakText(plan.text, { preempt: true, kind: "howto" });
 }
 
 function speakHelp() {
@@ -1884,6 +1895,7 @@ function onFrame(poseFrame, now) {
   if (!session.frozen) {
     const dt = session.lastFrame ? Math.min(80, now - session.lastFrame) : 0;
     session.lastFrame = now;
+    void dt;
     const snap = session.counter && typeof session.counter.snapshot === "function" ? session.counter.snapshot() : null;
     if (session.phase === "calibrate") session.frame = { paused: false, awaySince: null, backSince: null };
     else session.frame = framePause(session.frame, poseFrame.inFrame, now, frameAwayMs(session.phase, snap && snap.phase));
@@ -1936,24 +1948,7 @@ function onFrame(poseFrame, now) {
     }
     const paused = session.pausedManual || session.frame.paused || session.guideOpen || guideOpen;
     if (paused && session.counter && typeof session.counter.hold === "function") session.counter.hold();
-    if (!paused) {
-      session.elapsed += dt;
-      if (session.amrap && session.phase !== "calibrate" && session.phase !== "gate") {
-        session.amrapLeft -= dt;
-        if (session.amrapLeft <= 0 && session.phase !== "finish" && session.phase !== "done") {
-          session.amrapLeft = 0;
-          session.phase = "finish";
-          session.promptedFor = "";
-          audio.cue("prompt");
-        }
-      }
-      if (session.phase === "rest") {
-        session.restLeft -= dt;
-        if (session.restLeft <= 0) beginReady();
-      } else if (session.phase === "celebrate") {
-        session.celebrateLeft -= dt;
-        if (session.celebrateLeft <= 0 && !session.advancing) advanceAfterSet();
-      } else if (session.phase === "work") {
+    if (!paused && session.phase === "work") {
         syncForm(poseFrame, now);
         session.samples += 1;
         if (!session.primary) session.goodSamples += 1;
@@ -1965,32 +1960,10 @@ function onFrame(poseFrame, now) {
               audio.cue("tempo", { tempo: verdict, exerciseId: current().id });
             }
           }
-          const timedTotal = current().seconds * 1000;
-          const timedElapsed = Math.max(0, timedTotal - session.workLeft);
-          if (!session.encouragedHalf && timedElapsed >= timedTotal / 2) {
-            session.encouragedHalf = true;
-            audio.cue("phase", { phase: "groove", tempoCue: liveTempoVerdict(now) });
-          }
-          if (!session.encouragedFinal && session.workLeft <= 2000 && session.workLeft > 0) {
-            session.encouragedFinal = true;
-            audio.cue("phase", { phase: "final", tempoCue: liveTempoVerdict(now) });
-          }
-          session.workLeft -= dt;
-          if (session.workLeft <= 0) {
-            const units = Math.max(1, Math.round(current().seconds / 5));
-            const ratio = session.samples ? session.goodSamples / session.samples : 1;
-            const clean = Math.round(units * ratio);
-            session.totalReps += units;
-            session.totalClean += clean;
-            session.setReps = units;
-            session.setClean = clean;
-            enterCelebrate();
-          }
         } else {
           const result = session.counter.update({ ...poseFrame, calibration: session.calib && session.calib.baseline }, now);
           if (result.counted) onCounted(result);
         }
-      }
     }
     if (session.phase === "gate" && session.promptedFor !== "gate") {
       session.promptedFor = "gate";
@@ -1999,7 +1972,83 @@ function onFrame(poseFrame, now) {
     syncForm(poseFrame, now);
   }
   markLockOn(poseFrame);
-  paint(poseFrame);
+  safePaint(poseFrame);
+}
+
+function startWorkoutClock() {
+  if (workoutClock) return;
+  const tick = (now) => {
+    workoutClock = requestAnimationFrame(tick);
+    tickSessionClock(now);
+  };
+  workoutClock = requestAnimationFrame(tick);
+}
+
+function stopWorkoutClock() {
+  if (workoutClock) cancelAnimationFrame(workoutClock);
+  workoutClock = 0;
+}
+
+function tickSessionClock(now) {
+  if (!session || view !== "live") return;
+  const dt = session.lastClock ? Math.min(250, now - session.lastClock) : 0;
+  session.lastClock = now;
+  if (!dt || session.frozen || session.pausedManual) return;
+  if (session.guideOpen || guideOpen) return;
+  const holdWork = session.frame && session.frame.paused && session.phase !== "rest" && session.phase !== "celebrate";
+  if (holdWork) return;
+  if (session.phase === "calibrate" || session.phase === "gate" || session.phase === "ready" || session.phase === "finish" || session.phase === "done") {
+    safePaint(session.lastPose);
+    return;
+  }
+  session.elapsed += dt;
+  if (session.amrap && session.phase !== "calibrate" && session.phase !== "gate") {
+    session.amrapLeft -= dt;
+    if (session.amrapLeft <= 0 && session.phase !== "finish" && session.phase !== "done") {
+      session.amrapLeft = 0;
+      session.phase = "finish";
+      session.promptedFor = "";
+      audio.cue("prompt");
+    }
+  }
+  if (session.phase === "rest") {
+    session.restLeft -= dt;
+    if (session.restLeft <= 0) beginReady();
+  } else if (session.phase === "celebrate") {
+    session.celebrateLeft -= dt;
+    if (session.celebrateLeft <= 0 && !session.advancing) advanceAfterSet();
+  } else if (session.phase === "work" && current() && current().timed) {
+    const timedTotal = current().seconds * 1000;
+    const timedElapsed = Math.max(0, timedTotal - session.workLeft);
+    if (!session.encouragedHalf && timedElapsed >= timedTotal / 2) {
+      session.encouragedHalf = true;
+      audio.cue("phase", { phase: "groove", tempoCue: liveTempoVerdict(now) });
+    }
+    if (!session.encouragedFinal && session.workLeft <= 2000 && session.workLeft > 0) {
+      session.encouragedFinal = true;
+      audio.cue("phase", { phase: "final", tempoCue: liveTempoVerdict(now) });
+    }
+    session.workLeft -= dt;
+    if (session.workLeft <= 0) {
+      const units = Math.max(1, Math.round(current().seconds / 5));
+      const ratio = session.samples ? session.goodSamples / session.samples : 1;
+      const clean = Math.round(units * ratio);
+      session.totalReps += units;
+      session.totalClean += clean;
+      session.setReps = units;
+      session.setClean = clean;
+      enterCelebrate();
+    }
+  }
+  safePaint(session.lastPose);
+}
+
+function safePaint(poseFrame) {
+  try {
+    paint(poseFrame);
+  } catch (error) {
+    window.__kbErrors.push(String(error && error.message ? error.message : error || "paint"));
+  }
 }
 
 function flipIcon() {
@@ -2168,13 +2217,19 @@ function renderLive() {
   } }, "Skip");
   liveRefs.tap = tap;
   liveRefs.skip = skip;
+  liveRefs.restPanel = el("div", { class: "rest-panel is-hidden" }, [
+    el("p", { class: "guide-kicker", text: "Rest" }),
+    liveRefs.restClock,
+    liveRefs.restDone,
+    liveRefs.restUpNext,
+    liveRefs.restStance,
+    liveRefs.veilCopyRest = el("p", { class: "rest-panel-copy", text: "Breathe. Next set is coming up." }),
+    liveRefs.restPreview = el("img", { class: "rest-preview-thumb", alt: "", src: thumbSrc("deadlift") }),
+    liveRefs.restCues = el("div", { class: "rest-cues" }),
+  ]);
   liveRefs.veil.append(
-    el("div", { class: "veil-card" }, [
+    el("div", { class: "veil-card veil-slim" }, [
       liveRefs.veilTitle,
-      liveRefs.restClock,
-      liveRefs.restStance,
-      liveRefs.restDone,
-      liveRefs.restUpNext,
       liveRefs.veilCopy,
       liveRefs.frameChips,
       liveRefs.handMeter,
@@ -2246,13 +2301,16 @@ function renderLive() {
     liveRefs.camBadge,
     liveRefs.corner,
     liveRefs.formDots,
-    liveRefs.repDock = el("div", { class: "rep-dock" }, [
+    liveRefs.setStrip = el("div", { class: "live-set-strip live-progress-bar" }, [
       el("div", { class: "set-track" }, [liveRefs.setLabel, liveRefs.setPills]),
-      el("div", { class: "rep-track" }, [liveRefs.holdRing, liveRefs.big, liveRefs.repTarget, liveRefs.of, liveRefs.quality, liveRefs.repSegs]),
+      liveRefs.repSegs,
       liveRefs.sidePill,
+      liveRefs.quality,
+    ]),
+    liveRefs.repDock = el("div", { class: "rep-dock" }, [
+      el("div", { class: "rep-track" }, [liveRefs.holdRing, liveRefs.big, liveRefs.repTarget, liveRefs.of]),
     ]),
     liveRefs.doNow,
-    el("div", { class: "cue-stack" }, [liveRefs.pill]),
     liveRefs.veil,
     liveRefs.calibHud,
     liveRefs.cameraVeil,
@@ -2266,12 +2324,16 @@ function renderLive() {
     stage,
     el("aside", { class: "rail coach-panel" }, [
       el("section", { class: "card rail-card coach-card" }, [
-        el("div", { class: "guide-head" }, [
-          el("p", { class: "guide-kicker", text: "How to do it" }),
+        liveRefs.restPanel,
+        liveRefs.coachHowTo = el("div", { class: "coach-howto" }, [
+          el("div", { class: "guide-head" }, [
+            el("p", { class: "guide-kicker", text: "How to do it" }),
+          ]),
+          el("div", { class: "panel-skel-wrap" }, [panelCanvas]),
+          liveRefs.stance = stancePill(),
+          liveRefs.upLine,
         ]),
-        el("div", { class: "panel-skel-wrap" }, [panelCanvas]),
-        liveRefs.stance = stancePill(),
-        liveRefs.upLine,
+        el("div", { class: "cue-stack" }, [liveRefs.pill]),
       ]),
     ]),
   ]);
@@ -2287,6 +2349,7 @@ function renderLive() {
       ]),
       liveRefs.calibSetup,
       el("div", { class: "top-actions" }, [
+        liveRefs.camChip = el("div", { class: "status-pill cam-chip", text: "Back · Wide" }),
         liveRefs.audioToggle,
         liveRefs.skipExercise,
         liveRefs.status,
@@ -2442,24 +2505,28 @@ function paint(poseFrame) {
   const promptPhase = session.phase === "gate" || session.phase === "ready" || session.phase === "rest" || session.phase === "finish";
   const lockConfirm = !demo && promptPhase && session.lockConfirmUntil && performance.now() < session.lockConfirmUntil;
   const showCalibrate = session.phase === "calibrate" && !session.calibDone;
-  const showVeil = !showCameraCard && !showCalibrate && (promptPhase || lockConfirm);
   const resting = session.phase === "rest";
+  const showVeil = !showCameraCard && !showCalibrate && ((promptPhase && !resting) || lockConfirm);
   liveRefs.veil.classList.toggle("is-hidden", !showVeil);
-  liveRefs.veil.classList.toggle("is-rest", !!(showVeil && resting));
+  liveRefs.veil.classList.toggle("is-rest", false);
+  liveRefs.veil.classList.toggle("is-slim", !!showVeil);
+  if (liveRefs.restPanel) liveRefs.restPanel.classList.toggle("is-hidden", !resting);
+  if (liveRefs.coachHowTo) liveRefs.coachHowTo.classList.toggle("is-hidden", !!resting);
   liveRefs.skip.classList.add("is-hidden");
   liveRefs.tap.classList.toggle("is-hidden", !(demo && showVeil));
   liveRefs.frameChips.classList.add("is-hidden");
-  if (liveRefs.restClock) liveRefs.restClock.classList.toggle("is-hidden", !(showVeil && resting));
-  if (liveRefs.restDone) liveRefs.restDone.classList.toggle("is-hidden", !(showVeil && resting));
+  if (liveRefs.restClock) liveRefs.restClock.classList.toggle("is-hidden", !resting);
+  if (liveRefs.restDone) liveRefs.restDone.classList.toggle("is-hidden", !resting);
   if (liveRefs.restStance) {
-    const preview = !!(showVeil && resting && session.restLeft <= 5000);
+    const preview = !!(resting && session.restLeft <= 5000);
     liveRefs.restStance.classList.toggle("is-on", preview);
     liveRefs.restStance.textContent = restStanceBadge(cameraAngleForExercise(exercise));
   }
   if (liveRefs.restUpNext) {
     const upcoming = restUpcomingExercise();
-    liveRefs.restUpNext.classList.toggle("is-hidden", !(showVeil && resting && upcoming));
-    if (showVeil && resting && upcoming) {
+    liveRefs.restUpNext.classList.toggle("is-hidden", !(resting && upcoming));
+    if (resting && upcoming) {
+      paintRestClock(session.restLeft);
       paintRestFlip(upcoming);
     }
   }
@@ -2493,12 +2560,12 @@ function paint(poseFrame) {
     }
     liveRefs.tap.textContent = "Tap to continue";
   } else if (session.phase === "rest") {
-    liveRefs.veilTitle.textContent = "Rest";
     paintRestClock(session.restLeft);
-    liveRefs.veilCopy.textContent = exercise.perSide && session.block % 2 === 0
-      ? restNextCopy(exercise)
-      : "Raise hand to continue";
-    liveRefs.tap.textContent = "Tap to continue";
+    if (liveRefs.veilCopyRest) {
+      liveRefs.veilCopyRest.textContent = exercise.perSide && session.block % 2 === 0
+        ? restNextCopy(exercise)
+        : restHeadline();
+    }
   } else if (session.phase === "finish") {
     liveRefs.veilTitle.textContent = "Workout complete";
     liveRefs.veilCopy.textContent = "Raise a hand to continue to your summary.";
@@ -2524,17 +2591,39 @@ function paint(poseFrame) {
 
   const overlay = showCameraCard || showVeil || framePaused || manual;
   liveRefs.stage.classList.toggle("has-overlay", overlay);
-  liveRefs.stage.classList.toggle("has-check-hud", !working && !showCameraCard);
-  if (liveRefs.checkHud) liveRefs.checkHud.classList.toggle("is-hidden", !!showCameraCard || working);
+  liveRefs.stage.classList.toggle("has-check-hud", false);
+  if (liveRefs.checkHud) liveRefs.checkHud.classList.add("is-hidden");
   const expanded = stageExpanded();
   liveRefs.grid.classList.toggle("is-expanded", expanded);
-  liveRefs.formDots.classList.toggle("is-hidden", overlay || !working);
-  if (liveRefs.repDock) {
-    const sideHud = !!(exercise && exercise.perSide && activeSideVisible());
-    liveRefs.repDock.classList.toggle("is-hidden", sideHud ? false : (overlay || !working));
+  liveRefs.formDots.classList.add("is-hidden");
+  if (liveRefs.corner) liveRefs.corner.classList.add("is-hidden");
+  if (liveRefs.camBadge) liveRefs.camBadge.classList.add("is-hidden");
+  if (liveRefs.camChip) {
+    liveRefs.camChip.textContent = demo ? "Demo" : cameraBadgeText();
+    liveRefs.camChip.classList.toggle("is-hidden", false);
   }
-  liveRefs.pill.parentElement.classList.toggle("is-hidden", overlay || !liveRefs.pill.classList.contains("is-flash"));
-  if (liveRefs.doNow) liveRefs.doNow.classList.toggle("is-hidden", !working);
+  if (liveRefs.repDock) {
+    liveRefs.repDock.classList.toggle("is-hidden", resting || showCalibrate || showCameraCard);
+  }
+  if (liveRefs.setStrip) {
+    liveRefs.setStrip.classList.toggle("is-hidden", resting || showCalibrate || showCameraCard);
+  }
+  liveRefs.stage.classList.toggle("is-resting", !!resting);
+  const coach = working ? (faultFlashCopy(fault, tempo, exercise.id) || "") : "";
+  if (coach) {
+    coachLine = coach;
+    coachLineUntil = performance.now() + 2200;
+  } else if (performance.now() > coachLineUntil) {
+    coachLine = "";
+  }
+  if (liveRefs.pill) {
+    liveRefs.pill.querySelector(".pill-text").textContent = coachLine;
+    liveRefs.pill.classList.toggle("is-flash", !!coachLine);
+    liveRefs.pill.classList.toggle("is-hidden", !coachLine);
+  }
+  liveRefs.pill.parentElement.classList.toggle("is-hidden", !coachLine);
+  if (liveRefs.doNow) liveRefs.doNow.classList.add("is-hidden");
+  if (liveRefs.checkHud) liveRefs.checkHud.classList.add("is-hidden");
   paintVoiceHint();
   startPanelAnim();
   syncVoiceListen();
@@ -2755,13 +2844,16 @@ function paintProgressHud(exercise, snap, working, shown, target) {
   }
   liveRefs.big.setAttribute("aria-label", reps.label);
   liveRefs.big.dataset.label = reps.label;
-  if (liveRefs.repTarget) liveRefs.repTarget.textContent = timed ? "" : `/ ${target}`;
-  if (liveRefs.of) liveRefs.of.textContent = timed ? "SEC" : "REPS";
+  if (liveRefs.repTarget) liveRefs.repTarget.textContent = timed ? "sec" : `/ ${target} reps`;
+  if (liveRefs.of) {
+    liveRefs.of.textContent = "";
+    liveRefs.of.classList.add("is-hidden");
+  }
   if (liveRefs.quality) {
     const tone = working ? session.lastRepQuality : null;
     liveRefs.quality.classList.toggle("is-good", tone === "good");
     liveRefs.quality.classList.toggle("is-amber", tone === "amber");
-    liveRefs.quality.classList.toggle("is-hidden", !working || timed);
+    liveRefs.quality.classList.add("is-hidden");
   }
   if (liveRefs.sidePill) {
     const label = exercise && exercise.perSide ? sideHudLabel(exercise, session.block) : "";
@@ -2917,7 +3009,8 @@ function drawLiveOverlay(poseFrame) {
   const canvas = liveRefs.canvas;
   if (!canvas) return;
   const calibrating = !!(session && session.phase === "calibrate" && !session.calibDone);
-  const showPoints = calibrating || state.settings.showPoints !== false;
+  const formNeedsPoints = !!(session && session.phase === "work" && session.tone === "bad");
+  const showPoints = calibrating || formNeedsPoints;
   canvas.classList.toggle("is-hidden", !showPoints);
   if (liveDemo && liveDemo.root) liveDemo.root.classList.add("is-hidden");
   const tone = overlayTone(poseFrame);
@@ -3004,10 +3097,13 @@ function renderSummary() {
     ? summary.recapExercises
     : (summary.exerciseSummary || []).map((row) => ({ id: row.id, name: row.name, dose: `${row.reps} reps`, reps: row.reps }));
   const weightLabel = summary.bellWeightLb ? `${summary.bellWeightLb} lb` : "Weight not set";
+  const weightSet = !!(summary.bellWeightLb && Number(summary.bellWeightLb) > 0);
   const stats = [
     { id: "reps", value: formatGrouped(totals.reps), label: "Total reps", cls: "primary" },
-    { id: "minutes", value: String(totals.minutes), label: "Minutes", cls: "" },
-    { id: "pounds", value: formatGrouped(totals.pounds), label: "Pounds moved", cls: "pounds" },
+    { id: "minutes", value: String(totals.minutes), label: totals.minutes === 1 ? "Minute" : "Minutes", cls: "" },
+    weightSet
+      ? { id: "pounds", value: formatGrouped(totals.pounds), label: "Pounds moved", hint: "", cls: "pounds" }
+      : { id: "pounds", value: "—", label: "Pounds moved", hint: "Set weights to track", cls: "pounds is-unset" },
     { id: "sets", value: String(totals.sets), label: "Sets completed", cls: "" },
   ];
   const shell = el("div", { class: "shell finish-shell" }, [
@@ -3017,13 +3113,16 @@ function renderSummary() {
           el("span", { class: "finish-check", text: "✓" }),
           el("span", { text: recapProgramLabel(summary) }),
         ]),
-        el("h1", { class: "title", text: "Workout Complete" }),
+        el("div", { class: "recap-title-row" }, [
+          el("h1", { class: "title", text: "Workout Complete" }),
+          el("div", { class: "streak-badge", text: `${streak}-workout streak` }),
+        ]),
         el("p", { class: "sub recap-sub", text: "Strong work. Ara counted every rep." }),
-        el("div", { class: "streak-badge", text: `${streak}-workout streak` }),
       ]),
       el("div", { class: "finish-stats recap-stats" }, stats.map((item) => el("div", { class: `stat recap-stat ${item.cls}`.trim(), "data-stat": item.id }, [
         el("b", { class: "recap-digits", "data-value": item.value, text: item.value }),
         el("span", { text: item.label }),
+        item.hint ? el("small", { class: "recap-hint", text: item.hint }) : null,
       ]))),
       el("div", { class: "recap-section" }, [
         el("div", { class: "recap-section-head" }, [
@@ -3037,7 +3136,7 @@ function renderSummary() {
             el("h3", { text: row.name }),
             el("div", { class: "chips" }, [
               el("span", { class: "chip", text: row.dose || `${row.reps} reps` }),
-              el("span", { class: "chip cyan", text: weightLabel }),
+              el("span", { class: `chip ${weightSet ? "cyan" : "quiet"}`, text: weightLabel }),
             ]),
           ]),
         ]))),
@@ -3071,7 +3170,7 @@ function playRecap() {
   const values = {
     reps: formatGrouped(totals.reps),
     minutes: String(totals.minutes),
-    pounds: formatGrouped(totals.pounds),
+    pounds: summary.bellWeightLb ? formatGrouped(totals.pounds) : "—",
     sets: String(totals.sets),
   };
   recap.querySelectorAll(".recap-digits").forEach((node) => {
@@ -3213,16 +3312,23 @@ function stancePill() {
 }
 
 function liveCameraCopy(exercise, angle = cameraAngleForExercise(exercise)) {
-  if (exercise && exercise.tutorial && exercise.tutorial.camera) {
-    return String(exercise.tutorial.camera).split(".")[0];
-  }
-  return cameraStanceCopy(angle);
+  return cameraStanceCopy(angle || cameraAngleForExercise(exercise));
 }
 
 function restNextCopy(exercise) {
   const set = liveSetIndex(exercise, session.block);
   const side = sideHudLabel(exercise, 0);
   return `Next: Set ${set} of ${exercise.sets} · ${side}`;
+}
+
+function restHeadline() {
+  const exercise = current();
+  if (!exercise) return "Rest";
+  const previous = previousCompletedExercise();
+  if (previous && previous.id === exercise.id) {
+    return `Next: Set ${liveSetIndex(exercise, session.block)} of ${exercise.sets}`;
+  }
+  return `Next: ${exercise.name}`;
 }
 
 function restUpcomingExercise() {
@@ -3244,11 +3350,15 @@ function paintRestFlip(upcoming) {
   const kicker = liveRefs.restUpNext.querySelector(".rest-up-kicker");
   const video = liveRefs.restUpNext.querySelector("video");
   const chips = liveRefs.restUpNext.querySelector(".rest-up-chips");
-  const plan = session && session.plan && session.plan.exercises ? session.plan.exercises : [];
-  const index = session ? session.index + 1 : 1;
-  const total = plan.length || 1;
-  if (kicker) kicker.textContent = `Up Next · ${Math.min(index, total)} of ${total}`;
-  if (title) title.textContent = `Up Next: ${upcoming.name} · ${formatDose(upcoming)}`;
+  const exercise = current();
+  const setsLeft = exercise && session && session.block < blocksFor(exercise);
+  const nextExercise = session && session.plan && session.plan.exercises[session.index + 1];
+  if (kicker) kicker.textContent = restHeadline();
+  if (title) {
+    title.textContent = setsLeft
+      ? `${exercise.name} · ${formatDose(exercise)}`
+      : (nextExercise ? `${nextExercise.name} · ${formatDose(nextExercise)}` : "Workout complete");
+  }
   if (liveRefs.restDone) {
     const done = session && session.plan && session.plan.exercises[Math.max(0, session.index - (session.block === 0 ? 1 : 0))];
     const copy = liveRefs.restDone.querySelector(".rest-done-copy");
@@ -3262,7 +3372,7 @@ function paintRestFlip(upcoming) {
     chips.append(
       el("span", { class: "chip", text: formatDose(upcoming).replace(" × ", " × ") }),
       el("span", { class: "chip cyan", text: bellWeightLb(state.settings) ? `${bellWeightLb(state.settings)} lb` : "Weight not set" }),
-      el("span", { class: "chip", text: cameraAngleForExercise(upcoming) === "front" ? "Face camera" : "Sideways camera" }),
+      el("span", { class: "chip", text: cameraStanceCopy(cameraAngleForExercise(upcoming)) }),
     );
   }
   if (video) {
@@ -3272,6 +3382,16 @@ function paintRestFlip(upcoming) {
     if (video.getAttribute("src") !== src) video.setAttribute("src", src);
     video.muted = true;
     video.play().catch(() => {});
+  }
+  if (liveRefs.restPreview) {
+    const previewId = (setsLeft ? exercise : (nextExercise || exercise) || upcoming).id;
+    const previewSrc = thumbSrc(previewId);
+    if (liveRefs.restPreview.getAttribute("src") !== previewSrc) liveRefs.restPreview.setAttribute("src", previewSrc);
+  }
+  if (liveRefs.restCues) {
+    const cueExercise = setsLeft ? exercise : (nextExercise || exercise || upcoming);
+    const cues = cueExercise && cueExercise.cues ? [cueExercise.cues.good, cueExercise.cues.depth || cueExercise.cues.lockout].filter(Boolean) : [];
+    liveRefs.restCues.replaceChildren(...cues.slice(0, 2).map((text) => el("p", { class: "rest-cue", text })));
   }
   const key = `${session ? session.index : 0}:${session ? session.block : 0}:${upcoming.id}`;
   if (restFlipKey !== key) {
@@ -3320,7 +3440,7 @@ function currentTutorial() {
     pattern: exercise.pattern,
     exerciseId: exercise.id,
     cameraAngle: angle,
-    camera: tutorial.camera || `${cameraStanceCopy(angle)}. 4–6 ft away, head to knees in frame.`,
+    camera: cameraStanceCopy(angle),
     titles: tutorial.titles || exercise.howto || [],
     steps: tutorial.steps || [exercise.detail, exercise.cues.good, exercise.cues.lockout],
     watch: tutorial.watch || exercise.cues.spine,
@@ -3372,7 +3492,7 @@ function syncGuideChrome(step) {
     guideRefs.stance.dataset.angle = stanceAngle;
     guideRefs.stance.className = `stance-pill is-${stanceAngle}`;
   }
-  if (guideRefs.framing) guideRefs.framing.textContent = framingHint(spec);
+  if (guideRefs.framing) guideRefs.framing.textContent = "";
 }
 
 function paintGuideFigure() {
@@ -3456,7 +3576,7 @@ function renderGuide() {
   ]));
   guideDemo = createDemoStage({ label: "How to do it demo" });
   const stance = stancePill();
-  const framing = el("span", { class: "guide-framing", text: framingHint(spec) });
+  const framing = el("span", { class: "guide-framing is-hidden", text: "" });
   const stepsList = el("ol", { class: "guide-steps" }, steps);
   const progressFill = el("i", { class: "guide-progress-fill" });
   const tabs = [
@@ -4224,7 +4344,10 @@ document.addEventListener("visibilitychange", () => {
   }
   if (wakeWanted) holdScreenAwake();
   refreshServiceWorker();
+  audio.unlock();
   if (canListenForVoice()) startVoiceListen();
+  if (guideOpen) resumeGuideVideo();
+  if (panelDemo) resumeDemoVideo(panelDemo);
 });
 window.addEventListener("pagehide", () => {
   releaseCapture();
@@ -4289,7 +4412,26 @@ window.__kb = {
     }
     session.pausedManual = false;
     session.frame = { paused: false, awaySince: null, backSince: null };
+    const counting = session.phase === "work" || session.phase === "celebrate";
     session.phase = "work";
+    const exercise = current();
+    if (counting && exercise && !exercise.timed) {
+      const missing = Math.max(0, (exercise.reps || 0) - (session.setReps || 0));
+      for (let i = 0; i < missing; i += 1) {
+        session.totalReps += 1;
+        session.totalClean += 1;
+        session.setReps += 1;
+        session.setClean += 1;
+        noteFormRep(session.formLog, exercise, true);
+      }
+    } else if (counting && exercise && exercise.timed && !(session.setReps > 0)) {
+      const units = Math.max(1, Math.round((exercise.seconds || 5) / 5));
+      session.totalReps += units;
+      session.totalClean += units;
+      session.setReps = units;
+      session.setClean = units;
+      for (let i = 0; i < units; i += 1) noteFormRep(session.formLog, exercise, true);
+    }
     enterCelebrate();
     session.celebrateLeft = 0;
     advanceAfterSet();
@@ -4468,7 +4610,7 @@ window.__kb = {
       phase: session && session.phase,
       tone: session && session.tone,
       title: (document.querySelector(".live-title") || document.querySelector(".title") || {}).textContent || "",
-      rep: (document.querySelector(".big-num") || {}).textContent || "",
+      rep: (document.querySelector(".big-num") && (document.querySelector(".big-num").dataset.value || document.querySelector(".big-num").textContent)) || "",
       banner: (document.querySelector(".cue-pill") || {}).textContent || "",
       pill: (document.querySelector(".pill-text") || {}).textContent || "",
       setLabel: (document.querySelector(".set-label") || {}).textContent || "",
@@ -4549,6 +4691,9 @@ window.__kb = {
       overlayMirrored: !!(liveRefs.canvas && liveRefs.canvas.classList.contains("is-mirrored")),
       audioMode: state.settings.audioMode,
       audioUnlocked: !!audio.unlocked,
+      speechLog: audio.speechSnapshot(),
+      restLeft: session && session.restLeft,
+      restHeadline: session && session.phase === "rest" ? restHeadline() : "",
       restStance: (document.querySelector(".rest-stance") || {}).textContent || "",
       restStanceOn: !!(document.querySelector(".rest-stance") && document.querySelector(".rest-stance").classList.contains("is-on")),
       sidePill: (document.querySelector(".side-pill") || {}).textContent || "",

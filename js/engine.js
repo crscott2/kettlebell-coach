@@ -5,9 +5,9 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.18.0";
-export const CACHE_NAME = "kb-coach-v46";
-export const TEMPO_CUE_TTL_MS = 3500;
+export const VERSION = "1.18.1";
+export const CACHE_NAME = "kb-coach-v47";
+export const TEMPO_CUE_TTL_MS = 2200;
 
 const PATTERN_EXERCISE = {
   swing: "swing",
@@ -369,27 +369,29 @@ export function remainingReps(display, target) {
 }
 
 export const TEMPO_BOUNDS = {
-  deadlift: { tooFastBelow: 1300, tooSlowAbove: 5500 },
-  squat: { tooFastBelow: 1300, tooSlowAbove: 5500 },
-  row: { tooFastBelow: 1100, tooSlowAbove: 5500 },
-  twoHandRow: { tooFastBelow: 1100, tooSlowAbove: 5500 },
-  halo: { tooFastBelow: 1100, tooSlowAbove: 5500 },
-  march: { tooFastBelow: 900, tooSlowAbove: null },
-  plank: { tooFastBelow: 1100, tooSlowAbove: null },
-  swing: { tooFastBelow: 850, tooSlowAbove: 2200 },
-  pushup: { tooFastBelow: 900, tooSlowAbove: 5500 },
-  hornCurl: { tooFastBelow: 800, tooSlowAbove: 5500 },
-  handToHandCurl: { tooFastBelow: 700, tooSlowAbove: null },
+  // Normal kettlebell reps land around 1.5–3.0 s. Only clearly rushed work
+  // (well under ~1.1 s) is flagged, and only after it repeats.
+  deadlift: { tooFastBelow: 1100, tooSlowAbove: 5500 },
+  squat: { tooFastBelow: 1100, tooSlowAbove: 5500 },
+  row: { tooFastBelow: 1000, tooSlowAbove: 5500 },
+  twoHandRow: { tooFastBelow: 1000, tooSlowAbove: 5500 },
+  halo: { tooFastBelow: 1000, tooSlowAbove: 5500 },
+  march: { tooFastBelow: 800, tooSlowAbove: null },
+  plank: { tooFastBelow: 1000, tooSlowAbove: null },
+  swing: { tooFastBelow: 750, tooSlowAbove: 2400 },
+  pushup: { tooFastBelow: 850, tooSlowAbove: 5500 },
+  hornCurl: { tooFastBelow: 750, tooSlowAbove: 5500 },
+  handToHandCurl: { tooFastBelow: 650, tooSlowAbove: null },
   thruster: { tooFastBelow: 1100, tooSlowAbove: 5500 },
-  overheadPress: { tooFastBelow: 1100, tooSlowAbove: 5500 },
-  trident: { tooFastBelow: 800, tooSlowAbove: null },
-  russianTwist: { tooFastBelow: 700, tooSlowAbove: null },
-  woodchop: { tooFastBelow: 700, tooSlowAbove: null },
-  kickback: { tooFastBelow: 700, tooSlowAbove: null },
-  curlPullover: { tooFastBelow: 900, tooSlowAbove: null },
+  overheadPress: { tooFastBelow: 1000, tooSlowAbove: 5500 },
+  trident: { tooFastBelow: 750, tooSlowAbove: null },
+  russianTwist: { tooFastBelow: 650, tooSlowAbove: null },
+  woodchop: { tooFastBelow: 650, tooSlowAbove: null },
+  kickback: { tooFastBelow: 650, tooSlowAbove: null },
+  curlPullover: { tooFastBelow: 850, tooSlowAbove: null },
   gobletReverseLunge: { tooFastBelow: 1100, tooSlowAbove: 5500 },
-  floorPress: { tooFastBelow: 900, tooSlowAbove: 5500 },
-  cleanAndPress: { tooFastBelow: 1200, tooSlowAbove: 6500 },
+  floorPress: { tooFastBelow: 850, tooSlowAbove: 5500 },
+  cleanAndPress: { tooFastBelow: 1100, tooSlowAbove: 6500 },
   turkishGetUp: { tooFastBelow: 2500, tooSlowAbove: null },
 };
 
@@ -589,7 +591,9 @@ export function formLeakCopy(fault, exerciseId) {
 }
 
 export function restStanceBadge(angle) {
-  return angle === "front" ? "NEXT · FRONT VIEW" : "NEXT · SIDE VIEW";
+  if (angle === "front") return "Orientation: FRONT VIEW";
+  if (angle === "back") return "Orientation: BACK VIEW";
+  return "Orientation: SIDE VIEW";
 }
 
 export function sideHudLabel(exercise, block) {
@@ -876,17 +880,19 @@ export function assessForm(pose, pattern, ctx = {}) {
   return { ...checks, primary, angle, torso: Math.round(pose.torsoFromHorizontal || 0) };
 }
 
-export function createFaultTracker({ persistMs = 900, persistFrames = 12, kneesPersistMs = 1100, kneesPersistFrames = 14, spinePersistMs = 1500, spinePersistFrames = 18 } = {}) {
+export function createFaultTracker({ persistMs = 900, persistFrames = 12, kneesPersistMs = 1100, kneesPersistFrames = 14, spinePersistMs = 1500, spinePersistFrames = 18, refireMs = 20000 } = {}) {
   let badFrames = 0;
   let since = null;
   let primary = null;
   let tone = "good";
+  let lastFiredAt = 0;
   return {
     reset() {
       badFrames = 0;
       since = null;
       primary = null;
       tone = "good";
+      lastFiredAt = 0;
     },
     update(fault, now) {
       if (fault) {
@@ -899,7 +905,10 @@ export function createFaultTracker({ persistMs = 900, persistFrames = 12, kneesP
         const held = since != null && now - since >= needMs;
         const ready = (knees || spine) ? (held && badFrames >= needFrames) : (badFrames >= persistFrames || held);
         if (ready) {
-          const fired = tone !== "bad";
+          const first = tone !== "bad" || primary !== fault;
+          const persisted = tone === "bad" && lastFiredAt && now - lastFiredAt >= refireMs;
+          const fired = first || persisted;
+          if (fired) lastFiredAt = now;
           tone = "bad";
           primary = fault;
           return { tone, primary, badFrames, fired, since };
@@ -944,6 +953,7 @@ export function createRepCounter(pattern, exerciseId) {
   let tempo = null;
   let tempoCue = false;
   let lastClean = false;
+  let rushedStreak = 0;
 
   function snapshot(extra) {
     return {
@@ -992,7 +1002,10 @@ export function createRepCounter(pattern, exerciseId) {
     if (repStartMs != null && Number.isFinite(now)) {
       lastRepMs = Math.max(0, now - repStartMs);
       tempo = classifyTempo(lastRepMs, tempoId);
-      tempoCue = !hadSafetyFault && (tempo === "too_fast" || tempo === "too_slow");
+      if (tempo === "too_fast") rushedStreak += 1;
+      else rushedStreak = 0;
+      const rushedSustained = tempo === "too_fast" && rushedStreak >= 2;
+      tempoCue = !hadSafetyFault && (rushedSustained || tempo === "too_slow");
     }
     repStartMs = null;
   }
@@ -1447,6 +1460,7 @@ export function createRepCounter(pattern, exerciseId) {
     lastRepMs = null;
     tempo = null;
     tempoCue = false;
+    rushedStreak = 0;
     lastClean = false;
     clearRepClock();
   }

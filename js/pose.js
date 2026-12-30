@@ -648,6 +648,9 @@ export function createPoseController(onFrame, onStatus) {
     }
     } catch (error) {
       trackerError = trackerError || shortTrackerError(error);
+      if (typeof window !== "undefined" && window.__kbErrors) {
+        window.__kbErrors.push(String(error && error.message ? error.message : error || "pose loop"));
+      }
     }
     raf = requestAnimationFrame(loop);
   }

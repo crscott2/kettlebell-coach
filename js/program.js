@@ -30,7 +30,7 @@ export const EXERCISES = {
       b: { kicker: "2. STAND", tag: "Stand tall and squeeze your bottom", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Stand Over the Bell", "Push Hips Back", "Stand Up Tall", "Lower with Control"],
       steps: [
         "Grip and stance: Stand with the kettlebell on the floor between your feet, feet about shoulder-width apart. Soften your knees.",
@@ -74,7 +74,7 @@ export const EXERCISES = {
       b: { kicker: "2. STAND", tag: "Stand tall, chest up", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Hold at Your Chest", "Start Sitting Down", "Sit Low", "Stand Tall"],
       steps: [
         "Grip: Hold both sides of the handle at your chest. Stand with feet shoulder-width apart, toes slightly turned out.",
@@ -118,7 +118,7 @@ export const EXERCISES = {
       b: { kicker: "2. PULL", tag: "Pull the bell to your hip", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Left Hand Setup", "Lean Forward", "Pull to Your Hip", "Lower, Then Switch"],
       steps: [
         "Grip: Hold the handle in your left hand. Step your right foot a little forward and rest your right forearm on your right thigh.",
@@ -163,7 +163,7 @@ export const EXERCISES = {
       b: { kicker: "2. PRESS", tag: "Press straight overhead", image: "hinge" },
     },
     tutorial: {
-      camera: "Face the camera. About 4–6 ft away, with your whole body in view.",
+      camera: "Orientation: FRONT VIEW",
       titles: ["Hold at Your Chest", "Press Straight Up", "Arms Straight Overhead", "Lower with Control"],
       steps: [
         "Grip: Stand tall. Hold both sides of the handle at your chest, elbows pointing down.",
@@ -207,7 +207,7 @@ export const EXERCISES = {
       b: { kicker: "2. MARCH", tag: "Lift one knee at a time", image: "hinge" },
     },
     tutorial: {
-      camera: "Face the camera. About 4–6 ft away, with your whole body in view.",
+      camera: "Orientation: FRONT VIEW",
       titles: ["Hold in Left Hand", "Lift One Knee", "Set the Foot Down", "Keep Marching"],
       steps: [
         "Grip: Hold ONE kettlebell in your left hand, hanging down by your side like a suitcase. Let your free arm hang for balance.",
@@ -251,7 +251,7 @@ export const EXERCISES = {
       b: { kicker: "2. CIRCLE", tag: "Circle the bell around your head", image: "hinge" },
     },
     tutorial: {
-      camera: "Face the camera. About 4–6 ft away, with your whole body in view.",
+      camera: "Orientation: FRONT VIEW",
       titles: ["Hold Upside Down", "Circle Past Your Ear", "Behind Your Head", "Back to Your Chest"],
       steps: [
         "Grip: Hold the kettlebell upside down at your chest with both hands on the sides of the handle, bottom of the bell facing up.",
@@ -295,7 +295,7 @@ export const EXERCISES = {
       b: { kicker: "2. PULL", tag: "Pull through, hips steady", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Get in a Plank", "Reach Under", "Pull Across", "Pull Back the Other Way"],
       steps: [
         "Stance: Get into a push-up plank with your hands under your shoulders and your body in one long line from head to heels. The kettlebell starts on the floor just outside your hand.",
@@ -340,7 +340,7 @@ export const EXERCISES = {
       b: { kicker: "2. PULL", tag: "Pull the bell to your belly", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Hold with Both Hands", "Lean Forward", "Pull to Your Belly", "Lower Slowly"],
       steps: [
         "Grip: Hold the kettlebell handle with both hands.",
@@ -385,7 +385,7 @@ export const EXERCISES = {
       b: { kicker: "2. PRESS", tag: "Chest toward the bell, then press up", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Hands on the Bell", "Lower as One Piece", "Chest Toward Bell", "Press Back Up"],
       steps: [
         "Grip: Place both hands firmly on the sides of the kettlebell handle on the floor.",
@@ -430,7 +430,7 @@ export const EXERCISES = {
       b: { kicker: "2. CURL", tag: "Curl up, no swinging", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Hold Both Sides", "Keep Elbows Close", "Curl to Your Chest", "Lower Slowly"],
       steps: [
         "Grip: Stand tall. Hold both sides of the handle with the kettlebell hanging down in front of you.",
@@ -475,7 +475,7 @@ export const EXERCISES = {
       b: { kicker: "2. PRESS", tag: "Stand and press overhead", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Hold at Your Chest", "Sit Down", "Stand and Press", "Lower with Control"],
       steps: [
         "Grip: Hold both sides of the handle at your chest. Feet about shoulder-width apart.",
@@ -520,7 +520,7 @@ export const EXERCISES = {
       b: { kicker: "2. TAP", tag: "Outside, middle, outside", image: "lock" },
     },
     tutorial: {
-      camera: "Face the camera. Sit on the floor so your whole body and both legs are in view.",
+      camera: "Orientation: FRONT VIEW",
       titles: ["Sit Tall, Legs Open", "Tap Outside Right Leg", "Tap Between Your Legs", "Tap Outside Left Leg"],
       steps: [
         "Grip: Sit upright on the floor. Hold the kettlebell handle with both hands.",
@@ -565,7 +565,7 @@ export const EXERCISES = {
       b: { kicker: "2. TWIST", tag: "Turn side to side, even", image: "hinge" },
     },
     tutorial: {
-      camera: "Face the camera. Sit on the floor so your whole body is in view.",
+      camera: "Orientation: FRONT VIEW",
       titles: ["Sit and Lean Back", "Turn Left", "Come Back to Middle", "Turn Right"],
       steps: [
         "Grip: Hold both sides of the handle at your chest.",
@@ -610,7 +610,7 @@ export const EXERCISES = {
       b: { kicker: "2. CHOP", tag: "Chop high to low across your body", image: "hinge" },
     },
     tutorial: {
-      camera: "Face the camera. Kneel so your whole body is in view.",
+      camera: "Orientation: FRONT VIEW",
       titles: ["Kneel Tall", "Bell Up High", "Chop Across", "Reset, Then Switch"],
       steps: [
         "Stance: Kneel tall with both knees on the floor.",
@@ -655,7 +655,7 @@ export const EXERCISES = {
       b: { kicker: "2. PASS", tag: "Pass the bell at chest height", image: "hinge" },
     },
     tutorial: {
-      camera: "Face the camera. About 4–6 ft away, with your whole body in view.",
+      camera: "Orientation: FRONT VIEW",
       titles: ["Stand Tall", "Curl One Side", "Pass at Chest Height", "Lower and Repeat"],
       steps: [
         "Grip: Stand tall. Hold the kettlebell in one hand with your arm long.",
@@ -700,7 +700,7 @@ export const EXERCISES = {
       b: { kicker: "2. KICK", tag: "Straighten the arm straight back", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Left Hand Setup", "Elbow Bent at Your Side", "Straighten Back", "Return, Then Switch"],
       steps: [
         "Grip: Hold the kettlebell in your left hand. Lean forward with a flat back and rest your right hand on your right thigh.",
@@ -745,7 +745,7 @@ export const EXERCISES = {
       b: { kicker: "2. LIFT", tag: "Lift behind your head, then return", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Kneel Tall", "Curl to Your Chest", "Lift Behind Your Head", "Lower with Control"],
       steps: [
         "Stance: Kneel tall with both knees on the floor. Hold both sides of the handle with your arms long.",
@@ -790,7 +790,7 @@ export const EXERCISES = {
       b: { kicker: "2. STAND", tag: "Drive up tall, then switch", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Hold at Your Chest", "Step One Foot Back", "Drop the Back Knee", "Stand and Switch"],
       steps: [
         "Grip: Hold both sides of the handle at your chest. Stand tall with your feet together.",
@@ -835,7 +835,7 @@ export const EXERCISES = {
       b: { kicker: "2. PRESS", tag: "Press straight up", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Lie Down, Knees Bent", "Hold Over Your Chest", "Press Straight Up", "Lower with Control"],
       steps: [
         "Stance: Lie on your back with knees bent and feet flat on the floor.",
@@ -880,7 +880,7 @@ export const EXERCISES = {
       b: { kicker: "2. PRESS", tag: "Press straight overhead", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view. About 4–6 ft away.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Left Hand Setup", "Clean to Your Shoulder", "Press Overhead", "Lower, Then Switch"],
       steps: [
         "Grip: Hold the kettlebell in your left hand. Soften your knees and keep your back flat.",
@@ -925,7 +925,7 @@ export const EXERCISES = {
       b: { kicker: "2. STAND", tag: "Stand tall, then reverse down", image: "lock" },
     },
     tutorial: {
-      camera: "Put the phone to your side so your whole body is in view.",
+      camera: "Orientation: SIDE VIEW",
       titles: ["Lie Down, Arm Up", "Roll to Your Elbow", "Sweep and Kneel", "Stand, Then Reverse"],
       steps: [
         "Start: Lie on your back. Hold the kettlebell in your left hand with that arm straight up. Bend your left knee.",
@@ -1314,19 +1314,22 @@ export function exerciseGuide(exerciseId) {
 }
 
 export const CAMERA_STANCE = {
-  side: "Stand sideways to camera",
-  front: "Face camera head-on",
+  side: "Orientation: SIDE VIEW",
+  front: "Orientation: FRONT VIEW",
+  back: "Orientation: BACK VIEW",
 };
 
 export function cameraStanceCopy(angle) {
-  return angle === "front" ? CAMERA_STANCE.front : CAMERA_STANCE.side;
+  if (angle === "front") return CAMERA_STANCE.front;
+  if (angle === "back") return CAMERA_STANCE.back;
+  return CAMERA_STANCE.side;
 }
 
 export function cameraAngleForExercise(exercise) {
   if (!exercise) return "side";
-  if (exercise.cameraAngle === "front" || exercise.cameraAngle === "side") return exercise.cameraAngle;
+  if (exercise.cameraAngle === "front" || exercise.cameraAngle === "side" || exercise.cameraAngle === "back") return exercise.cameraAngle;
   const id = typeof exercise === "string" ? exercise : exercise.id;
-  if (EXERCISES[id] && (EXERCISES[id].cameraAngle === "front" || EXERCISES[id].cameraAngle === "side")) {
+  if (EXERCISES[id] && (EXERCISES[id].cameraAngle === "front" || EXERCISES[id].cameraAngle === "side" || EXERCISES[id].cameraAngle === "back")) {
     return EXERCISES[id].cameraAngle;
   }
   if (id === "press" || id === "halo" || id === "march") return "front";
