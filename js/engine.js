@@ -5,8 +5,8 @@
 
 import { textbookDemoJoints, demoJointBounds } from "./demo-anatomy.js";
 
-export const VERSION = "1.17.0";
-export const CACHE_NAME = "kb-coach-v44";
+export const VERSION = "1.17.1";
+export const CACHE_NAME = "kb-coach-v45";
 export const TEMPO_CUE_TTL_MS = 3500;
 
 const PATTERN_EXERCISE = {
@@ -2104,6 +2104,8 @@ export const CALIB_DIP_DEG = 18;
 export const CALIB_SUCCESS_MS = 3000;
 export const CALIB_DROPOUT_MS = 500;
 export const CALIB_REVEAL_MS = 700;
+export const CALIB_LOOK_MS = 8000;
+export const CALIB_JOINT_MIN = 0.28;
 
 export function calibrationAngleKey(angle) {
   return angle === "front" ? "front" : "side";
@@ -2202,31 +2204,31 @@ function shoulderSpan(pose) {
   return Math.abs(landmarks[11].x - landmarks[12].x);
 }
 
-export function calibrationHint(pose, angle = "side", calib = null) {
+export function calibrationHint(pose, angle = "side", calib = null, lookingMs = 0) {
   const key = calibrationAngleKey(angle);
-  if (!pose || pose.inFrame === false || !pose.landmarks) {
-    return "Step into view — we can't see you yet";
+  if (!calibrationBodySeen(pose, key)) {
+    return lookingMs >= CALIB_LOOK_MS ? calibrationLostHint() : calibrationLookingCopy();
   }
   const visible = calibrationVisibility(pose, key);
-  if (key === "side" && shoulderSpan(pose) >= 0.16) {
+  if (key === "side" && shoulderSpan(pose) >= 0.22) {
     return "Turn sideways — face the side of the screen";
   }
   if (key === "front") {
     if (!visible.head && !visible.shoulders && !visible.hips && !visible.knees) {
-      return "Step into view — we can't see you yet";
+      return lookingMs >= CALIB_LOOK_MS ? calibrationLostHint() : calibrationLookingCopy();
     }
     if (!visible.knees) return "Step back — knees not in view";
     if (!visible.hips) return "Step back — hips not in view";
     if (!visible.shoulders) return "Step back — shoulders not in view";
-    if (!visible.head) return "Step into view — we can't see you yet";
+    if (!visible.head) return lookingMs >= CALIB_LOOK_MS ? calibrationLostHint() : calibrationLookingCopy();
   } else {
     if (!visible.head && !visible.shoulder && !visible.hip && !visible.knee) {
-      return "Step into view — we can't see you yet";
+      return lookingMs >= CALIB_LOOK_MS ? calibrationLostHint() : calibrationLookingCopy();
     }
     if (!visible.knee) return "Step back — knees not in view";
     if (!visible.hip) return "Step back — hips not in view";
     if (!visible.shoulder) return "Step back — shoulders not in view";
-    if (!visible.head) return "Step into view — we can't see you yet";
+    if (!visible.head) return lookingMs >= CALIB_LOOK_MS ? calibrationLostHint() : calibrationLookingCopy();
   }
   if (calib && calib.step === "stance") return calibrationWaitCopy();
   if (calib && calib.step === "move") return calibrationMovePrompt(key);
@@ -2236,7 +2238,8 @@ export function calibrationHint(pose, angle = "side", calib = null) {
   return key === "front" ? "Stand tall and face the camera." : "Stand tall and stay sideways.";
 }
 
-export function calibrationHeading(calib, angle = "side") {
+export function calibrationHeading(calib, angle = "side", pose = null) {
+  if (!calibrationBodySeen(pose, angle) && (!calib || calib.step !== "ready")) return calibrationLookingCopy();
   if (!calib || calib.step === "stance") return "Raise a hand";
   if (calib.step === "ready") return calibrationReadyTitle();
   if (calib.step === "move") return "Movement test";
@@ -2297,8 +2300,21 @@ export function createCalibration(cameraAngle = "side") {
   };
 }
 
-function landmarkOn(landmarks, index, min = 0.38) {
+function landmarkOn(landmarks, index, min = CALIB_JOINT_MIN) {
   return landmarkScore(landmarks && landmarks[index]) > min;
+}
+
+function pairCalibOn(landmarks, leftIndex, rightIndex, min = CALIB_JOINT_MIN) {
+  const left = landmarkScore(landmarks && landmarks[leftIndex]);
+  const right = landmarkScore(landmarks && landmarks[rightIndex]);
+  if (left > min && right > min) return true;
+  return (left > 0.45 && right > 0.18) || (right > 0.45 && left > 0.18);
+}
+
+function sideCalibOn(landmarks, leftIndex, rightIndex, side, min = CALIB_JOINT_MIN) {
+  const near = side === "right" ? rightIndex : leftIndex;
+  const far = side === "right" ? leftIndex : rightIndex;
+  return landmarkOn(landmarks, near, min) || landmarkOn(landmarks, far, min);
 }
 
 export function calibrationVisibility(pose, angle = "side") {
@@ -2310,21 +2326,35 @@ export function calibrationVisibility(pose, angle = "side") {
       ? { head: false, shoulders: false, hips: false, knees: false }
       : { head: false, shoulder: false, hip: false, knee: false };
   }
-  const head = landmarkOn(landmarks, 0, 0.35) || landmarkOn(landmarks, 7, 0.35) || landmarkOn(landmarks, 8, 0.35);
+  const head = landmarkOn(landmarks, 0, 0.28) || landmarkOn(landmarks, 7, 0.28) || landmarkOn(landmarks, 8, 0.28);
   if (key === "front") {
     return {
       head,
-      shoulders: landmarkOn(landmarks, 11) && landmarkOn(landmarks, 12),
-      hips: landmarkOn(landmarks, 23) && landmarkOn(landmarks, 24),
-      knees: landmarkOn(landmarks, 25) && landmarkOn(landmarks, 26),
+      shoulders: pairCalibOn(landmarks, 11, 12),
+      hips: pairCalibOn(landmarks, 23, 24),
+      knees: pairCalibOn(landmarks, 25, 26),
     };
   }
   return {
     head,
-    shoulder: landmarkOn(landmarks, side === "left" ? 11 : 12),
-    hip: landmarkOn(landmarks, side === "left" ? 23 : 24),
-    knee: landmarkOn(landmarks, side === "left" ? 25 : 26),
+    shoulder: sideCalibOn(landmarks, 11, 12, side),
+    hip: sideCalibOn(landmarks, 23, 24, side),
+    knee: sideCalibOn(landmarks, 25, 26, side),
   };
+}
+
+export function calibrationBodySeen(pose, angle = "side") {
+  if (!pose || !pose.landmarks) return false;
+  const visible = calibrationVisibility(pose, angle || pose.cameraAngle);
+  return Object.values(visible).some(Boolean);
+}
+
+export function calibrationLookingCopy() {
+  return "Looking for you...";
+}
+
+export function calibrationLostHint() {
+  return "Step back until head-to-knees is in frame. Put a light in front of you. Hold the phone at hip height.";
 }
 
 function wristAboveShoulder(pose) {

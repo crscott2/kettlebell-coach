@@ -46,9 +46,12 @@ import {
   calibrationHint,
   calibrationHeading,
   calibrationHoldSeconds,
+  calibrationBodySeen,
+  calibrationLookingCopy,
   CALIB_SUCCESS_MS,
   CALIB_REVEAL_MS,
   CALIB_ALL_LOCK_MS,
+  CALIB_LOOK_MS,
   createFaultTracker,
   framingParts,
   restStanceBadge,
@@ -82,7 +85,7 @@ import { AudioEngine } from "./audio.js";
 import { blocksFor, advanceAfterSet as advanceWorkoutCursor, skipExercise as skipWorkoutExercise } from "./workout-progress.js";
 import { cameraErrorMessage, createPoseController } from "./pose.js";
 import { createDemoStage, demoStepTitle, preloadDemoFrames, preloadExerciseFrames, showDemoStep, showLiveFrame, showLivePlayback, livePlayback, liveLoop, visibleDemoImage, demoVisualReady, holdPlayback, resumeDemoVideo, videoPosterSrc, DEMO_HOLD_MS, GUIDE_HOLD_MS, DEMO_STEP_COUNT } from "./demo-stage.js";
-import { drawPoseOverlay } from "./overlay.js";
+import { createCalibSnapState, drawPoseOverlay } from "./overlay.js";
 import { checkRepo, syncWorkout, syncWorkouts } from "./sync.js";
 import { clearGithub, exportPayload, importPayload, loadGithub, loadState, saveGithub, saveState } from "./storage.js";
 
@@ -169,7 +172,7 @@ function bindTap(node, handler) {
 }
 
 function el(tag, props = {}, kids) {
-  const svg = ["svg", "path", "circle", "ellipse", "rect", "line", "g", "polyline", "polygon", "defs", "linearGradient", "stop"].includes(tag);
+  const svg = ["svg", "path", "circle", "rect", "line", "g", "polyline", "polygon", "defs", "linearGradient", "stop"].includes(tag);
   const node = svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
     if (value == null || value === false) continue;
@@ -1170,6 +1173,8 @@ async function start(kind, forceDemo, exerciseId) {
     calibMemory: forceDemo ? { side: true, front: true } : createCalibMemory(),
     calibSuccessAt: 0,
     calibReveal: emptyCalibReveal(),
+    calibLookSince: 0,
+    calibSnap: createCalibSnapState(),
     restLeft: 0,
     workLeft: 0,
     celebrateLeft: 0,
@@ -1669,6 +1674,8 @@ function beginAngleCalibration(angle = currentCalibAngle()) {
   session.calibSuccessAt = 0;
   session.calibReveal = emptyCalibReveal();
   session.calibPreview = false;
+  session.calibLookSince = 0;
+  session.calibSnap = createCalibSnapState();
   session.promptedFor = "calibrate";
 }
 
@@ -2064,7 +2071,6 @@ function renderLive() {
       el("div", { class: "do-now-side", text: "" }),
     ]),
     calibHud: el("div", { class: "calib-hud is-hidden", "aria-live": "polite" }),
-    calibGhost: el("div", { class: "calib-ghost", "aria-hidden": "true" }),
     calibHoldRing: el("div", { class: "calib-hold-ring is-hidden" }, [
       el("strong", { class: "calib-hold-num", text: "3" }),
       el("span", { class: "calib-hold-unit", text: "seconds" }),
@@ -2164,9 +2170,8 @@ function renderLive() {
       el("div", { class: "veil-actions" }, [allowBtn, retryBtn, demoLink]),
     ]),
   );
-  liveRefs.calibGhost.append(buildCalibGhost("front"), buildCalibGhost("side"));
   liveRefs.calibHoldRing.style.setProperty("--p", "0");
-  liveRefs.calibHud.append(liveRefs.calibGhost, liveRefs.calibHoldRing);
+  liveRefs.calibHud.append(liveRefs.calibHoldRing);
   liveRefs.calibProgressBar.append(...[0, 1, 2, 3].map(() => el("i", { class: "calib-progress-seg" })));
   liveRefs.calibRows.append(...calibrationChecklistSpec().map((spec, index) => el("div", {
     class: "calib-row is-next",
@@ -2267,71 +2272,6 @@ function renderLive() {
     liveRefs.calibScreen,
     liveRefs.grid,
   ]);
-}
-
-function buildCalibGhost(angle) {
-  const front = angle === "front";
-  const svg = el("svg", {
-    class: `calib-ghost-svg is-${front ? "front" : "side"}`,
-    viewBox: "0 0 220 400",
-    width: "220",
-    height: "400",
-    preserveAspectRatio: "xMidYMid meet",
-    "aria-hidden": "true",
-  });
-  const fill = "rgba(244, 239, 228, 0.06)";
-  const stroke = "rgba(244, 239, 228, 0.94)";
-  const common = { fill, stroke, "stroke-width": "2.4", "stroke-linejoin": "round", "stroke-linecap": "round" };
-  const line = { fill: "none", stroke, "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" };
-  const upper = el("g", { class: "calib-ghost-upper" });
-  const lower = el("g", { class: "calib-ghost-lower" });
-  if (front) {
-    upper.append(
-      el("ellipse", { cx: "110", cy: "44", rx: "21", ry: "25", ...common }),
-      el("path", { d: "M110 69 V86", ...line }),
-      el("path", { d: "M78 98 C90 90 130 90 142 98", ...line }),
-      el("path", { d: "M78 100 C70 118 66 150 68 188 C69 204 74 214 80 218", ...line }),
-      el("path", { d: "M142 100 C150 118 154 150 152 188 C151 204 146 214 140 218", ...line }),
-      el("path", {
-        d: "M86 100 C84 128 84 158 88 186 C90 198 96 206 110 208 C124 206 130 198 132 186 C136 158 136 128 134 100 C126 94 94 94 86 100 Z",
-        ...common,
-      }),
-    );
-    lower.append(
-      el("path", {
-        d: "M90 208 C88 236 86 278 86 318 C86 342 88 360 92 372 H104 C106 358 106 338 106 316 C106 276 108 236 110 210",
-        ...common,
-      }),
-      el("path", {
-        d: "M130 208 C132 236 134 278 134 318 C134 342 132 360 128 372 H116 C114 358 114 338 114 316 C114 276 112 236 110 210",
-        ...common,
-      }),
-    );
-  } else {
-    upper.append(
-      el("ellipse", { cx: "112", cy: "44", rx: "18", ry: "24", ...common }),
-      el("path", { d: "M128 46 C136 48 138 54 132 58", ...line }),
-      el("path", { d: "M112 68 V86", ...line }),
-      el("path", {
-        d: "M98 98 C94 120 94 150 98 178 C100 194 106 206 118 210 C132 208 140 196 142 178 C146 150 144 120 138 100 C130 92 108 92 98 98 Z",
-        ...common,
-      }),
-      el("path", { d: "M136 108 C148 124 154 154 150 186 C148 200 142 210 134 216", ...line }),
-    );
-    lower.append(
-      el("path", {
-        d: "M108 210 C104 244 102 286 104 324 C106 346 110 362 116 374 H130 C132 360 130 340 128 318 C126 278 128 240 132 212",
-        ...common,
-      }),
-      el("path", { d: "M100 214 C94 248 92 290 94 328 C96 350 100 364 106 374", ...line }),
-    );
-  }
-  svg.append(
-    upper,
-    lower,
-    el("path", { class: "calib-ghost-floor", d: "M64 384 H156", fill: "none", stroke: "rgba(244, 239, 228, 0.38)", "stroke-width": "2", "stroke-linecap": "round" }),
-  );
-  return svg;
 }
 
 function enterDemoMode() {
@@ -2700,26 +2640,18 @@ function paintCalibHud(poseFrame, visible) {
   liveRefs.calibScreen.classList.toggle("is-ready", ready);
   liveRefs.calibScreen.classList.toggle("is-stance", waiting);
   if (liveRefs.calibSetup) liveRefs.calibSetup.textContent = calibrationSetupTitle(angle);
-  liveRefs.calibHeading.textContent = calibrationHeading(calib, angle);
-  liveRefs.calibHint.textContent = waiting
-    ? calibrationWaitCopy()
-    : calibrationHint(poseFrame, angle, calib);
-  const ghostUpper = reveal.shownUpper || ready;
-  const ghostLower = reveal.shownLower || ready;
-  const ghostBox = liveRefs.calibGhost.getBoundingClientRect();
-  const ghostHeight = Math.max(72, Math.round(ghostBox.height || 0));
-  liveRefs.calibGhost.querySelectorAll(".calib-ghost-svg").forEach((svg) => {
-    if (ghostHeight) {
-      svg.setAttribute("height", String(ghostHeight));
-      svg.setAttribute("width", String(Math.round(ghostHeight * 220 / 400)));
-      svg.style.height = `${ghostHeight}px`;
-    }
-    svg.classList.toggle("is-active", svg.classList.contains(angle === "front" ? "is-front" : "is-side"));
-    svg.querySelector(".calib-ghost-upper").classList.toggle("is-solid", ghostUpper);
-    svg.querySelector(".calib-ghost-upper").classList.toggle("is-dash", !ghostUpper);
-    svg.querySelector(".calib-ghost-lower").classList.toggle("is-solid", ghostLower);
-    svg.querySelector(".calib-ghost-lower").classList.toggle("is-dash", !ghostLower);
-  });
+  const seen = calibrationBodySeen(poseFrame, angle);
+  if (session) {
+    if (seen) session.calibLookSince = 0;
+    else if (!session.calibLookSince) session.calibLookSince = now;
+  }
+  const lookingMs = session && session.calibLookSince ? Math.max(0, now - session.calibLookSince) : 0;
+  liveRefs.calibHeading.textContent = calibrationHeading(calib, angle, poseFrame);
+  liveRefs.calibHint.textContent = !seen
+    ? calibrationHint(poseFrame, angle, calib, lookingMs)
+    : waiting
+      ? calibrationWaitCopy()
+      : calibrationHint(poseFrame, angle, calib, lookingMs);
   const holdSeconds = calibrationHoldSeconds(calib, now);
   const showHoldRing = !ready && calib.step === "lock" && calib.allLockedAt != null && holdSeconds > 0;
   liveRefs.calibHoldRing.classList.toggle("is-hidden", !showHoldRing);
@@ -2959,24 +2891,31 @@ function overlayTone(poseFrame) {
 function drawLiveOverlay(poseFrame) {
   const canvas = liveRefs.canvas;
   if (!canvas) return;
-  const showPoints = state.settings.showPoints !== false;
+  const calibrating = !!(session && session.phase === "calibrate" && !session.calibDone);
+  const showPoints = calibrating || state.settings.showPoints !== false;
   canvas.classList.toggle("is-hidden", !showPoints);
   if (liveDemo && liveDemo.root) liveDemo.root.classList.add("is-hidden");
   const tone = overlayTone(poseFrame);
+  if (session && calibrating && !session.calibSnap) session.calibSnap = createCalibSnapState();
+  const angle = (session && session.calib && session.calib.angle) || coachingCameraAngle();
+  const pills = (session && session.calib && session.calib.pills) || {};
   lastOverlay = drawPoseOverlay(canvas, {
     video: liveRefs.video,
     landmarks: (poseFrame && poseFrame.landmarks) || (session && session.previewLandmarks) || null,
     mirror: false,
+    facing: currentFacing(),
     checks: (session && session.previewChecks) || (session && session.checks),
     fault: (session && session.previewFault) || (session && session.tone === "bad" ? session.primary : null),
     hidden: !showPoints,
     fit: "cover",
     tone,
-    cameraAngle: coachingCameraAngle(),
+    cameraAngle: calibrating ? angle : coachingCameraAngle(),
     workingSide: poseFrame && poseFrame.workingSide,
     minVis: 0.45,
-    calibrating: !!(session && session.phase === "calibrate" && !session.calibDone),
-    hideJoints: !!(session && session.phase === "calibrate" && !session.calibDone),
+    calibrating,
+    snapState: session && session.calibSnap,
+    upperLocked: !!(session && session.calibReveal && session.calibReveal.shownUpper) || calibrationGroupLocked(pills, angle, "upper"),
+    lowerLocked: !!(session && session.calibReveal && session.calibReveal.shownLower) || calibrationGroupLocked(pills, angle, "lower"),
     now: performance.now(),
   });
   applyLiveMirror(liveRefs.video, canvas);
@@ -4117,7 +4056,14 @@ window.__kb = {
     calib.pills = angle === "front"
       ? { head: "lock", shoulders: "lock", hips: "lock", knees: "lock" }
       : { head: "lock", shoulder: "lock", hip: "lock", knee: "lock" };
-    if (mode === "hold") {
+    if (mode === "look") {
+      calib.step = "stance";
+      calib.pills = angle === "front"
+        ? { head: "wait", shoulders: "wait", hips: "wait", knees: "wait" }
+        : { head: "wait", shoulder: "wait", hip: "wait", knee: "wait" };
+      calib.progress = 0;
+      calib.progressPeak = 0;
+    } else if (mode === "hold") {
       calib.step = "lock";
       calib.allLockedAt = performance.now() - 1100;
       calib.holdProgress = 1100 / CALIB_ALL_LOCK_MS;
@@ -4151,9 +4097,12 @@ window.__kb = {
         presence: 0.95,
       })),
     };
-    session.lastPose = previewPose;
+    const lookPose = { inFrame: false, cameraAngle: angle, landmarks: null, workingSide: "left" };
+    session.lastPose = mode === "look" ? lookPose : previewPose;
     session.calib = calib;
-    session.calibReveal = {
+    session.calibSnap = createCalibSnapState();
+    session.calibLookSince = mode === "look" ? performance.now() - (options.lookingMs || 0) : 0;
+    session.calibReveal = mode === "look" ? emptyCalibReveal() : {
       upperAt: performance.now() - 1600,
       lowerAt: performance.now() - 800,
       holdAt: mode === "success" ? performance.now() - 400 : 0,
@@ -4164,7 +4113,7 @@ window.__kb = {
       shownMove: mode === "success",
       donePeak: mode === "success" ? 4 : 2,
     };
-    paint(previewPose);
+    paint(session.lastPose);
   },
   calibMemory() {
     return session && session.calibMemory ? { ...session.calibMemory } : null;

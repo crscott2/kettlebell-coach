@@ -118,7 +118,11 @@ export function createPoseController(onFrame, onStatus) {
   let landmarkerPromise = null;
   let loadGeneration = 0;
   let lastVideoTime = -1;
+  let lastDetectAt = 0;
+  let lastDetectTs = 0;
   let lastLivePose = null;
+  let detectCanvas = null;
+  let detectCtx = null;
   let fpsStamp = performance.now();
   let fpsFrames = 0;
   let fps = 30;
@@ -134,6 +138,45 @@ export function createPoseController(onFrame, onStatus) {
     lastWorkingSide = null;
     lastLivePose = null;
     lastVideoTime = -1;
+    lastDetectAt = 0;
+    lastDetectTs = 0;
+  }
+
+  function videoHasFrame(videoEl) {
+    return !!(videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0);
+  }
+
+  function nextDetectTimestamp(now) {
+    const ts = Number.isFinite(now) ? now : performance.now();
+    lastDetectTs = ts <= lastDetectTs ? lastDetectTs + 1 : ts;
+    return lastDetectTs;
+  }
+
+  function detectCanvasFor(videoEl) {
+    if (!detectCanvas) {
+      detectCanvas = document.createElement("canvas");
+      detectCtx = detectCanvas.getContext("2d", { willReadFrequently: true });
+    }
+    if (detectCanvas.width !== videoEl.videoWidth || detectCanvas.height !== videoEl.videoHeight) {
+      detectCanvas.width = videoEl.videoWidth;
+      detectCanvas.height = videoEl.videoHeight;
+    }
+    detectCtx.drawImage(videoEl, 0, 0, detectCanvas.width, detectCanvas.height);
+    return detectCanvas;
+  }
+
+  function detectPose(videoEl, now) {
+    const ts = nextDetectTimestamp(now);
+    try {
+      return landmarker.detectForVideo(videoEl, ts);
+    } catch (error) {
+      try {
+        return landmarker.detectForVideo(detectCanvasFor(videoEl), nextDetectTimestamp(now + 1));
+      } catch {
+        trackerError = shortTrackerError(error);
+        return null;
+      }
+    }
   }
 
   function setOptions(partial) {
@@ -157,7 +200,7 @@ export function createPoseController(onFrame, onStatus) {
       facing,
       cameraWide,
       cameraLabel,
-      videoReady: !!(video && video.readyState >= 2),
+      videoReady: videoHasFrame(video),
       ...extra,
     };
   }
@@ -183,6 +226,9 @@ export function createPoseController(onFrame, onStatus) {
         baseOptions: { modelAssetPath: MODEL, delegate },
         runningMode: "VIDEO",
         numPoses: 1,
+        minPoseDetectionConfidence: 0.35,
+        minPosePresenceConfidence: 0.35,
+        minTrackingConfidence: 0.35,
       }),
       TRACKER_ATTEMPT_MS,
       `Body tracker ${delegate} delegate timed out.`,
@@ -533,6 +579,7 @@ export function createPoseController(onFrame, onStatus) {
 
   function loop(now) {
     if (!running) return;
+    try {
     const dt = lastNow ? now - lastNow : 0;
     lastNow = now;
     if (now - lastEmit >= 32) {
@@ -554,10 +601,13 @@ export function createPoseController(onFrame, onStatus) {
         pose.uprightForHand = true;
         if (options.handPrompt !== true) pose.handRaised = false;
         pose.framing = { head: !!pose.inFrame, shoulders: !!pose.inFrame, elbows: !!pose.inFrame, wrists: !!pose.inFrame, hips: !!pose.inFrame, knees: !!pose.inFrame, ankles: !!pose.inFrame, full: !!pose.inFrame };
-      } else if (video && video.readyState >= 2 && landmarker) {
-        if (video.currentTime !== lastVideoTime) {
+      } else if (videoHasFrame(video) && landmarker) {
+        const frameAdvanced = video.currentTime !== lastVideoTime;
+        const due = now - lastDetectAt >= 32;
+        if (frameAdvanced || due || !lastLivePose) {
           lastVideoTime = video.currentTime;
-          const result = landmarker.detectForVideo(video, now);
+          lastDetectAt = now;
+          const result = detectPose(video, now);
           const rawLandmarks = result && result.landmarks && result.landmarks[0];
           const landmarks = completeLowerBody(landmarkSmoother.apply(rawLandmarks, now));
           const activeSide = options.activeSide === "left" || options.activeSide === "right" ? options.activeSide : null;
@@ -595,6 +645,9 @@ export function createPoseController(onFrame, onStatus) {
       }
       pose.fps = fps;
       onFrame(pose, now);
+    }
+    } catch (error) {
+      trackerError = trackerError || shortTrackerError(error);
     }
     raf = requestAnimationFrame(loop);
   }

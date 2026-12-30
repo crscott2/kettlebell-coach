@@ -113,23 +113,39 @@ check("live skip and audio toggle", hud.skip && /Ara \+ Beeps|Beeps Only|Muted/.
 await page.evaluate(() => {
   if (window.__kb.closeGuide) window.__kb.closeGuide();
 });
+await page.evaluate(() => window.__kb.previewCalibration({ angle: "front", mode: "look" }));
+await page.waitForFunction(() => document.body.classList.contains("is-calibrating"));
+const looking = await page.evaluate(() => ({
+  heading: document.querySelector(".calib-heading") && document.querySelector(".calib-heading").textContent,
+  hint: document.querySelector(".calib-hint") && document.querySelector(".calib-hint").textContent,
+  ghost: !!document.querySelector(".calib-ghost, .calib-ghost-svg"),
+}));
+check("calibration looking for you", looking.heading === "Looking for you..." && looking.hint === "Looking for you..." && !looking.ghost);
+await page.screenshot({ path: path.join(outDir, "kb-calib-looking.png") });
+await page.evaluate(() => window.__kb.previewCalibration({ angle: "front", mode: "look", lookingMs: 8200 }));
+const lost = await page.evaluate(() => document.querySelector(".calib-hint") && document.querySelector(".calib-hint").textContent);
+check("calibration lost hint after 8s", /head-to-knees/.test(lost || "") && /light/.test(lost || "") && /hip height/.test(lost || ""));
+await page.screenshot({ path: path.join(outDir, "kb-calib-lost-hint.png") });
 await page.evaluate(() => window.__kb.previewCalibration({ angle: "front", mode: "hold" }));
 await page.waitForFunction(() => document.body.classList.contains("is-calibrating"));
+await new Promise((resolve) => setTimeout(resolve, 320));
 const frontHold = await page.evaluate(() => ({
   heading: document.querySelector(".calib-heading") && document.querySelector(".calib-heading").textContent,
   setup: document.querySelector(".calib-setup") && document.querySelector(".calib-setup").textContent,
   rows: [...document.querySelectorAll(".calib-row-label")].map((node) => node.textContent),
-  ghost: !!document.querySelector(".calib-ghost-svg.is-front.is-active"),
+  ghost: !!document.querySelector(".calib-ghost, .calib-ghost-svg"),
+  canvas: !!document.querySelector(".cam-draw"),
   continueBtn: !!document.querySelector(".calib-continue, .calib-success button"),
 }));
-check("front calibration hold screen", frontHold.heading === "Hold still" && frontHold.setup === "Camera setup · Front view" && frontHold.rows.join("|") === "Head & shoulders|Hips & knees|Hold still|Movement test" && frontHold.ghost && !frontHold.continueBtn);
+check("front calibration hold screen", frontHold.heading === "Hold still" && frontHold.setup === "Camera setup · Front view" && frontHold.rows.join("|") === "Head & shoulders|Hips & knees|Hold still|Movement test" && !frontHold.ghost && frontHold.canvas && !frontHold.continueBtn);
 await page.screenshot({ path: path.join(outDir, "kb-calib-front-hold.png") });
 await page.evaluate(() => window.__kb.previewCalibration({ angle: "side", mode: "hold" }));
+await new Promise((resolve) => setTimeout(resolve, 320));
 const sideHold = await page.evaluate(() => ({
   setup: document.querySelector(".calib-setup") && document.querySelector(".calib-setup").textContent,
-  ghost: !!document.querySelector(".calib-ghost-svg.is-side.is-active"),
+  ghost: !!document.querySelector(".calib-ghost, .calib-ghost-svg"),
 }));
-check("side calibration hold screen", sideHold.setup === "Camera setup · Side view" && sideHold.ghost);
+check("side calibration hold screen", sideHold.setup === "Camera setup · Side view" && !sideHold.ghost);
 await page.screenshot({ path: path.join(outDir, "kb-calib-side-hold.png") });
 await page.evaluate(() => window.__kb.previewCalibration({ angle: "front", mode: "success" }));
 await page.waitForFunction(() => document.body.classList.contains("is-calib-ready"));
@@ -215,4 +231,4 @@ if (failed) {
   console.error(`${failed} ui checks failed`);
   process.exit(1);
 }
-console.log("ok ui checks, version 1.17.0");
+console.log("ok ui checks, version 1.17.1");
