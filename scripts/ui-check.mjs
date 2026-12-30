@@ -455,6 +455,24 @@ for (const viewport of VIEWPORTS) {
   await shot(extra, `kb-guide-${viewport.name}.png`);
   const guide = await overflowReport(extra, `guide-${viewport.name}`);
   check(`guide overflow ${viewport.name}`, guide.hits.length === 0);
+  if (viewport.width >= 844) {
+    const guideLayout = await extra.evaluate(() => {
+      const step = document.querySelector(".guide-steps:not(.guide-easier-steps) li");
+      const title = document.querySelector(".guide-title-row h2");
+      const hint = document.querySelector(".guide-title-row .stance-pill");
+      const got = document.querySelector(".guide-gotit");
+      const stepBox = step && step.getBoundingClientRect();
+      const titleBox = title && title.getBoundingClientRect();
+      const hintBox = hint && hint.getBoundingClientRect();
+      const gotBox = got && got.getBoundingClientRect();
+      return {
+        font: step ? parseFloat(getComputedStyle(step).fontSize) : 0,
+        hintBelow: !!(titleBox && hintBox && hintBox.top >= titleBox.bottom - 1),
+        gotFits: !!(gotBox && gotBox.bottom <= window.innerHeight + 1 && gotBox.height > 0),
+      };
+    });
+    check(`guide steps readable ${viewport.name}`, guideLayout.font >= 18 && guideLayout.hintBelow && guideLayout.gotFits);
+  }
   await extra.evaluate(() => window.__kb.setGuideTab("cues"));
   await shot(extra, `kb-cues-${viewport.name}.png`);
   await extra.evaluate(() => window.__kb.setGuideTab("easier"));
@@ -480,6 +498,23 @@ for (const viewport of VIEWPORTS) {
   }
   await extra.waitForTimeout(300);
   await shot(extra, `kb-live-after-${viewport.name}.png`);
+  if (viewport.width >= 844) {
+    const dock = await extra.evaluate(() => {
+      const stage = document.querySelector(".stage");
+      const node = document.querySelector(".rep-dock");
+      if (!stage || !node || node.classList.contains("is-hidden")) return null;
+      const s = stage.getBoundingClientRect();
+      const d = node.getBoundingClientRect();
+      const centerLeft = s.left + s.width * 0.2;
+      const centerRight = s.left + s.width * 0.8;
+      return {
+        outsideCenter: d.left >= centerRight - 1 || d.right <= centerLeft + 1,
+        compact: d.width <= s.width * 0.34 && d.height <= 64,
+        onBottom: Math.abs(s.bottom - d.bottom) <= 2,
+      };
+    });
+    check(`rep dock compact and off center ${viewport.name}`, !!(dock && dock.outsideCenter && dock.compact && dock.onBottom));
+  }
   await extra.evaluate(() => window.__kb.finishBlock());
   await extra.waitForTimeout(300);
   await shot(extra, `kb-rest-${viewport.name}.png`);

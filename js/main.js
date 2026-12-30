@@ -2300,9 +2300,7 @@ function renderLive() {
     liveRefs.corner,
     liveRefs.formDots,
     liveRefs.repDock = el("div", { class: "rep-dock" }, [
-      el("div", { class: "set-track" }, [liveRefs.setLabel, liveRefs.setPills]),
-      el("div", { class: "rep-track" }, [liveRefs.holdRing, liveRefs.big, liveRefs.repTarget, liveRefs.of, liveRefs.quality, liveRefs.repSegs]),
-      liveRefs.sidePill,
+      el("div", { class: "rep-track" }, [liveRefs.holdRing, liveRefs.big, liveRefs.repTarget, liveRefs.of]),
     ]),
     liveRefs.doNow,
     el("div", { class: "cue-stack" }, [liveRefs.pill]),
@@ -2325,6 +2323,12 @@ function renderLive() {
             el("p", { class: "guide-kicker", text: "How to do it" }),
           ]),
           el("div", { class: "panel-skel-wrap" }, [panelCanvas]),
+          liveRefs.setStrip = el("div", { class: "live-set-strip" }, [
+            el("div", { class: "set-track" }, [liveRefs.setLabel, liveRefs.setPills]),
+            liveRefs.repSegs,
+            liveRefs.sidePill,
+            liveRefs.quality,
+          ]),
           liveRefs.stance = stancePill(),
           liveRefs.upLine,
         ]),
