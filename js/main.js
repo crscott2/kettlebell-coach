@@ -3100,7 +3100,7 @@ function renderSummary() {
   const weightSet = !!(summary.bellWeightLb && Number(summary.bellWeightLb) > 0);
   const stats = [
     { id: "reps", value: formatGrouped(totals.reps), label: "Total reps", cls: "primary" },
-    { id: "minutes", value: String(totals.minutes), label: "Minutes", cls: "" },
+    { id: "minutes", value: String(totals.minutes), label: totals.minutes === 1 ? "Minute" : "Minutes", cls: "" },
     weightSet
       ? { id: "pounds", value: formatGrouped(totals.pounds), label: "Pounds moved", hint: "", cls: "pounds" }
       : { id: "pounds", value: "—", label: "Pounds moved", hint: "Set weights to track", cls: "pounds is-unset" },

@@ -378,7 +378,24 @@ const recap = await page.evaluate(() => ({
   speech: window.__kb.snapshot().speechLog || [],
 }));
 check("finish recap", recap.text.includes("Workout Complete") && recap.text.includes("Easy") && recap.text.includes("Just Right") && recap.text.includes("Hard") && /streak/.test(recap.text));
-check("finish recap real totals", recap.stats.length === 4 && recap.stats.some((item) => item.label === "Total reps") && recap.stats.some((item) => item.label === "Minutes") && recap.stats.some((item) => item.id === "pounds") && recap.stats.some((item) => item.label === "Sets completed"));
+check("finish recap real totals", recap.stats.length === 4 && recap.stats.some((item) => item.label === "Total reps") && recap.stats.some((item) => item.label === "Minute" || item.label === "Minutes") && recap.stats.some((item) => item.id === "pounds") && recap.stats.some((item) => item.label === "Sets completed"));
+const recapType = await page.evaluate(() => {
+  const digits = [...document.querySelectorAll(".recap-digits")];
+  const stats = document.querySelector(".recap-stats");
+  const event = document.querySelector(".recap-event");
+  return {
+    sizes: digits.map((node) => parseFloat(getComputedStyle(node).fontSize)),
+    weights: digits.map((node) => Number(getComputedStyle(node).fontWeight)),
+    repsColor: getComputedStyle(document.querySelector('[data-stat="reps"] .recap-digits')).color,
+    otherColors: [...document.querySelectorAll('.recap-stat:not(.primary) .recap-digits')].map((node) => getComputedStyle(node).color),
+    minuteLabel: (document.querySelector('[data-stat="minutes"] > span') || {}).textContent || "",
+    aligned: !!(stats && event && Math.abs(event.getBoundingClientRect().left - stats.getBoundingClientRect().left) <= 2),
+  };
+});
+check("recap stat numbers are large", recapType.sizes.length === 4 && recapType.sizes.every((size) => size >= 36) && recapType.weights.every((weight) => weight >= 700));
+check("recap reps yellow and other stats white", recapType.repsColor === "rgb(255, 214, 0)" && recapType.otherColors.every((color) => color === "rgb(255, 255, 255)"));
+check("recap minute label matches the count", recapType.minuteLabel === "Minute" || recapType.minuteLabel === "Minutes");
+check("recap workout grid aligns with stats", recapType.aligned);
 const recapReps = Number(String((recap.stats.find((item) => item.id === "reps") || {}).value || "0").replace(/,/g, ""));
 const recapSets = Number((recap.stats.find((item) => item.id === "sets") || {}).value || 0);
 check("recap reps match completed sets", recapReps > 0 && recapSets === 21 && recapReps >= recapSets);
@@ -567,6 +584,19 @@ for (const viewport of VIEWPORTS) {
   await extra.waitForSelector(".finish-recap");
   await extra.waitForTimeout(1400);
   await shot(extra, `kb-recap-${viewport.name}.png`);
+  const recapLayout = await extra.evaluate(() => {
+    const digits = [...document.querySelectorAll(".recap-digits")];
+    const stats = document.querySelector(".recap-stats");
+    const event = document.querySelector(".recap-event");
+    return {
+      sizes: digits.map((node) => parseFloat(getComputedStyle(node).fontSize)),
+      aligned: !!(stats && event && Math.abs(event.getBoundingClientRect().left - stats.getBoundingClientRect().left) <= 2),
+      minuteLabel: (document.querySelector('[data-stat="minutes"] > span') || {}).textContent || "",
+    };
+  });
+  check(`recap stat numbers are large ${viewport.name}`, recapLayout.sizes.length === 4 && recapLayout.sizes.every((size) => size >= 36));
+  check(`recap workout grid aligns with stats ${viewport.name}`, recapLayout.aligned);
+  check(`recap minute label ${viewport.name}`, recapLayout.minuteLabel === "Minute" || recapLayout.minuteLabel === "Minutes");
   const rec = await overflowReport(extra, `recap-${viewport.name}`);
   check(`recap overflow ${viewport.name}`, rec.hits.length === 0);
   await extra.close();

@@ -3494,7 +3494,7 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   }
   .recap-stats { grid-column: 1; }
   .recap-section { grid-column: 2; grid-row: 2 / span 3; }
-  .finish-recap .recap-stat b.recap-digits { font-size: 28px; }
+  .finish-recap .recap-stat b.recap-digits { font-size: 38px; }
   .recap-stat { min-height: 68px; }
   .guide-cues { gap: 6px; }
   .guide-cue { min-height: 58px; padding: 7px; }
@@ -3799,7 +3799,7 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   .rest-preview-thumb { width: 56px; height: 56px; }
   .rest-cue { font-size: 12px; padding: 5px 8px; }
   .recap-stat { min-height: 64px; padding: 6px 4px; }
-  .finish-recap .recap-stat b.recap-digits { font-size: 32px; }
+  .finish-recap .recap-stat b.recap-digits { font-size: 38px; }
   .live-top .top-actions { flex-wrap: wrap; }
   .coach-card { min-height: 0; }
 }
@@ -3812,7 +3812,7 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   body[data-view="live"] .coach-panel { min-height: 240px; }
   body[data-view="live"] .stage { min-height: 280px; }
   .recap-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .finish-recap .recap-stat b.recap-digits { font-size: 32px; }
+  .finish-recap .recap-stat b.recap-digits { font-size: 38px; }
   .rep-dock .big-num, .rep-dock .big-num.rolodex { font-size: 64px; }
   .guide-modal { padding: 8px; }
   .guide-sheet {
@@ -3853,5 +3853,36 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   .recap-timeline { gap: 4px; }
   .finish-recap .choice { min-height: 32px; padding: 4px 10px; }
   .finish-shell .row-actions { display: none; }
+}
+
+.finish-recap .recap-stat .recap-digits,
+.finish-recap .recap-stat .recap-digits.rolodex {
+  font-size: 38px;
+  font-weight: 760;
+  line-height: 1;
+  color: #fff;
+}
+.finish-recap .recap-stat.primary .recap-digits,
+.finish-recap .recap-stat.primary .recap-digits.rolodex { color: #FFD600; }
+.finish-recap .recap-stat.pounds .recap-digits,
+.finish-recap .recap-stat.pounds .recap-digits.rolodex { color: #fff; }
+.recap-timeline,
+.recap-timeline.is-ready {
+  padding-left: 0;
+}
+.recap-timeline:before,
+.recap-event:before { display: none; }
+.recap-section,
+.recap-stats,
+.finish-recap .title,
+.recap-head { margin-left: 0; padding-left: 0; }
+
+@media (orientation: landscape) and (min-height: 420px) {
+  .finish-recap { gap: 10px; }
+  .recap-stat { min-height: 84px; padding: 12px 8px; }
+  .recap-event { padding: 8px 10px; }
+  .recap-thumb { width: 36px; height: 36px; }
+  .recap-timeline { gap: 8px; }
+  .finish-recap .choice { min-height: 36px; }
 }
 
