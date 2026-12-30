@@ -3350,7 +3350,7 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
 }
 .finish-recap .recap-stat b.recap-digits,
 .finish-recap .recap-stat .recap-digits { font-size: 36px; }
-.recap-stat span {
+.recap-stat > span {
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -3762,7 +3762,7 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
   gap: 8px;
   width: 100%;
 }
-.recap-stat span {
+.recap-stat > span {
   white-space: normal;
   text-align: center;
   line-height: 1.2;
@@ -3866,6 +3866,19 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
 .finish-recap .recap-stat.primary .recap-digits.rolodex { color: #FFD600; }
 .finish-recap .recap-stat.pounds .recap-digits,
 .finish-recap .recap-stat.pounds .recap-digits.rolodex { color: #fff; }
+.finish-recap .recap-digits .digit,
+.finish-recap .recap-digits .digit > span,
+.finish-recap .recap-digits .rolodex-sep {
+  font-size: inherit;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  color: inherit;
+}
+.finish-recap .recap-digits .digit {
+  height: 1.08em;
+  width: 0.64em;
+}
 .recap-timeline,
 .recap-timeline.is-ready {
   padding-left: 0;
@@ -3877,12 +3890,17 @@ body[data-view="summary"] .shell.finish-shell { height: 100%; overflow: auto; }
 .finish-recap .title,
 .recap-head { margin-left: 0; padding-left: 0; }
 
-@media (orientation: landscape) and (min-height: 420px) {
-  .finish-recap { gap: 10px; }
-  .recap-stat { min-height: 84px; padding: 12px 8px; }
-  .recap-event { padding: 8px 10px; }
-  .recap-thumb { width: 36px; height: 36px; }
-  .recap-timeline { gap: 8px; }
-  .finish-recap .choice { min-height: 36px; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .finish-recap { gap: 4px; }
+  .finish-check { width: 22px; height: 22px; font-size: 13px; }
+  .recap-stat { min-height: 68px; padding: 6px 6px 5px; }
+  .recap-section-head { margin: 2px 0; }
+  .recap-section-head h2 { font-size: 14px; }
+  .recap-event { padding: 3px 8px; }
+  .recap-event h3 { margin: 0 0 2px; font-size: 13px; }
+  .recap-thumb { width: 26px; height: 26px; }
+  .recap-timeline { gap: 3px; }
+  .finish-recap > .kicker { margin: 0; }
+  .finish-recap .choice { min-height: 30px; padding: 3px 8px; }
 }
 
